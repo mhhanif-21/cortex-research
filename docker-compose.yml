@@ -1,0 +1,24 @@
+services:
+  core-service:
+    build:
+      context: ./core-service
+    container_name: cortex-core-service
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    networks:
+      - cortex-net
+
+  compute-worker:
+    build:
+      context: ./compute-worker
+    container_name: cortex-compute-worker
+    env_file:
+      - .env
+    networks:
+      - cortex-net
+
+networks:
+  cortex-net:
+    driver: bridge
