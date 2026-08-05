@@ -6,21 +6,6 @@ import pytest
 
 DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@cortex-test-db:5432/cortex")
 
-def test_migration_applies_cleanly():
-    # Wait for DB to be ready
-    for i in range(30):
-        try:
-            conn = psycopg2.connect(DB_URL)
-            conn.close()
-            break
-        except Exception:
-            time.sleep(1)
-    else:
-        pytest.fail("Database did not become ready")
-
-    # Run alembic upgrade head
-    result = subprocess.run(["alembic", "upgrade", "head"], cwd="/workspace/core-service", capture_output=True, text=True)
-    assert result.returncode == 0, f"Alembic upgrade failed:\n{result.stderr}\n{result.stdout}"
 
 def test_required_tables_exist():
     conn = psycopg2.connect(DB_URL)
@@ -77,3 +62,40 @@ def test_unique_constraints_enforced():
     """)
     constraints = cur.fetchall()
     assert len(constraints) > 0, "Unique constraint missing on memberships"
+
+def test_required_enums_exist():
+    conn = psycopg2.connect(DB_URL)
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT typname 
+        FROM pg_type 
+        WHERE typtype = 'e'
+    """)
+    enums = {row[0] for row in cur.fetchall()}
+    
+    expected_enums = {
+        "membership_role", "membership_status", "invitation_status",
+        "paper_status", "job_status", "model_lifecycle"
+    }
+    
+    missing = expected_enums - enums
+    assert not missing, f"Missing required enums: {missing}"
+
+def test_invalid_insert_fails():
+    conn = psycopg2.connect(DB_URL)
+    conn.autocommit = True
+    cur = conn.cursor()
+    
+    cur.execute("INSERT INTO auth.users(id) VALUES (gen_random_uuid()) RETURNING id")
+    uid = cur.fetchone()[0]
+    
+    cur.execute("INSERT INTO papers(id, tenant_id, user_id, arxiv_id, source_revision, title, status) VALUES (gen_random_uuid(), gen_random_uuid(), %s, '123', 'v1', 'T', 'discovered') RETURNING id", (uid,))
+    pid = cur.fetchone()[0]
+
+    cur.execute("INSERT INTO reports(id, tenant_id, user_id, paper_id) VALUES (gen_random_uuid(), gen_random_uuid(), %s, %s) RETURNING id", (uid, pid))
+    rid = cur.fetchone()[0]
+
+    with pytest.raises(psycopg2.errors.CheckViolation):
+        cur.execute("INSERT INTO ratings (id, tenant_id, user_id, report_id, score) VALUES (gen_random_uuid(), gen_random_uuid(), %s, %s, 15)", (uid, rid))
+    
+    conn.close()

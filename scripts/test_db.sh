@@ -14,7 +14,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "Running migrations and tests..."
+TEST_TARGET=${1:-../tests/core-service/}
+
+echo "Running tests against: $TEST_TARGET"
 docker run --rm -v $(pwd):/workspace -w /workspace/core-service --network test-db-net \
   -e DATABASE_URL=postgresql://postgres:postgres@cortex-test-db:5432/cortex \
-  python:3.12-slim bash -c "pip install alembic psycopg2-binary pytest && python -m pytest ../tests/core-service/"
+  python:3.12-slim bash -c "pip install alembic psycopg2-binary pytest && python -m pytest $TEST_TARGET"

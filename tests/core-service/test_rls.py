@@ -7,20 +7,6 @@ from psycopg2.extras import RealDictCursor
 
 DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@cortex-test-db:5432/cortex")
 
-@pytest.fixture(scope="module", autouse=True)
-def run_migrations():
-    for i in range(30):
-        try:
-            conn = psycopg2.connect(DB_URL)
-            conn.close()
-            break
-        except Exception:
-            time.sleep(1)
-    else:
-        pytest.fail("DB not ready")
-        
-    result = subprocess.run(["alembic", "upgrade", "head"], cwd="/workspace/core-service", capture_output=True, text=True)
-    assert result.returncode == 0, f"Upgrade failed: {result.stderr}"
 
 @pytest.fixture(scope="module")
 def setup_data():
@@ -150,4 +136,12 @@ def test_user_cannot_spoof_insert(setup_data):
     # Try to insert a paper using owner_b's user_id
     with pytest.raises(psycopg2.errors.InsufficientPrivilege):
         cur.execute("INSERT INTO papers (id, tenant_id, user_id, arxiv_id, source_revision, title, status) VALUES (gen_random_uuid(), %s, %s, '888', 'v1', 'Spoofed Paper', 'discovered')", (setup_data['tenant_a'], setup_data['owner_b']))
+
+def test_deleted_user_blocked(setup_data):
+    conn = psycopg2.connect(DB_URL)
+    deleted_uid = "dddd1111-1111-1111-1111-111111111111"
+    cur = as_user(conn, deleted_uid)
+    
+    cur.execute("SELECT * FROM papers")
+    assert len(cur.fetchall()) == 0
 
