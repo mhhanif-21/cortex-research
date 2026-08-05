@@ -11,7 +11,7 @@ from .middleware.errors import (
     validation_exception_handler,
     global_exception_handler,
 )
-from .api import health, settings
+from .api import health, settings, papers, sync, jobs
 
 
 def create_app() -> FastAPI:
@@ -37,5 +37,8 @@ def create_app() -> FastAPI:
     # Routers
     app.include_router(health.router, tags=["public"])
     app.include_router(settings.router)
+    app.include_router(papers.router)
+    app.include_router(sync.router)
+    app.include_router(jobs.router)
 
     return app
