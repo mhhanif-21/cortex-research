@@ -30,7 +30,12 @@ class FakeMembershipRepo(MembershipRepository):
 
 fake_verifier = FakeTokenVerifier()
 fake_repo = FakeMembershipRepo()
-set_auth_deps(fake_verifier, fake_repo)
+
+@pytest.fixture(autouse=True)
+def setup_deps():
+    set_auth_deps(fake_verifier, fake_repo)
+    yield
+    set_auth_deps(None, None)
 
 @app.get("/test-auth")
 def dummy_endpoint(ctx: RequestContext = Depends(get_request_context)):
