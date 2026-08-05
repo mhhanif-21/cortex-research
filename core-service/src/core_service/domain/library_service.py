@@ -15,3 +15,7 @@ class LibraryService:
         if not (1 <= score <= 10):
             raise InvalidRatingError("Rating score must be between 1 and 10.")
         self.repo.rate_report(tenant_id, user_id, report_id, score)
+
+    def delete_report(self, tenant_id: str, user_id: str, report_id: str) -> None:
+        if not self.repo.delete_report(tenant_id, user_id, report_id):
+            raise ValueError(f"Report {report_id} not found or unauthorized.")

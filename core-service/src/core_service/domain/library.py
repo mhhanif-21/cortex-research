@@ -24,6 +24,7 @@ class ReportSummary(BaseModel):
     tags: List[str] = []
     contribution_types: List[str] = []
     rating: Optional[int] = None
+    deleted_at: Optional[datetime] = None
 
 class ReportLibraryRepository(ABC):
     """
@@ -42,6 +43,14 @@ class ReportLibraryRepository(ABC):
     def rate_report(self, tenant_id: str, user_id: str, report_id: str, score: int) -> None:
         pass
 
+    @abstractmethod
+    def delete_report(self, tenant_id: str, user_id: str, report_id: str) -> bool:
+        """
+        Soft-delete a report. Returns True if deleted (or already deleted), 
+        False if not found or unauthorized.
+        """
+        pass
+
 class MockReportLibraryRepository(ReportLibraryRepository):
     def __init__(self):
         self.reports = {}
@@ -53,6 +62,8 @@ class MockReportLibraryRepository(ReportLibraryRepository):
         results = []
         for report in self.reports.values():
             if report.tenant_id != tenant_id or report.user_id != user_id:
+                continue
+            if report.deleted_at is not None:
                 continue
                 
             if filters.category and filters.category not in report.categories:
@@ -80,5 +91,14 @@ class MockReportLibraryRepository(ReportLibraryRepository):
     def rate_report(self, tenant_id: str, user_id: str, report_id: str, score: int) -> None:
         if report_id in self.reports:
             r = self.reports[report_id]
-            if r.tenant_id == tenant_id and r.user_id == user_id:
+            if r.tenant_id == tenant_id and r.user_id == user_id and r.deleted_at is None:
                 r.rating = score
+
+    def delete_report(self, tenant_id: str, user_id: str, report_id: str) -> bool:
+        if report_id in self.reports:
+            r = self.reports[report_id]
+            if r.tenant_id == tenant_id and r.user_id == user_id:
+                if r.deleted_at is None:
+                    r.deleted_at = datetime.now()
+                return True
+        return False
