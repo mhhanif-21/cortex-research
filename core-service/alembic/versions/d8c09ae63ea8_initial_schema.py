@@ -604,4 +604,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # Down migrations are intentionally not fully implemented per BDATA-001 forward-fix preference.
+    # Expand-contract assumptions: Future schema changes must be additive (expand). 
+    # Destructive changes (contract) are deferred until the new application version is fully deployed and verified.
     pass

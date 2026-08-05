@@ -39,6 +39,12 @@ class Principal(BaseModel):
 def authorize_tenant_access(principal: Principal, tenant_id: str, required_role: Role = Role.GUEST) -> TenantScope:
     """
     Authorizes a principal against a specific tenant scope.
+    
+    Security Rationale: Tenant scope resolution and access boundaries MUST be resolved 
+    strictly from the verified server-side Membership concepts (the Principal object). 
+    We intentionally do not rely on raw or unchecked client claims (like JWT payload) 
+    to prevent cross-tenant spoofing attacks.
+
     Raises ForbiddenError if access is denied.
     Returns the resolved TenantScope if allowed.
     """
