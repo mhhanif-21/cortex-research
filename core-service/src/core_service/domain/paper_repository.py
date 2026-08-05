@@ -1,7 +1,8 @@
 from abc import ABC, abstractmethod
 from typing import Optional
 from datetime import date
-from contracts.api.v1.papers import PaperPage, Paper, DailyList
+from contracts.api.v1.papers import PaperPage, DailyList
+from core_service.domain.paper import Paper, PaperStatus
 
 class PaperRepository(ABC):
     @abstractmethod
@@ -13,7 +14,23 @@ class PaperRepository(ABC):
         pass
 
     @abstractmethod
+    def save(self, paper: Paper) -> None:
+        pass
+
+    @abstractmethod
     def get_daily_list(self, tenant_id: str, local_date: date) -> Optional[DailyList]:
+        pass
+
+    @abstractmethod
+    def get_recent_rejected_papers(self, tenant_id: str, user_id: str, days: int = 7) -> list[Paper]:
+        pass
+
+    @abstractmethod
+    def get_pending_papers(self, tenant_id: str, user_id: str) -> list[Paper]:
+        pass
+
+    @abstractmethod
+    def get_paper_by_arxiv_id(self, tenant_id: str, arxiv_id: str) -> Optional[Paper]:
         pass
 
 class MockPaperRepository(PaperRepository):
@@ -22,15 +39,40 @@ class MockPaperRepository(PaperRepository):
         self.daily_lists = {}
 
     def list_papers(self, tenant_id: str, cursor: Optional[str], page_size: int) -> PaperPage:
-        # Simple mock implementation
-        tenant_papers = [p for _, p in self.papers.items()]
-        return PaperPage(items=tenant_papers, next_cursor=None)
+        # Simple mock implementation returning an empty page for now
+        return PaperPage(items=[], next_cursor=None)
         
     def get_paper(self, tenant_id: str, paper_id: str) -> Optional[Paper]:
-        return self.papers.get(paper_id)
+        return self.papers.get((tenant_id, paper_id))
+
+    def save(self, paper: Paper) -> None:
+        self.papers[(paper.tenant_id, paper.id)] = paper
 
     def get_daily_list(self, tenant_id: str, local_date: date) -> Optional[DailyList]:
-        return self.daily_lists.get(str(local_date))
+        return self.daily_lists.get((tenant_id, str(local_date)))
+
+    def get_recent_rejected_papers(self, tenant_id: str, user_id: str, days: int = 7) -> list[Paper]:
+        # Simple mock that just returns all rejected papers for the user
+        rejected = []
+        for (t_id, p_id), paper in self.papers.items():
+            if t_id == tenant_id and paper.user_id == user_id and paper.status == PaperStatus.REJECTED:
+                rejected.append(paper)
+        return rejected
+
+    def get_pending_papers(self, tenant_id: str, user_id: str) -> list[Paper]:
+        deferred = []
+        for (t_id, p_id), paper in self.papers.items():
+            if t_id == tenant_id and paper.user_id == user_id and paper.status == PaperStatus.DEFERRED:
+                deferred.append(paper)
+        # Mocking "newest first" by simply returning the reversed list
+        # since python dicts preserve insertion order (mocking chronological order of saves)
+        return list(reversed(deferred))
+
+    def get_paper_by_arxiv_id(self, tenant_id: str, arxiv_id: str) -> Optional[Paper]:
+        for (t_id, p_id), paper in self.papers.items():
+            if t_id == tenant_id and paper.arxiv_id == arxiv_id:
+                return paper
+        return None
 
 _repo = MockPaperRepository()
 

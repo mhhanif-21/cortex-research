@@ -24,29 +24,56 @@ class FakeMembershipRepo(MembershipRepository):
             )
         return None
 
-class FakeTriageService(TriageService):
-    def triage_paper(
-        self, 
-        tenant_id: str, 
-        user_id: str, 
-        paper_id: str, 
-        request: TriageRequest,
-        idempotency_key: str
-    ) -> TriageResult:
-        return TriageResult(
-            paper_id=paper_id,
-            action=request.action,
-            interest_score=request.interest_score,
-            score_source=request.score_source,
-            version=request.base_version + 1 if request.base_version else 2
+from core_service.domain.paper import Paper, PaperStatus
+from core_service.domain.paper_repository import set_paper_repo, MockPaperRepository
+from core_service.domain.triage_service import set_triage_service, DefaultTriageService
+from core_service.domain.settings_repository import set_settings_repo, SettingsRepository
+from core_service.domain.quota_service import set_quota_service, MockQuotaService
+from core_service.domain.exclusion_repository import set_exclusion_repo, MockExclusionRepository
+from contracts.api.v1 import UserSettings
+
+class MockSettingsRepo(SettingsRepository):
+    def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
+        return UserSettings(
+            timezone="UTC",
+            fetch_time="08:00",
+            notification_time="09:00",
+            personalization_config={"training_enabled": False}
         )
+    def update_settings(self, tenant_id, user_id, patch):
+        pass
 
 @pytest.fixture(autouse=True)
 def setup_deps():
     set_auth_deps(FakeTokenVerifier(), FakeMembershipRepo())
-    set_triage_service(FakeTriageService())
+    repo = MockPaperRepository()
+    # Seed a pending paper for tests
+    repo.save(Paper(
+        id="123e4567-e89b-12d3-a456-426614174000",
+        tenant_id="t1",
+        user_id="u1",
+        arxiv_id="arxiv:1234",
+        status=PaperStatus.PENDING_TRIAGE,
+        version=1
+    ))
+    set_paper_repo(repo)
+    
+    settings_repo = MockSettingsRepo()
+    set_settings_repo(settings_repo)
+    
+    quota_service = MockQuotaService(has_quota=True)
+    set_quota_service(quota_service)
+    
+    exclusion_repo = MockExclusionRepository()
+    set_exclusion_repo(exclusion_repo)
+    
+    set_triage_service(DefaultTriageService(repo, settings_repo, quota_service, exclusion_repo))
     yield
     set_auth_deps(None, None)
+    set_paper_repo(None)
+    set_settings_repo(None)
+    set_quota_service(None)
+    set_exclusion_repo(None)
     set_triage_service(None)
 
 client = TestClient(app)

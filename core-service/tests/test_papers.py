@@ -58,6 +58,18 @@ class FakePaperRepo(PaperRepository):
             return self.dl1
         return None
 
+    def save(self, paper):
+        pass
+
+    def get_recent_rejected_papers(self, tenant_id: str, user_id: str, days: int = 7):
+        return []
+
+    def get_pending_papers(self, tenant_id: str, user_id: str):
+        return []
+
+    def get_paper_by_arxiv_id(self, tenant_id: str, arxiv_id: str):
+        return None
+
 @pytest.fixture(autouse=True)
 def setup_deps():
     set_auth_deps(FakeTokenVerifier(), FakeMembershipRepo())

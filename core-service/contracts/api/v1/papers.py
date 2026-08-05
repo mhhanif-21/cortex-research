@@ -38,3 +38,4 @@ class TriageResult(BaseModel):
     interest_score: Optional[int] = None
     score_source: Optional[str] = None
     version: int
+    undo_token: Optional[str] = None
