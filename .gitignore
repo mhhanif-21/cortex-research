@@ -2,3 +2,7 @@ docs/
 .antigravitycli
 .gitignore
 upstream-change-notes/
+__pycache__/
+*.pyc
+AGENTS.md.env
+!.env.example

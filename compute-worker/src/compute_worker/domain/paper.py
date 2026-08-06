@@ -21,7 +21,9 @@ class Paper(BaseModel):
     abstract_id: Optional[str] = None
     translation_status: str = "pending"
     published_at: datetime
-    status: str = "discovered"  # enum paper_status: discovered, offered, pending_triage...
+    status: str = ("discovered"
+                   ""
+                   "")  # enum paper_status: discovered, offered, pending_triage...
     abstract_hash: str
 
     @property
