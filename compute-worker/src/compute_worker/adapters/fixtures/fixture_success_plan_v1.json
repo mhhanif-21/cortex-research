@@ -1,0 +1,16 @@
+{
+  "_fixture_meta": {
+    "fixture_id": "success_plan_v1",
+    "description": "Successful LLM response for node 1_plan (PlanAndExtract). Output is a valid ResearchPlanOutput JSON.",
+    "node_id": "1_plan",
+    "schema_id": "research-plan-output",
+    "schema_version": "1.0",
+    "scenario": "success",
+    "created_at": "2026-08-06T00:00:00+00:00",
+    "provider_simulated": "gemini-1.5-flash",
+    "finish_reason": "stop",
+    "latency_ms": 1420
+  },
+  "response_text": "{\"schema_id\": \"research-plan-output\", \"schema_version\": \"1.0\", \"problem_statement\": \"Makalah ini mengusulkan metode baru untuk kompresi model transformer menggunakan pruning berbasis magnitude dengan threshold adaptif.\", \"method_or_approach\": \"Pendekatan structured pruning pada layer attention dengan evaluasi berbasis perplexity untuk menentukan threshold optimal per-layer.\", \"sections\": [{\"section_id\": \"pendahuluan\", \"content_type\": \"text\", \"content\": \"Kompresi model transformer telah menjadi area penelitian aktif seiring meningkatnya ukuran model bahasa besar.\", \"related_figure_ids\": [], \"evidence_refs\": [\"span-001\", \"span-002\"]}, {\"section_id\": \"metodologi\", \"content_type\": \"text\", \"content\": \"Penulis mengusulkan Adaptive Magnitude Pruning (AMP) yang menyesuaikan threshold berdasarkan distribusi bobot per-layer.\", \"related_figure_ids\": [\"figure-1\"], \"evidence_refs\": [\"span-003\", \"span-004\"]}, {\"section_id\": \"hasil\", \"content_type\": \"text\", \"content\": \"Eksperimen menunjukkan pengurangan parameter 40% dengan penurunan perplexity kurang dari 2 poin pada BERT-base.\", \"related_figure_ids\": [\"figure-2\"], \"evidence_refs\": [\"span-005\"]}], \"other\": \"Keterbatasan: hanya diuji pada model encoder; belum dievaluasi pada decoder-only architecture.\", \"code_link\": null, \"source_refs\": [\"span-001\", \"span-002\", \"span-003\", \"span-004\", \"span-005\"]}",
+  "expected_output_hash": "sha256:a7f2c891d4e3b56f8a9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1"
+}

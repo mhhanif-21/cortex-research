@@ -1,0 +1,19 @@
+{
+  "_fixture_meta": {
+    "fixture_id": "quota_exhausted_v1",
+    "description": "Simulates provider quota exhaustion. Per AID-003 §5 and IC-LLM-001: QUOTA_EXHAUSTED is NOT retryable for the current run. The handler must map this to ReportRunStatus.FAILED_QUOTA and defer according to job policy (FR-GEN-011). There is NO fallback provider (IC-LLM-001, CDR-S5-001) — this is a deliberate user decision documented in CDR-S5-001.",
+    "node_id": "1_plan",
+    "schema_id": "research-plan-output",
+    "schema_version": "1.0",
+    "scenario": "quota_exhausted",
+    "error_code": "QUOTA_EXHAUSTED",
+    "error_message_redacted": "Daily quota for model exceeded — defer to next window",
+    "retryable": false,
+    "no_fallback": true,
+    "no_fallback_reason": "CDR-S5-001: User decided no fallback provider for report LLM. Terminal failure is visible and retryable next day per job policy.",
+    "created_at": "2026-08-06T00:00:00+00:00",
+    "provider_simulated": "gemini-1.5-flash",
+    "http_status_simulated": 429
+  },
+  "response_text": null
+}

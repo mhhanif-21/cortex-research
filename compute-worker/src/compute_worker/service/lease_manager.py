@@ -1,11 +1,11 @@
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import uuid
 from typing import Optional
 
 from compute_worker.repository.job_repository import WorkerJobRepository
-from compute_worker.domain.router import JobRouter
+from compute_worker.domain.router import JobRouter, JobContext
 from compute_worker.domain.job import JobOutcome
 
 logger = logging.getLogger(__name__)
@@ -43,11 +43,16 @@ class LeaseManager:
                     # No more claimable jobs
                     break
                 
-                # Execute job via router
-                # In a more advanced implementation, we would spawn a background asyncio task
-                # to periodically call self.repository.renew_lease(job.id, new_expiry)
-                # while the handler runs. For now, we assume handler runs within the 35 min lease.
-                outcome = await self.router.route_and_handle(job)
+                # Buat JobContext untuk attempt ini.
+                # Deadline = 30 menit sesuai FR-GEN-018 dan IC-JOB-001.
+                context = JobContext(
+                    worker_id=self.worker_id,
+                    correlation_id=job.correlation_id or uuid.uuid4(),
+                    deadline=now + timedelta(minutes=30),
+                )
+
+                # Eksekusi job via router dengan context
+                outcome = await self.router.route_and_handle(job, context)
                 
                 # Mark as complete (atomically records completion and events)
                 error_reason = "Handler returned FAILED outcome" if outcome == JobOutcome.FAILED else None

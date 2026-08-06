@@ -13,7 +13,16 @@ class JobStatus(str, enum.Enum):
     CANCELLED = "cancelled"
 
 class JobOutcome(str, enum.Enum):
+    """
+    Outcome dari satu eksekusi job yang dikembalikan oleh JobHandler.
+
+    SUCCEEDED  : Job selesai dengan sukses. job_queue update ke 'succeeded'.
+    RETRYABLE  : Kegagalan sementara — job akan di-retry sesuai policy
+                 (4 jam kemudian, max 3x/hari per IC-JOB-001, FR-GEN-010/011).
+    FAILED     : Kegagalan terminal — job tidak akan di-retry otomatis.
+    """
     SUCCEEDED = "succeeded"
+    RETRYABLE = "retryable"
     FAILED = "failed"
 
 class Job(BaseModel):

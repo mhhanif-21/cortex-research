@@ -1,0 +1,17 @@
+{
+  "_fixture_meta": {
+    "fixture_id": "timeout_v1",
+    "description": "Simulates provider timeout. Per AID-003 §5: TIMEOUT is retryable once bounded. The handler must map this to ReportRunStatus.FAILED_RETRYABLE if within attempt budget, or FAILED_TERMINAL if attempt budget exhausted. No fallback provider is attempted (IC-LLM-001, CDR-S5-001).",
+    "node_id": "1_plan",
+    "schema_id": "research-plan-output",
+    "schema_version": "1.0",
+    "scenario": "timeout",
+    "error_code": "TIMEOUT",
+    "error_message_redacted": "Provider call exceeded bounded timeout",
+    "retryable": true,
+    "created_at": "2026-08-06T00:00:00+00:00",
+    "provider_simulated": "gemini-1.5-flash",
+    "simulated_latency_ms": 30000
+  },
+  "response_text": null
+}

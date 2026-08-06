@@ -1,0 +1,16 @@
+{
+  "_fixture_meta": {
+    "fixture_id": "invalid_schema_plan_v1",
+    "description": "LLM response with invalid/malformed output for schema validation testing. The provider returns a response but it fails downstream schema validation. Per IC-LLM-001 and AID-003: schema validation happens AFTER provider response, not inside provider. The provider returns this as a success response; the downstream validator (validate_structured_output tool) is responsible for rejection.",
+    "node_id": "1_plan",
+    "schema_id": "research-plan-output",
+    "schema_version": "1.0",
+    "scenario": "invalid_schema_output",
+    "created_at": "2026-08-06T00:00:00+00:00",
+    "provider_simulated": "gemini-1.5-flash",
+    "finish_reason": "stop",
+    "latency_ms": 980
+  },
+  "response_text": "{\"schema_id\": \"research-plan-output\", \"schema_version\": \"1.0\", \"problem_statement\": null, \"sections\": \"this should be a list not a string\", \"source_refs\": []}",
+  "expected_output_hash": "sha256:b8e3d902e5f4c67a9b0e1d2c3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2"
+}

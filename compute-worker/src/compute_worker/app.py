@@ -6,7 +6,7 @@ import os
 import uuid
 
 from compute_worker.repository.job_repository import WorkerJobRepository
-from compute_worker.domain.router import JobRouter, JobHandler
+from compute_worker.domain.router import JobRouter, JobHandler, JobContext
 from compute_worker.service.lease_manager import LeaseManager
 from compute_worker.domain.job import Job, JobOutcome
 
@@ -32,10 +32,11 @@ async def get_db_pool():
         _db_pool = await asyncpg.create_pool(db_url)
     return _db_pool
 
-# Example Fake handler for initial testing
+# Placeholder handler — digunakan sebelum ReportJobHandler terdaftar (S5-T02).
+# Akan digantikan oleh ReportJobHandler di masa mendatang.
 class DummyReportHandler(JobHandler):
-    async def handle(self, job: Job) -> JobOutcome:
-        # Just simulate a successful job
+    async def handle(self, job: Job, context: JobContext) -> JobOutcome:
+        # Simulasi job berhasil untuk keperluan testing infrastruktur
         return JobOutcome.SUCCEEDED
 
 def get_job_router() -> JobRouter:
