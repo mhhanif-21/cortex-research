@@ -145,6 +145,11 @@ class LlmCallContext:
     schema_version: str
     input_hash: str
     fixture_id: Optional[str] = None
+    trace_id: Optional[UUID] = None
+    span_id: Optional[UUID] = None
+    prompt_id: Optional[str] = None
+    parent_call_id: Optional[UUID] = None
+    retry_number: int = 0
 
 
 # ---------------------------------------------------------------------------

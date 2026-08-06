@@ -83,16 +83,33 @@ class QualityFinding(ContractBaseModel):
     """Deterministic or semantic quality finding attached to a candidate output."""
 
     finding_id: str = Field(min_length=1)
+    code: str = Field(default="QUALITY_UNSPECIFIED", min_length=1)
     severity: Literal["error", "warning"]
     category: Literal[
-        "grounding", "completeness", "language", "mapping", "repetition", "other"
+        "schema",
+        "security",
+        "scope",
+        "grounding",
+        "figure",
+        "code_link",
+        "completeness",
+        "section_mapping",
+        "language",
+        "repetition",
+        "policy",
+        "budget",
+        "persistence",
+        "mapping",
+        "other",
     ]
     target_path: str = Field(min_length=1)
     reason: str = Field(min_length=1)
     required_action: str = Field(min_length=1)
+    repairable: bool = False
+    hard_block: bool = False
 
     _validate_text = field_validator(
-        "finding_id", "target_path", "reason", "required_action", mode="after"
+        "finding_id", "code", "target_path", "reason", "required_action", mode="after"
     )(_require_non_blank)
 
 
