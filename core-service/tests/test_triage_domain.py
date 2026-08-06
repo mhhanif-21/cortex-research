@@ -111,10 +111,11 @@ def test_s4t03_tc002_undo_expired():
     repo.save(paper)
     svc = DefaultTriageService(repo=repo, settings_repo=MockSettingsRepo(False), quota_service=MockQuotaService(True), exclusion_repo=MockExclusionRepository())
     
-    # Create an expired token manually
-    token_payload = {"paper_id": paper.id, "ts": int(time.time()) - 61, "action": "accept"}
-    undo_token = base64.b64encode(json.dumps(token_payload).encode()).decode()
-    
+    # Create an expired token manually and sign it properly
+    token_payload = {"paper_id": paper.id, "user_id": "u1", "ts": int(time.time()) - 61, "action": "accept"}
+    token_payload["sig"] = svc._sign_payload(token_payload)
+    undo_token = base64.urlsafe_b64encode(json.dumps(token_payload).encode()).decode()
+
     with pytest.raises(UndoExpiredError):
         svc.undo_triage("t1", "u1", "p1", undo_token)
 
@@ -148,3 +149,39 @@ def test_s4t03_tc004_undo_reject_removes_exclusion():
     # Exclusion should be removed
     assert ("t1", "u1", "p1") not in exclusion_repo.exclusions
 
+
+def test_s4t03_undo_tamper_signature_fails():
+    paper = create_paper(PaperStatus.PENDING_TRIAGE)
+    repo = MockPaperRepository()
+    repo.save(paper)
+    svc = DefaultTriageService(repo=repo, settings_repo=MockSettingsRepo(False), quota_service=MockQuotaService(True), exclusion_repo=MockExclusionRepository())
+    
+    result = svc.triage_paper("t1", "u1", "p1", TriageRequest(action="accept", interest_score=8), "key")
+    
+    # Decode and tamper payload
+    import base64
+    import json
+    padding = '=' * (4 - len(result.undo_token) % 4)
+    payload = json.loads(base64.urlsafe_b64decode((result.undo_token + padding).encode()).decode())
+    
+    # Change action maliciously
+    payload["action"] = "reject"
+    
+    # Encode back without updating signature
+    tampered_token = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+    
+    import pytest
+    with pytest.raises(ValueError, match="Invalid signature"):
+        svc.undo_triage("t1", "u1", "p1", tampered_token)
+
+def test_s4t03_undo_wrong_user_fails():
+    paper = create_paper(PaperStatus.PENDING_TRIAGE)
+    repo = MockPaperRepository()
+    repo.save(paper)
+    svc = DefaultTriageService(repo=repo, settings_repo=MockSettingsRepo(False), quota_service=MockQuotaService(True), exclusion_repo=MockExclusionRepository())
+    
+    result = svc.triage_paper("t1", "u1", "p1", TriageRequest(action="accept", interest_score=8), "key")
+    
+    import pytest
+    with pytest.raises(ValueError, match="Invalid token for this user"):
+        svc.undo_triage("t1", "u2", "p1", result.undo_token)

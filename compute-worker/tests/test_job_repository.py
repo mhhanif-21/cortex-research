@@ -11,7 +11,7 @@ from compute_worker.repository.job_repository import WorkerJobRepository
 def repo(db_pool):
     return WorkerJobRepository(db_pool)
 
-async def setup_job(pool: asyncpg.Pool, status: str = 'queued', next_attempt_at: datetime = None, lease_expires_at: datetime = None):
+async def setup_job(pool: asyncpg.Pool, status: str = 'queued', next_attempt_at: datetime = None, lease_expires_at: datetime = None, attempt_count: int = 0):
     job_id = uuid.uuid4()
     tenant_id = uuid.uuid4()
     user_id = uuid.uuid4()
@@ -20,9 +20,9 @@ async def setup_job(pool: asyncpg.Pool, status: str = 'queued', next_attempt_at:
     async with pool.acquire() as conn:
         await conn.execute("""
             INSERT INTO job_queue 
-            (job_id, tenant_id, user_id, job_type, status, next_attempt_at, lease_expires_at, priority, created_at, updated_at, version)
-            VALUES ($1, $2, $3, 'report_generation', $4, $5, $6, 0, $7, $7, 1)
-        """, job_id, tenant_id, user_id, status, next_attempt_at, lease_expires_at, now)
+            (job_id, tenant_id, user_id, job_type, status, next_attempt_at, lease_expires_at, priority, created_at, updated_at, version, attempt_count)
+            VALUES ($1, $2, $3, 'report_generation', $4, $5, $6, 0, $7, $7, 1, $8)
+        """, job_id, tenant_id, user_id, status, next_attempt_at, lease_expires_at, now, attempt_count)
     return job_id
 
 @pytest.mark.asyncio
@@ -97,6 +97,22 @@ async def test_expired_lease_reclaimed(repo, db_pool):
         
         row_act = await conn.fetchrow("SELECT status FROM job_queue WHERE job_id = $1", job_id_active)
         assert row_act['status'] == 'running'
+
+@pytest.mark.asyncio
+async def test_expired_lease_reclaimed_with_max_attempts(repo, db_pool):
+    """TC-006: expired lease with max attempts reclaimed as failed"""
+    now = datetime.now(timezone.utc)
+    # Attempt count is 3, which is the limit
+    job_id_max = await setup_job(db_pool, status='running', lease_expires_at=now - timedelta(minutes=5), attempt_count=3)
+    
+    reclaimed_count = await repo.reclaim_expired(now)
+    assert reclaimed_count == 1
+    
+    async with db_pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT status, error_reason, lease_owner FROM job_queue WHERE job_id = $1", job_id_max)
+        assert row['status'] == 'failed'
+        assert row['error_reason'] == 'Max attempts exceeded due to lease expiration'
+        assert row['lease_owner'] is None
 
 @pytest.mark.asyncio
 async def test_completion_writes_terminal_state_atomically(repo, db_pool):

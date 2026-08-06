@@ -103,7 +103,8 @@ class WorkerJobRepository:
         query = """
             UPDATE job_queue
             SET 
-                status = 'retryable',
+                status = (CASE WHEN attempt_count >= 3 THEN 'failed' ELSE 'retryable' END)::job_status,
+                error_reason = CASE WHEN attempt_count >= 3 THEN 'Max attempts exceeded due to lease expiration' ELSE error_reason END,
                 lease_owner = NULL,
                 lease_expires_at = NULL,
                 updated_at = $1,

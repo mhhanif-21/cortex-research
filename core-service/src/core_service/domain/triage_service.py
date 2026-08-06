@@ -3,6 +3,9 @@ from typing import Optional
 import time
 import base64
 import json
+import hmac
+import hashlib
+import os
 from contracts.api.v1.papers import TriageRequest, TriageResult
 from core_service.domain.paper import TriageDecision, TriageAction, ScoreSource, PaperStatus
 from core_service.domain.paper_repository import get_paper_repo, PaperRepository
@@ -11,6 +14,7 @@ from core_service.domain.quota_service import get_quota_service, QuotaService
 from core_service.domain.exclusion_repository import get_exclusion_repo, ExclusionRepository
 
 UNDO_WINDOW_SECONDS = 60
+UNDO_SECRET_KEY = os.environ.get("UNDO_SECRET_KEY", "default-secret-key-for-local-dev").encode()
 
 class PaperNotFoundError(Exception):
     def __init__(self, paper_id: str):
@@ -55,6 +59,11 @@ class DefaultTriageService(TriageService):
         self.quota_service = quota_service or get_quota_service()
         self.exclusion_repo = exclusion_repo or get_exclusion_repo()
 
+    def _sign_payload(self, payload: dict) -> str:
+        # Sort keys to ensure consistent JSON representation for signing
+        msg = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()
+        return hmac.new(UNDO_SECRET_KEY, msg, hashlib.sha256).hexdigest()
+
     def triage_paper(
         self, 
         tenant_id: str, 
@@ -98,8 +107,15 @@ class DefaultTriageService(TriageService):
         self.repo.save(paper)
 
         # Generate undo token
-        token_payload = {"paper_id": paper.id, "ts": int(time.time()), "action": decision.action.value}
-        undo_token = base64.b64encode(json.dumps(token_payload).encode()).decode()
+        token_payload = {
+            "paper_id": paper.id, 
+            "user_id": user_id,
+            "ts": int(time.time()), 
+            "action": decision.action.value
+        }
+        sig = self._sign_payload(token_payload)
+        token_payload["sig"] = sig
+        undo_token = base64.urlsafe_b64encode(json.dumps(token_payload).encode()).decode()
 
         return TriageResult(
             paper_id=paper.id,
@@ -121,17 +137,33 @@ class DefaultTriageService(TriageService):
         if not paper:
             raise PaperNotFoundError(paper_id)
 
-        # Validate token
+        # Decode token
         try:
-            payload = json.loads(base64.b64decode(undo_token.encode()).decode())
-            if payload.get("paper_id") != paper_id:
-                raise ValueError("Invalid token for this paper")
-            
-            ts = payload.get("ts", 0)
-            if int(time.time()) - ts > UNDO_WINDOW_SECONDS:
-                raise UndoExpiredError()
-        except (ValueError, json.JSONDecodeError, UnicodeDecodeError):
+            # Handle standard base64 or urlsafe transparently
+            padding = '=' * (4 - len(undo_token) % 4)
+            decoded_bytes = base64.urlsafe_b64decode((undo_token + padding).encode())
+            payload = json.loads(decoded_bytes.decode())
+        except (ValueError, json.JSONDecodeError, UnicodeDecodeError, TypeError):
             raise ValueError("Invalid undo token format")
+            
+        # Validate signature and claims
+        sig = payload.pop("sig", None)
+        if not sig:
+            raise ValueError("Missing signature")
+            
+        expected_sig = self._sign_payload(payload)
+        if not hmac.compare_digest(sig, expected_sig):
+            raise ValueError("Invalid signature")
+
+        if payload.get("paper_id") != paper_id:
+            raise ValueError("Invalid token for this paper")
+        
+        if payload.get("user_id") != user_id:
+            raise ValueError("Invalid token for this user")
+        
+        ts = payload.get("ts", 0)
+        if int(time.time()) - ts > UNDO_WINDOW_SECONDS:
+            raise UndoExpiredError()
 
         # Remember status to know if we need to remove exclusion
         was_rejected = (paper.status == PaperStatus.REJECTED)
