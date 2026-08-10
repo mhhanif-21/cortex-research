@@ -2,7 +2,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 import uuid
-from typing import Optional
+from typing import Optional, Protocol
 
 from compute_worker.repository.job_repository import WorkerJobRepository
 from compute_worker.domain.router import JobRouter, JobContext
@@ -10,11 +10,25 @@ from compute_worker.domain.job import JobOutcome
 
 logger = logging.getLogger(__name__)
 
+
+class ReportFailureNotifier(Protocol):
+    """Post-commit hook for terminal report-failure notifications."""
+
+    async def notify_report_failed(self, job):
+        """Persist/deliver a failure event without changing job outcome."""
+
 class LeaseManager:
-    def __init__(self, repository: WorkerJobRepository, router: JobRouter, worker_id: str):
+    def __init__(
+        self,
+        repository: WorkerJobRepository,
+        router: JobRouter,
+        worker_id: str,
+        report_notifier: Optional[ReportFailureNotifier] = None,
+    ):
         self.repository = repository
         self.router = router
         self.worker_id = worker_id
+        self.report_notifier = report_notifier
 
     async def execute_bounded_loop(self, max_jobs: int = 5) -> int:
         """
@@ -57,6 +71,8 @@ class LeaseManager:
                 # Mark as complete (atomically records completion and events)
                 error_reason = "Handler returned FAILED outcome" if outcome == JobOutcome.FAILED else None
                 await self.repository.complete_atomically(job, outcome, error_reason)
+                if outcome == JobOutcome.FAILED:
+                    await self._notify_report_failure(job)
                 
                 processed_count += 1
                 
@@ -65,9 +81,24 @@ class LeaseManager:
                 if job:
                     try:
                         await self.repository.complete_atomically(job, JobOutcome.FAILED, str(e))
+                        await self._notify_report_failure(job)
                         processed_count += 1
                     except Exception as fatal_e:
                         logger.critical(f"Failed to record failure state for job {job.id}: {fatal_e}")
                 # We could continue or break on unexpected error. We continue to try the next job.
 
         return processed_count
+
+    async def _notify_report_failure(self, job) -> None:
+        """Notify only report jobs and isolate notification failures after commit."""
+        if not self.report_notifier or job.type not in {"report_generation", "generate_report"}:
+            return
+        try:
+            await self.report_notifier.notify_report_failed(job)
+        except Exception:
+            # Failure state is already durable; do not re-enter job completion
+            # or replace the original error with a notification/provider error.
+            logger.warning(
+                "Report failure notification failed after commit",
+                extra={"job_id": str(job.id)},
+            )
