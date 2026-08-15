@@ -117,3 +117,63 @@ async def test_s5_e02_third_retryable_attempt_becomes_terminal(db_pool):
     assert row["status"] == "failed"
     assert row["next_attempt_at"] is None
     assert event["event_type"] == "job_failed"
+
+
+@pytest.mark.asyncio
+async def test_s5_e02_next_business_day_allows_retry_after_three_prior_attempts(db_pool):
+    """Three attempts on yesterday's business day must not block today."""
+    repository = WorkerJobRepository(db_pool)
+    previous_day = datetime(2026, 8, 14, 10, 0, tzinfo=timezone.utc)
+    today = datetime(2026, 8, 15, 10, 0, tzinfo=timezone.utc)
+    job_id = await setup_job(
+        db_pool,
+        status="running",
+        attempt_count=3,
+        attempt_started_at=previous_day,
+    )
+
+    async with db_pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT * FROM job_queue WHERE job_id = $1", job_id)
+        job = repository._map_to_job(row)
+
+    await repository.complete_atomically(
+        job,
+        JobOutcome.RETRYABLE,
+        "next-day transient failure",
+        now=today,
+    )
+
+    async with db_pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT status, next_attempt_at FROM job_queue WHERE job_id = $1",
+            job_id,
+        )
+
+    assert row["status"] == "retryable"
+    assert row["next_attempt_at"] == today + timedelta(hours=4)
+
+
+@pytest.mark.asyncio
+async def test_s5_e02_expired_lease_after_day_boundary_is_retryable(db_pool):
+    """Lease reclaim uses the business-day window, not lifetime count."""
+    repository = WorkerJobRepository(db_pool)
+    previous_day = datetime(2026, 8, 14, 10, 0, tzinfo=timezone.utc)
+    today = datetime(2026, 8, 15, 10, 0, tzinfo=timezone.utc)
+    job_id = await setup_job(
+        db_pool,
+        status="running",
+        lease_expires_at=today - timedelta(minutes=5),
+        attempt_count=3,
+        attempt_started_at=previous_day,
+    )
+
+    assert await repository.reclaim_expired(today) == 1
+
+    async with db_pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT status, next_attempt_at FROM job_queue WHERE job_id = $1",
+            job_id,
+        )
+
+    assert row["status"] == "retryable"
+    assert row["next_attempt_at"] == today + timedelta(hours=4)

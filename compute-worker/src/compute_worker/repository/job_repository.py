@@ -1,13 +1,35 @@
 import json
 import uuid
-from typing import Optional, List
+from typing import Optional
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 import asyncpg
 
 from compute_worker.domain.job import Job, JobStatus, JobOutcome
 
 RETRY_DELAY_HOURS = 4
 MAX_ATTEMPTS_PER_DAY = 3
+BUSINESS_TIMEZONE = ZoneInfo("Asia/Jakarta")
+
+
+def _utc_business_day_bounds(now: datetime) -> tuple[datetime, datetime]:
+    """Return the UTC bounds of the product's current Asia/Jakarta day.
+
+    Queue timestamps remain UTC in PostgreSQL.  The retry policy is a business
+    rule, so the daily window must be calculated in the product timezone rather
+    than from the worker host's local timezone.
+    """
+
+    if now.tzinfo is None:
+        raise ValueError("retry-policy timestamps must be timezone-aware")
+    utc_now = now.astimezone(timezone.utc)
+    local_now = utc_now.astimezone(BUSINESS_TIMEZONE)
+    local_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    local_end = local_start + timedelta(days=1)
+    return (
+        local_start.astimezone(timezone.utc),
+        local_end.astimezone(timezone.utc),
+    )
 
 
 class WorkerJobRepository:
@@ -42,11 +64,34 @@ class WorkerJobRepository:
             WHERE job_queue.job_id = claimable.job_id
             RETURNING job_queue.*
         """
+        if now.tzinfo is None:
+            raise ValueError("claim timestamp must be timezone-aware")
+        now = now.astimezone(timezone.utc)
+
         async with self.pool.acquire() as conn:
-            row = await conn.fetchrow(query, now, worker_id)
-            if row:
+            async with conn.transaction():
+                row = await conn.fetchrow(query, now, worker_id)
+                if row is None:
+                    return None
+
+                # The attempt history is the authoritative source for the
+                # same-day retry window.  Keep job_queue.attempt_count as a
+                # monotonic diagnostic counter, but do not use it as a daily
+                # policy counter because it survives day boundaries.
+                await conn.execute(
+                    """
+                    INSERT INTO job_attempts
+                        (id, job_id, attempt_number, started_at, status,
+                         created_at, updated_at)
+                    VALUES ($1, $2, $3, $4, 'running', $4, $4)
+                    ON CONFLICT (job_id, attempt_number) DO NOTHING
+                    """,
+                    uuid.uuid4(),
+                    row["job_id"],
+                    row["attempt_count"],
+                    now,
+                )
                 return self._map_to_job(row)
-            return None
 
     async def renew_lease(self, job_id: uuid.UUID, until: datetime) -> None:
         """
@@ -65,33 +110,66 @@ class WorkerJobRepository:
         async with self.pool.acquire() as conn:
             await conn.execute(query, job_id, now, until)
 
-    async def complete_atomically(self, job: Job, outcome: JobOutcome, error_reason: str = None) -> None:
+    async def complete_atomically(
+        self,
+        job: Job,
+        outcome: JobOutcome,
+        error_reason: str = None,
+        now: Optional[datetime] = None,
+    ) -> None:
         """
-        Atomically marks a job outcome and records a job event.
+        Atomically marks a job outcome, closes its attempt, and records an event.
 
-        Retryable outcomes remain claimable only after the four-hour business
-        delay. A retryable third attempt is normalized to terminal failure so
-        the queue cannot exceed the daily attempt limit.
+        Retry decisions use attempts started during the current product
+        business day. A retryable outcome on the third same-day attempt is
+        normalized to terminal failure so the queue cannot exceed the daily
+        attempt limit.
         """
-        now = datetime.now(timezone.utc)
+        now = now or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            raise ValueError("completion timestamp must be timezone-aware")
+        now = now.astimezone(timezone.utc)
         retryable = (
             outcome == JobOutcome.RETRYABLE
-            and job.attempt_count < MAX_ATTEMPTS_PER_DAY
-        )
-        if outcome == JobOutcome.SUCCEEDED:
-            status = JobStatus.SUCCEEDED
-        elif retryable:
-            status = JobStatus.RETRYABLE
-        else:
-            status = JobStatus.FAILED
-        next_attempt_at = (
-            now + timedelta(hours=RETRY_DELAY_HOURS)
-            if status == JobStatus.RETRYABLE
-            else None
         )
 
         async with self.pool.acquire() as conn:
             async with conn.transaction():
+                # Serialize completion decisions for this queue row so the
+                # attempt count and terminal/retry outcome are one atomic
+                # state transition under concurrent callbacks.
+                await conn.fetchrow(
+                    "SELECT job_id FROM job_queue WHERE job_id = $1 FOR UPDATE",
+                    job.id,
+                )
+                day_start, day_end = _utc_business_day_bounds(now)
+                attempts_today = await conn.fetchval(
+                    """
+                    SELECT count(*)
+                    FROM job_attempts
+                    WHERE job_id = $1
+                      AND started_at >= $2
+                      AND started_at < $3
+                    """,
+                    job.id,
+                    day_start,
+                    day_end,
+                )
+                retryable = (
+                    retryable and int(attempts_today or 0) < MAX_ATTEMPTS_PER_DAY
+                )
+                if outcome == JobOutcome.SUCCEEDED:
+                    status = JobStatus.SUCCEEDED
+                elif retryable:
+                    status = JobStatus.RETRYABLE
+                else:
+                    status = JobStatus.FAILED
+                next_attempt_at = (
+                    now + timedelta(hours=RETRY_DELAY_HOURS)
+                    if status == JobStatus.RETRYABLE
+                    else None
+                )
+
                 # 1. Update job queue
                 query_queue = """
                     UPDATE job_queue
@@ -114,7 +192,29 @@ class WorkerJobRepository:
                     next_attempt_at,
                 )
 
-                # 2. Insert event
+                # 2. Close the current attempt in the same transaction.  The
+                # row may be absent for a legacy/manual fixture; the queue
+                # outcome remains authoritative in that case.
+                await conn.execute(
+                    """
+                    UPDATE job_attempts
+                    SET status = $3::job_status,
+                        finished_at = $4,
+                        error_code = $5,
+                        updated_at = $4,
+                        version = version + 1
+                    WHERE job_id = $1
+                      AND attempt_number = $2
+                      AND finished_at IS NULL
+                    """,
+                    job.id,
+                    job.attempt_count,
+                    status.value,
+                    now,
+                    error_reason,
+                )
+
+                # 3. Insert event
                 event_type = f"job_{status.value}"
                 payload = json.dumps({"outcome": status.value, "error_reason": error_reason})
                 
@@ -127,32 +227,86 @@ class WorkerJobRepository:
     async def reclaim_expired(self, now: datetime) -> int:
         """
         Reclaims jobs that are running but their lease has expired.
-        Updates status back to retryable (or failed if max attempts reached? 
-        The design contract says "makes job reclaimable", so we set it back to retryable).
+        Uses the current product business-day attempt window and terminalizes
+        the job only after the maximum same-day attempts have been reached.
         """
-        query = """
-            UPDATE job_queue
-            SET 
-                status = (CASE WHEN attempt_count >= 3 THEN 'failed' ELSE 'retryable' END)::job_status,
-                next_attempt_at = CASE
-                    WHEN attempt_count >= 3 THEN NULL
-                    ELSE $1 + interval '4 hours'
-                END,
-                error_reason = CASE WHEN attempt_count >= 3 THEN 'Max attempts exceeded due to lease expiration' ELSE error_reason END,
-                lease_owner = NULL,
-                lease_expires_at = NULL,
-                updated_at = $1,
-                version = version + 1
-            WHERE status = 'running' AND lease_expires_at < $1
-        """
+        if now.tzinfo is None:
+            raise ValueError("reclaim timestamp must be timezone-aware")
+        now = now.astimezone(timezone.utc)
+        day_start, day_end = _utc_business_day_bounds(now)
         async with self.pool.acquire() as conn:
-            # We use execute and check the status string to get affected rows.
-            status = await conn.execute(query, now)
-            # status string is like "UPDATE N"
-            try:
-                return int(status.split()[-1])
-            except ValueError:
-                return 0
+            async with conn.transaction():
+                expired_jobs = await conn.fetch(
+                    """
+                    SELECT job_id, attempt_count, error_reason
+                    FROM job_queue
+                    WHERE status = 'running' AND lease_expires_at < $1
+                    FOR UPDATE
+                    """,
+                    now,
+                )
+                for row in expired_jobs:
+                    attempts_today = await conn.fetchval(
+                        """
+                        SELECT count(*)
+                        FROM job_attempts
+                        WHERE job_id = $1
+                          AND started_at >= $2
+                          AND started_at < $3
+                        """,
+                        row["job_id"],
+                        day_start,
+                        day_end,
+                    )
+                    terminal = int(attempts_today or 0) >= MAX_ATTEMPTS_PER_DAY
+                    status = JobStatus.FAILED if terminal else JobStatus.RETRYABLE
+                    error_reason = (
+                        "Max attempts exceeded due to lease expiration"
+                        if terminal
+                        else row["error_reason"]
+                    )
+                    next_attempt_at = (
+                        None
+                        if terminal
+                        else now + timedelta(hours=RETRY_DELAY_HOURS)
+                    )
+                    await conn.execute(
+                        """
+                        UPDATE job_queue
+                        SET status = $2::job_status,
+                            next_attempt_at = $3,
+                            error_reason = $4,
+                            lease_owner = NULL,
+                            lease_expires_at = NULL,
+                            updated_at = $1,
+                            version = version + 1
+                        WHERE job_id = $5
+                        """,
+                        now,
+                        status.value,
+                        next_attempt_at,
+                        error_reason,
+                        row["job_id"],
+                    )
+                    await conn.execute(
+                        """
+                        UPDATE job_attempts
+                        SET status = $3::job_status,
+                            finished_at = $4,
+                            error_code = $5,
+                            updated_at = $4,
+                            version = version + 1
+                        WHERE job_id = $1
+                          AND attempt_number = $2
+                          AND finished_at IS NULL
+                        """,
+                        row["job_id"],
+                        row["attempt_count"],
+                        status.value,
+                        now,
+                        error_reason,
+                    )
+                return len(expired_jobs)
 
     def _map_to_job(self, row: asyncpg.Record) -> Job:
         d = dict(row)

@@ -11,7 +11,14 @@ from compute_worker.repository.job_repository import WorkerJobRepository
 def repo(db_pool):
     return WorkerJobRepository(db_pool)
 
-async def setup_job(pool: asyncpg.Pool, status: str = 'queued', next_attempt_at: datetime = None, lease_expires_at: datetime = None, attempt_count: int = 0):
+async def setup_job(
+    pool: asyncpg.Pool,
+    status: str = 'queued',
+    next_attempt_at: datetime = None,
+    lease_expires_at: datetime = None,
+    attempt_count: int = 0,
+    attempt_started_at: datetime = None,
+):
     job_id = uuid.uuid4()
     tenant_id = uuid.uuid4()
     user_id = uuid.uuid4()
@@ -23,6 +30,25 @@ async def setup_job(pool: asyncpg.Pool, status: str = 'queued', next_attempt_at:
             (job_id, tenant_id, user_id, job_type, status, next_attempt_at, lease_expires_at, priority, created_at, updated_at, version, attempt_count)
             VALUES ($1, $2, $3, 'report_generation', $4, $5, $6, 0, $7, $7, 1, $8)
         """, job_id, tenant_id, user_id, status, next_attempt_at, lease_expires_at, now, attempt_count)
+        if attempt_count:
+            started_at = attempt_started_at or now
+            for attempt_number in range(1, attempt_count + 1):
+                is_current = attempt_number == attempt_count and status == "running"
+                await conn.execute(
+                    """
+                    INSERT INTO job_attempts
+                        (id, job_id, attempt_number, started_at, finished_at, status,
+                         created_at, updated_at)
+                    VALUES ($1, $2, $3, $4, $5, $6::job_status, $7, $7)
+                    """,
+                    uuid.uuid4(),
+                    job_id,
+                    attempt_number,
+                    started_at,
+                    None if is_current else started_at + timedelta(minutes=1),
+                    "running" if is_current else "failed",
+                    now,
+                )
     return job_id
 
 @pytest.mark.asyncio
@@ -42,6 +68,14 @@ async def test_claim_gets_one_queued_job(repo, db_pool):
     assert job.lease_expires_at is not None
     assert job.heartbeat_at == now
     assert job.attempt_count == 1
+
+    async with db_pool.acquire() as conn:
+        attempt = await conn.fetchrow(
+            "SELECT attempt_number, status FROM job_attempts WHERE job_id = $1",
+            job_id,
+        )
+    assert attempt["attempt_number"] == 1
+    assert attempt["status"] == "running"
 
 @pytest.mark.asyncio
 async def test_concurrent_claim_does_not_duplicate(repo, db_pool):
