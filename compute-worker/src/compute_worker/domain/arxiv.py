@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import List, Optional, Literal
-from pydantic import BaseModel, HttpUrl, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from abc import ABC, abstractmethod
 
 # -------------------------------------------------------------------
@@ -35,12 +35,22 @@ class ArxivMalformedDataError(ArxivError):
 
 class SearchInput(BaseModel):
     model_config = ConfigDict(frozen=True)
-    
+
     keyword_variant: Literal["broad", "narrow"]
     keywords: List[str]
     page: int
     limit: int
     query_hash: str
+    # T02 policy fields are optional for backward compatibility with the
+    # existing adapter contract. T03 will use them when the live adapter is
+    # connected to Arxiv's REST query surface.
+    query: str = ""
+    category_key: str = ""
+    arxiv_category: str = ""
+    date_from: Optional[datetime] = None
+    date_to: Optional[datetime] = None
+    sort_by: Literal["submittedDate"] = "submittedDate"
+    sort_order: Literal["ascending", "descending"] = "descending"
 
 class RawCandidate(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -52,6 +62,10 @@ class RawCandidate(BaseModel):
     published_at: datetime
     source_url: str
     search_rank: int
+    authors: List[str] = Field(default_factory=list)
+    categories: List[str] = Field(default_factory=list)
+    updated_at: Optional[datetime] = None
+    pdf_url: Optional[str] = None
 
 class SearchOutput(BaseModel):
     model_config = ConfigDict(frozen=True)
