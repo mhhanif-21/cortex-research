@@ -1,0 +1,88 @@
+"""Bounded command entrypoint for the Compute Worker Job.
+
+This module is the non-HTTP runtime boundary for local Docker validation and
+the Azure Container Apps Job. It claims at most ``MAX_WAKE_JOBS`` persisted
+jobs, delegates execution to the existing ``LeaseManager``, and exits after
+the bounded batch so the scheduler remains outside the source of truth.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import uuid
+
+import asyncpg
+
+from compute_worker.app import get_job_router
+from compute_worker.repository.job_repository import WorkerJobRepository
+from compute_worker.service.lease_manager import LeaseManager
+
+LOGGER = logging.getLogger(__name__)
+DEFAULT_MAX_WAKE_JOBS = 5
+MAX_ALLOWED_WAKE_JOBS = 100
+
+
+def read_max_wake_jobs() -> int:
+    """Read and validate the bounded batch size from the runtime environment.
+
+    Returns:
+        A non-negative batch size no greater than the safety ceiling.
+
+    Raises:
+        ValueError: If ``MAX_WAKE_JOBS`` is not an integer or exceeds the
+            bounded worker safety ceiling.
+    """
+
+    raw_value = os.getenv("MAX_WAKE_JOBS", str(DEFAULT_MAX_WAKE_JOBS))
+    try:
+        max_jobs = int(raw_value)
+    except ValueError as exc:
+        raise ValueError("MAX_WAKE_JOBS must be an integer") from exc
+
+    if not 0 <= max_jobs <= MAX_ALLOWED_WAKE_JOBS:
+        raise ValueError(
+            f"MAX_WAKE_JOBS must be between 0 and {MAX_ALLOWED_WAKE_JOBS}"
+        )
+    return max_jobs
+
+
+async def run_once() -> int:
+    """Run one bounded worker batch and close the database pool.
+
+    Returns:
+        Number of jobs processed by the bounded invocation.
+
+    Raises:
+        RuntimeError: If the database connection string is absent.
+        ValueError: If the configured batch size is outside the safety bound.
+    """
+
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL environment variable is not set")
+
+    max_jobs = read_max_wake_jobs()
+    worker_id = os.getenv("WORKER_ID", f"worker-{uuid.uuid4()}")
+    pool = await asyncpg.create_pool(database_url)
+
+    try:
+        repository = WorkerJobRepository(pool)
+        router = get_job_router()
+        lease_manager = LeaseManager(repository, router, worker_id)
+        return await lease_manager.execute_bounded_loop(max_jobs=max_jobs)
+    finally:
+        await pool.close()
+
+
+def main() -> None:
+    """Execute one bounded Job invocation and emit only aggregate metadata."""
+
+    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+    processed_count = asyncio.run(run_once())
+    LOGGER.info("Worker Job invocation completed", extra={"processed_count": processed_count})
+
+
+if __name__ == "__main__":
+    main()

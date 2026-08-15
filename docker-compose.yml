@@ -17,7 +17,9 @@ services:
   compute-worker:
     build:
       context: ./compute-worker
+      target: runtime
     container_name: cortex-compute-worker
+    command: ["python", "-m", "compute_worker.job_runner"]
     env_file:
       - .env
     networks:

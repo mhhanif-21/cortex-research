@@ -21,11 +21,23 @@ def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS citext;")
     op.execute("CREATE EXTENSION IF NOT EXISTS vector;")
 
-    # Mock auth.users for FK constraints
+    # Supabase owns auth.users through supabase_admin. A plain CREATE TABLE
+    # is rejected when this migration runs with the local postgres role even
+    # though the managed table already exists. Keep the mock only for the
+    # standalone PostgreSQL test database where auth.users is absent.
     op.execute('''
-    CREATE TABLE IF NOT EXISTS auth.users (
-        id uuid PRIMARY KEY
-    );
+    DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM information_schema.tables
+            WHERE table_schema = 'auth' AND table_name = 'users'
+        ) THEN
+            CREATE TABLE auth.users (
+                id uuid PRIMARY KEY
+            );
+        END IF;
+    END $$;
     ''')
 
     # ENUMs

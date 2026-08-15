@@ -15,15 +15,25 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
-    # 1. Supabase Auth Mock
+    # 1. Supabase Auth compatibility
+    # Supabase owns auth.uid()/auth.role() through supabase_admin. The
+    # standalone PostgreSQL test database still needs the local mock helpers,
+    # so create them only when the managed functions are absent.
     op.execute("""
-    CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid AS $$
-      SELECT NULLIF(current_setting('request.jwt.claims', true)::jsonb ->> 'sub', '')::uuid;
-    $$ LANGUAGE sql STABLE;
+    DO $migration$
+    BEGIN
+      IF to_regprocedure('auth.uid()') IS NULL THEN
+        CREATE FUNCTION auth.uid() RETURNS uuid AS $function$
+          SELECT NULLIF(current_setting('request.jwt.claims', true)::jsonb ->> 'sub', '')::uuid;
+        $function$ LANGUAGE sql STABLE;
+      END IF;
 
-    CREATE OR REPLACE FUNCTION auth.role() RETURNS text AS $$
-      SELECT NULLIF(current_setting('request.jwt.claims', true)::jsonb ->> 'role', '');
-    $$ LANGUAGE sql STABLE;
+      IF to_regprocedure('auth.role()') IS NULL THEN
+        CREATE FUNCTION auth.role() RETURNS text AS $function$
+          SELECT NULLIF(current_setting('request.jwt.claims', true)::jsonb ->> 'role', '');
+        $function$ LANGUAGE sql STABLE;
+      END IF;
+    END $migration$;
     """)
 
     # 2. RLS Helper Functions

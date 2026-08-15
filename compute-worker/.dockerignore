@@ -1,0 +1,16 @@
+# Local secrets and environment files must never enter the Worker build context.
+.env
+.env.*
+!.env.example
+
+# Repository and local tooling artifacts.
+.git
+.gitignore
+.pytest_cache
+__pycache__
+*.py[cod]
+*.log
+
+# The Worker build context contains only Worker-owned files.
+docs
+supabase
