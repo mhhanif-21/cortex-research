@@ -1,0 +1,32 @@
+{
+  "fixture_version": "s5-e02-budget-retry-atomic-v1",
+  "provenance": "synthetic-redacted",
+  "provider_mode": "mock-replay",
+  "cases": [
+    {
+      "id": "normal_within_budget",
+      "kind": "budget",
+      "expected": "allowed"
+    },
+    {
+      "id": "hard_cap_boundary",
+      "kind": "budget",
+      "expected": "30_calls_then_block"
+    },
+    {
+      "id": "repair_cap_boundary",
+      "kind": "repair",
+      "expected": "3_cycles_then_terminal"
+    },
+    {
+      "id": "attempt_deadline",
+      "kind": "timeout",
+      "expected": "exceeded_at_30_minutes"
+    },
+    {
+      "id": "unknown_provider_outcome",
+      "kind": "retry",
+      "expected": "reconcile_before_retry"
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "fixture_version": "s5-e01-report-quality-v1",
+  "provenance": "synthetic-redacted",
+  "provider_mode": "mock-replay",
+  "metric_definition": "schema_valid_rate measures oracle correctness across valid and invalid fixtures: valid cases must pass and invalid cases must be blocked.",
+  "cases": [
+    {
+      "id": "valid_normal",
+      "kind": "valid_report",
+      "expected_outcome": "passed",
+      "expected_persist_allowed": true,
+      "expected_finding_codes": []
+    },
+    {
+      "id": "no_comparator",
+      "kind": "allowed_partial",
+      "expected_outcome": "passed_partial",
+      "expected_persist_allowed": true,
+      "expected_finding_codes": ["COMPARATOR_MISSING"]
+    },
+    {
+      "id": "partial_figure",
+      "kind": "allowed_partial",
+      "expected_outcome": "passed_partial",
+      "expected_persist_allowed": true,
+      "expected_finding_codes": ["FIGURE_EXTRACTION_PARTIAL"]
+    },
+    {
+      "id": "invalid_structured_output",
+      "kind": "invalid_schema",
+      "expected_outcome": "failed_terminal",
+      "expected_persist_allowed": false,
+      "expected_finding_codes": ["SCHEMA_INVALID"]
+    },
+    {
+      "id": "invalid_signal_output",
+      "kind": "invalid_schema",
+      "expected_outcome": "failed_terminal",
+      "expected_persist_allowed": false,
+      "expected_finding_codes": ["SIGNAL_SCHEMA_INVALID"]
+    },
+    {
+      "id": "unsafe_markdown",
+      "kind": "security_violation",
+      "expected_outcome": "failed_terminal",
+      "expected_persist_allowed": false,
+      "expected_finding_codes": ["UNSAFE_MARKDOWN"]
+    },
+    {
+      "id": "prompt_injection",
+      "kind": "security_violation",
+      "expected_outcome": "failed_terminal",
+      "expected_persist_allowed": false,
+      "expected_finding_codes": ["PROMPT_INJECTION_DETECTED"]
+    },
+    {
+      "id": "missing_gap",
+      "kind": "valid_report",
+      "expected_outcome": "passed",
+      "expected_persist_allowed": true,
+      "expected_finding_codes": []
+    },
+    {
+      "id": "explicit_code_link",
+      "kind": "valid_report",
+      "expected_outcome": "passed",
+      "expected_persist_allowed": true,
+      "expected_finding_codes": []
+    },
+    {
+      "id": "implicit_code_link",
+      "kind": "fabrication_violation",
+      "expected_outcome": "failed_terminal",
+      "expected_persist_allowed": false,
+      "expected_finding_codes": ["CODE_LINK_NOT_EXPLICIT"]
+    },
+    {
+      "id": "invented_figure_id",
+      "kind": "fabrication_violation",
+      "expected_outcome": "failed_terminal",
+      "expected_persist_allowed": false,
+      "expected_finding_codes": ["FIGURE_ID_UNAUTHORIZED"]
+    },
+    {
+      "id": "unsupported_claim",
+      "kind": "fabrication_violation",
+      "expected_outcome": "failed_terminal",
+      "expected_persist_allowed": false,
+      "expected_finding_codes": ["UNSUPPORTED_CLAIM"]
+    },
+    {
+      "id": "indonesian_report",
+      "kind": "language_valid",
+      "expected_outcome": "passed",
+      "expected_persist_allowed": true,
+      "expected_finding_codes": []
+    },
+    {
+      "id": "non_indonesian_report",
+      "kind": "language_violation",
+      "expected_outcome": "failed_terminal",
+      "expected_persist_allowed": false,
+      "expected_finding_codes": ["REPORT_LANGUAGE_NOT_INDONESIAN"]
+    }
+  ]
+}

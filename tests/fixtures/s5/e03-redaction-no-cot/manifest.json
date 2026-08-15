@@ -1,0 +1,32 @@
+{
+  "fixture_version": "s5-e03-redaction-no-cot-v1",
+  "provenance": "synthetic-redacted",
+  "provider_mode": "mock-replay",
+  "cases": [
+    {
+      "id": "lineage_sensitive_metadata",
+      "kind": "lineage",
+      "expected": "redacted_metadata_and_hashes_only"
+    },
+    {
+      "id": "provider_timeout_payload",
+      "kind": "provider_error",
+      "expected": "no_raw_exception_payload"
+    },
+    {
+      "id": "report_notification_identity",
+      "kind": "notification",
+      "expected": "paper_identity_only"
+    },
+    {
+      "id": "worker_exception_audit",
+      "kind": "audit",
+      "expected": "typed_reason_without_exception_text"
+    },
+    {
+      "id": "push_exception_delivery",
+      "kind": "notification_delivery",
+      "expected": "safe_log_and_delivery_reason"
+    }
+  ]
+}

@@ -43,8 +43,11 @@ class LeaseManager:
             reclaimed = await self.repository.reclaim_expired(datetime.now(timezone.utc))
             if reclaimed > 0:
                 logger.info(f"Reclaimed {reclaimed} expired jobs")
-        except Exception as e:
-            logger.error(f"Error reclaiming expired jobs: {e}")
+        except Exception:
+            logger.error(
+                "Error reclaiming expired jobs",
+                extra={"error_category": "reclaim_failure"},
+            )
 
         # 2. Process up to max_jobs
         for _ in range(max_jobs):
@@ -76,15 +79,31 @@ class LeaseManager:
                 
                 processed_count += 1
                 
-            except Exception as e:
-                logger.exception(f"Exception during bounded loop execution for job {job.id if job else 'unknown'}: {e}")
+            except Exception:
+                logger.error(
+                    "Exception during bounded loop execution",
+                    extra={
+                        "job_id": str(job.id) if job else "unknown",
+                        "error_category": "worker_exception",
+                    },
+                )
                 if job:
                     try:
-                        await self.repository.complete_atomically(job, JobOutcome.FAILED, str(e))
+                        await self.repository.complete_atomically(
+                            job,
+                            JobOutcome.FAILED,
+                            "worker_exception",
+                        )
                         await self._notify_report_failure(job)
                         processed_count += 1
-                    except Exception as fatal_e:
-                        logger.critical(f"Failed to record failure state for job {job.id}: {fatal_e}")
+                    except Exception:
+                        logger.critical(
+                            "Failed to record failure state",
+                            extra={
+                                "job_id": str(job.id),
+                                "error_category": "completion_recording_failure",
+                            },
+                        )
                 # We could continue or break on unexpected error. We continue to try the next job.
 
         return processed_count

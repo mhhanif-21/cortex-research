@@ -59,14 +59,20 @@ class NotificationService:
                     last_error="Provider returned False",
                     attempt_count=delivery.attempt_count
                 )
-        except Exception as e:
+        except Exception:
             # Isolate provider failures to not crash domain job
-            logger.error(f"Push delivery failed for {notification.id}: {str(e)}")
+            logger.error(
+                "Push delivery failed",
+                extra={
+                    "notification_id": str(notification.id),
+                    "error_category": "provider_exception",
+                },
+            )
             delivery = NotificationDelivery(
                 id=delivery.id,
                 notification_id=delivery.notification_id,
                 status="failed",
-                last_error=str(e),
+                last_error="provider_exception",
                 attempt_count=delivery.attempt_count
             )
 

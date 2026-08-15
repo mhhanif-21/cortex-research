@@ -26,15 +26,15 @@ async def setup_job(pool: asyncpg.Pool, status: str = 'queued', job_type: str = 
 
 # Fake Handlers for Testing
 class AlwaysSuccessHandler(JobHandler):
-    async def handle(self, job: Job) -> JobOutcome:
+    async def handle(self, job: Job, context) -> JobOutcome:
         return JobOutcome.SUCCEEDED
 
 class AlwaysFailsHandler(JobHandler):
-    async def handle(self, job: Job) -> JobOutcome:
+    async def handle(self, job: Job, context) -> JobOutcome:
         return JobOutcome.FAILED
 
 class ThrowingHandler(JobHandler):
-    async def handle(self, job: Job) -> JobOutcome:
+    async def handle(self, job: Job, context) -> JobOutcome:
         raise RuntimeError("Something exploded")
 
 @pytest.fixture
@@ -133,4 +133,4 @@ async def test_handler_exception_records_outcome(override_deps, db_pool):
     async with db_pool.acquire() as conn:
         row = await conn.fetchrow("SELECT status, error_reason FROM job_queue WHERE job_id = $1", job_id)
         assert row['status'] == 'failed'
-        assert 'Something exploded' in row['error_reason']
+    assert row['error_reason'] == 'worker_exception'

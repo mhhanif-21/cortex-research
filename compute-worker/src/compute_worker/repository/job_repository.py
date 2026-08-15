@@ -1,10 +1,14 @@
 import json
 import uuid
 from typing import Optional, List
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import asyncpg
 
 from compute_worker.domain.job import Job, JobStatus, JobOutcome
+
+RETRY_DELAY_HOURS = 4
+MAX_ATTEMPTS_PER_DAY = 3
+
 
 class WorkerJobRepository:
     def __init__(self, pool: asyncpg.Pool):
@@ -63,11 +67,29 @@ class WorkerJobRepository:
 
     async def complete_atomically(self, job: Job, outcome: JobOutcome, error_reason: str = None) -> None:
         """
-        Atomically marks a job as terminal (succeeded or failed) and records a job event.
+        Atomically marks a job outcome and records a job event.
+
+        Retryable outcomes remain claimable only after the four-hour business
+        delay. A retryable third attempt is normalized to terminal failure so
+        the queue cannot exceed the daily attempt limit.
         """
-        status = JobStatus.SUCCEEDED if outcome == JobOutcome.SUCCEEDED else JobStatus.FAILED
         now = datetime.now(timezone.utc)
-        
+        retryable = (
+            outcome == JobOutcome.RETRYABLE
+            and job.attempt_count < MAX_ATTEMPTS_PER_DAY
+        )
+        if outcome == JobOutcome.SUCCEEDED:
+            status = JobStatus.SUCCEEDED
+        elif retryable:
+            status = JobStatus.RETRYABLE
+        else:
+            status = JobStatus.FAILED
+        next_attempt_at = (
+            now + timedelta(hours=RETRY_DELAY_HOURS)
+            if status == JobStatus.RETRYABLE
+            else None
+        )
+
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 # 1. Update job queue
@@ -75,6 +97,7 @@ class WorkerJobRepository:
                     UPDATE job_queue
                     SET 
                         status = $2,
+                        next_attempt_at = $5,
                         error_reason = $3,
                         lease_owner = NULL,
                         lease_expires_at = NULL,
@@ -82,11 +105,18 @@ class WorkerJobRepository:
                         version = version + 1
                     WHERE job_id = $1
                 """
-                await conn.execute(query_queue, job.id, status.value, error_reason, now)
-                
+                await conn.execute(
+                    query_queue,
+                    job.id,
+                    status.value,
+                    error_reason,
+                    now,
+                    next_attempt_at,
+                )
+
                 # 2. Insert event
                 event_type = f"job_{status.value}"
-                payload = json.dumps({"outcome": outcome.value, "error_reason": error_reason})
+                payload = json.dumps({"outcome": status.value, "error_reason": error_reason})
                 
                 query_event = """
                     INSERT INTO job_events (id, job_id, event_type, payload, correlation_id, created_at, updated_at)
@@ -104,6 +134,10 @@ class WorkerJobRepository:
             UPDATE job_queue
             SET 
                 status = (CASE WHEN attempt_count >= 3 THEN 'failed' ELSE 'retryable' END)::job_status,
+                next_attempt_at = CASE
+                    WHEN attempt_count >= 3 THEN NULL
+                    ELSE $1 + interval '4 hours'
+                END,
                 error_reason = CASE WHEN attempt_count >= 3 THEN 'Max attempts exceeded due to lease expiration' ELSE error_reason END,
                 lease_owner = NULL,
                 lease_expires_at = NULL,

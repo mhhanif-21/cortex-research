@@ -86,7 +86,7 @@ async def test_push_failure_does_not_fail_domain_job(repo, base_notification):
     deliveries = list(repo.deliveries.values())
     assert len(deliveries) == 1
     assert deliveries[0].status == "failed"
-    assert "Network Timeout" in deliveries[0].last_error
+    assert deliveries[0].last_error == "provider_exception"
 
 @pytest.mark.asyncio
 async def test_retry_count_bounded(repo, base_notification):
