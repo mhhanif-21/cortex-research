@@ -14,7 +14,11 @@ import os
 import sys
 
 from compute_worker.domain.arxiv_policy import ArxivPolicyError, build_search_plan, execute_search
-from compute_worker.domain.translation import TranslationError, translation_item_from_candidate
+from compute_worker.domain.translation import (
+    TranslationError,
+    degraded_translation_result,
+    translation_item_from_candidate,
+)
 from compute_worker.integration.arxiv_adapter import ArxivLiveAdapter
 from compute_worker.integration.azure_translator_adapter import adapter_from_environment
 from compute_worker.presentation.arxiv_terminal import render_policy, render_translation
@@ -66,7 +70,11 @@ async def _run(args: argparse.Namespace) -> int:
         print(f"S5A-T04 status=BLOCKED reason={exc}")
         return 2
     except TranslationError as exc:
-        print(f"S5A-T04 status=FAIL reason={exc.category}")
+        fallback_status = "translation_pending" if exc.category in {"timeout", "upstream_error"} else "translation_unavailable"
+        fallback = degraded_translation_result(items, category=exc.category, status=fallback_status)
+        print(render_policy(plan))
+        print(f"S5A-T04 status=DEGRADED reason={exc.category}")
+        print(render_translation(fallback, mode="retranslate" if args.retranslate else "initial"))
         return 1
     except Exception as exc:
         print(f"S5A-T04 status=FAIL reason={type(exc).__name__}")

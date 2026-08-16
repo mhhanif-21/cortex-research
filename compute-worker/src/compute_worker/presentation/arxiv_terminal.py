@@ -11,7 +11,7 @@ from textwrap import wrap
 
 from compute_worker.domain.arxiv import SearchOutput
 from compute_worker.domain.arxiv_policy import ArxivSearchPlan
-from compute_worker.domain.translation import TranslationBatchResult
+from compute_worker.domain.translation import TranslationBatchItem, TranslationBatchResult
 
 
 DISPLAY_WIDTH = 96
@@ -152,4 +152,29 @@ def render_translation(result: TranslationBatchResult, *, mode: str = "initial")
             )
         if index != len(result.items):
             lines.append("")
+    return "\n".join(lines)
+
+
+def render_selected_translation(item: TranslationBatchItem, *, index: int) -> str:
+    """Render one selected paper without exposing provider payloads."""
+
+    lines = [
+        "S5A-T05 SELECTION",
+        "=================",
+        f"Selected     : [{index:02d}] {item.title}",
+        f"ID           : {item.arxiv_id}{item.revision}",
+        f"Status       : {item.status}",
+        "Indonesian   :" if item.abstract_id else "English      :",
+    ]
+    abstract = item.abstract_id or item.abstract_en
+    lines.extend(
+        wrap(
+            abstract,
+            width=DISPLAY_WIDTH - len(FIELD_INDENT),
+            initial_indent=FIELD_INDENT,
+            subsequent_indent=FIELD_INDENT,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+    )
     return "\n".join(lines)

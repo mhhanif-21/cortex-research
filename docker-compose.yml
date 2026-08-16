@@ -16,15 +16,21 @@ services:
 
   compute-worker:
     build:
-      context: ./compute-worker
+      context: .
+      dockerfile: compute-worker/Dockerfile
       target: runtime
     container_name: cortex-compute-worker
     command: ["python", "-m", "compute_worker.job_runner"]
     env_file:
       - .env
+    volumes:
+      - s5a-private-artifacts:/app/private-artifacts
     networks:
       - cortex-net
 
 networks:
   cortex-net:
     driver: bridge
+
+volumes:
+  s5a-private-artifacts:

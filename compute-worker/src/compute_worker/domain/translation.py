@@ -135,3 +135,36 @@ def translation_item_from_candidate(candidate: RawCandidate) -> TranslationBatch
         categories=list(candidate.categories),
         source_hash=sha256(candidate.abstract.encode("utf-8")).hexdigest(),
     )
+
+
+def degraded_translation_result(
+    items: list[TranslationBatchItem],
+    *,
+    category: str,
+    status: TranslationStatus,
+    translator_version: str = "azure-translator-v1",
+) -> TranslationBatchResult:
+    """Build a redacted English fallback after a bounded provider failure.
+
+    The canonical English abstract is preserved and no provider payload or
+    credential is introduced into the owner-facing result.
+    """
+
+    degraded_items = [
+        item.model_copy(
+            update={
+                "abstract_id": None,
+                "status": status,
+                "character_count": len(item.abstract_en),
+                "error_category": category,
+            }
+        )
+        for item in items
+    ]
+    return TranslationBatchResult(
+        items=degraded_items,
+        translator_version=translator_version,
+        request_count=0,
+        retry_count=0,
+        total_character_count=sum(len(item.abstract_en) for item in items),
+    )

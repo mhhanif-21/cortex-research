@@ -1,7 +1,7 @@
 """Bounded Azure Translator Text adapter for the S5A-T04 live path.
 
-Only public English abstracts are sent to Azure.  The adapter validates the
-HTTPS endpoint, limits the batch and character count, retries only approved
+Only public English abstracts are sent to Azure.  The adapter validates an
+allowlisted Azure HTTPS endpoint, limits the batch and character count, retries only approved
 transient failures once, and never logs credentials or provider payloads.
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import socket
 import time
 from random import uniform
@@ -39,6 +40,39 @@ DEFAULT_MAX_CHARACTERS = MAX_CHARACTERS_PER_RUN
 MAX_REQUESTS_PER_RUN = 10
 DEFAULT_MAX_REQUESTS = 1
 DEFAULT_TRANSLATOR_VERSION = "azure-translator-v1"
+AZURE_TRANSLATOR_GLOBAL_HOST = "api.cognitive.microsofttranslator.com"
+AZURE_TRANSLATOR_REGIONAL_SUFFIX = ".api.cognitive.microsofttranslator.com"
+AZURE_TRANSLATOR_RESOURCE_SUFFIX = ".cognitiveservices.azure.com"
+
+
+def _is_valid_azure_host_label(value: str) -> bool:
+    """Accept one DNS label in an official Azure endpoint form."""
+
+    return re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", value) is not None
+
+
+def is_allowlisted_azure_translator_endpoint(endpoint: str) -> bool:
+    """Return whether an endpoint is an approved Azure Translator host form."""
+
+    try:
+        parsed = urlsplit(endpoint)
+        port = parsed.port
+    except ValueError:
+        return False
+    if parsed.scheme.lower() != "https" or not parsed.hostname or port not in {None, 443}:
+        return False
+    if parsed.username or parsed.password:
+        return False
+    host = parsed.hostname.lower().rstrip(".")
+    if host == AZURE_TRANSLATOR_GLOBAL_HOST:
+        return True
+    if host.endswith(AZURE_TRANSLATOR_REGIONAL_SUFFIX):
+        region = host[: -len(AZURE_TRANSLATOR_REGIONAL_SUFFIX)]
+        return _is_valid_azure_host_label(region)
+    if host.endswith(AZURE_TRANSLATOR_RESOURCE_SUFFIX):
+        resource = host[: -len(AZURE_TRANSLATOR_RESOURCE_SUFFIX)]
+        return _is_valid_azure_host_label(resource)
+    return False
 
 
 class AzureTranslatorAdapter(TranslationProviderPort):
@@ -72,9 +106,8 @@ class AzureTranslatorAdapter(TranslationProviderPort):
         sleeper: Callable[[float], None] = time.sleep,
         jitter: Callable[[float, float], float] = uniform,
     ) -> None:
-        parsed = urlsplit(endpoint)
-        if parsed.scheme.lower() != "https" or not parsed.netloc:
-            raise ValueError("Azure Translator endpoint must use HTTPS")
+        if not is_allowlisted_azure_translator_endpoint(endpoint):
+            raise ValueError("Azure Translator endpoint must be an allowlisted Azure HTTPS endpoint")
         if not api_key.strip():
             raise ValueError("Azure Translator API key is required")
         if timeout_seconds <= 0 or max_retries < 0 or max_characters <= 0 or max_requests < 1:

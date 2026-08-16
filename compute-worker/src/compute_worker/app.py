@@ -6,9 +6,14 @@ import os
 import uuid
 
 from compute_worker.repository.job_repository import WorkerJobRepository
-from compute_worker.domain.router import JobRouter, JobHandler, JobContext
+from compute_worker.domain.router import JobRouter
 from compute_worker.service.lease_manager import LeaseManager
-from compute_worker.domain.job import Job, JobOutcome
+from compute_worker.adapters.gemini_provider import GeminiAdapter
+from compute_worker.domain.llm_lineage import FilesystemLlmCallLogRepository
+from compute_worker.integration.private_artifact_store import FilesystemPrivateArtifactStore
+from compute_worker.service.llm_call_logging import LlmCallLogger, LoggedReportGenerationPort
+from compute_worker.service.report_state_graph import RealReportJobHandler, ReportStateGraph
+from compute_worker.service.report_source_resolver import PrivateReportSourceResolver
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -32,17 +37,22 @@ async def get_db_pool():
         _db_pool = await asyncpg.create_pool(db_url)
     return _db_pool
 
-# Placeholder handler — digunakan sebelum ReportJobHandler terdaftar (S5-T02).
-# Akan digantikan oleh ReportJobHandler di masa mendatang.
-class DummyReportHandler(JobHandler):
-    async def handle(self, job: Job, context: JobContext) -> JobOutcome:
-        # Simulasi job berhasil untuk keperluan testing infrastruktur
-        return JobOutcome.SUCCEEDED
-
 def get_job_router() -> JobRouter:
     router = JobRouter()
-    # Register handlers
-    router.register("report_generation", DummyReportHandler())
+    lineage_repository = FilesystemLlmCallLogRepository.from_environment()
+    lineage_logger = LlmCallLogger(lineage_repository)
+    provider = LoggedReportGenerationPort(
+        GeminiAdapter(),
+        lineage_logger,
+        provider_name="gemini",
+    )
+    graph = ReportStateGraph(
+        provider,
+        validation_recorder=lineage_logger.record_validation,
+        reconciliation_recorder=lineage_logger.reconcile_if_unknown,
+    )
+    resolver = PrivateReportSourceResolver(FilesystemPrivateArtifactStore.from_environment())
+    router.register("report_generation", RealReportJobHandler(graph, resolver))
     return router
 
 async def get_lease_manager(pool=Depends(get_db_pool), router=Depends(get_job_router)):

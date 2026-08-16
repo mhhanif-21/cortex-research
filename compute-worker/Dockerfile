@@ -6,7 +6,7 @@ FROM python:3.12.8-slim-bookworm AS base
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONPATH=/app/src \
+    PYTHONPATH=/app/src:/app \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
@@ -15,10 +15,12 @@ WORKDIR /app
 RUN groupadd --system --gid 10001 worker \
     && useradd --system --uid 10001 --gid 10001 --no-create-home worker
 
-COPY requirements.txt ./requirements.txt
+COPY compute-worker/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY src ./src
+COPY compute-worker/src ./src
+COPY contracts ./contracts
+RUN mkdir -p /app/private-artifacts
 
 FROM base AS runtime
 
@@ -34,10 +36,10 @@ CMD ["python", "-m", "compute_worker.job_runner"]
 
 FROM base AS test
 
-COPY tests/requirements.txt ./tests/requirements.txt
+COPY compute-worker/tests/requirements.txt ./tests/requirements.txt
 RUN pip install --no-cache-dir -r tests/requirements.txt
-COPY tests ./tests
-COPY smoke ./smoke
+COPY compute-worker/tests ./tests
+COPY compute-worker/smoke ./smoke
 RUN chown -R worker:worker /app
 
 USER worker

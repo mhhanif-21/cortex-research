@@ -10,7 +10,10 @@ from compute_worker.domain.translation import (
     TranslationQuotaError,
     TranslationMalformedDataError,
 )
-from compute_worker.integration.azure_translator_adapter import AzureTranslatorAdapter
+from compute_worker.integration.azure_translator_adapter import (
+    AzureTranslatorAdapter,
+    is_allowlisted_azure_translator_endpoint,
+)
 
 
 class Response:
@@ -173,3 +176,32 @@ async def test_adapter_rejects_http_endpoint_and_excessive_batch():
         await adapter(lambda request, timeout: Response([])).translate_batch(
             [item(index) for index in range(11)]
         )
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://api.cognitive.microsofttranslator.com/",
+        "https://southeastasia.api.cognitive.microsofttranslator.com/",
+        "https://my-translator.cognitiveservices.azure.com/",
+    ],
+)
+def test_allowlist_accepts_official_azure_translator_endpoint_forms(endpoint):
+    assert is_allowlisted_azure_translator_endpoint(endpoint)
+    AzureTranslatorAdapter(endpoint=endpoint, api_key="synthetic-key")
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://translator.example.test/",
+        "https://api.cognitive.microsofttranslator.com.evil.test/",
+        "https://evil.api.cognitive.microsofttranslator.com.evil.test/",
+        "http://api.cognitive.microsofttranslator.com/",
+        "https://user:password@api.cognitive.microsofttranslator.com/",
+    ],
+)
+def test_allowlist_rejects_arbitrary_or_downgraded_endpoint(endpoint):
+    assert not is_allowlisted_azure_translator_endpoint(endpoint)
+    with pytest.raises(ValueError, match="allowlisted Azure HTTPS"):
+        AzureTranslatorAdapter(endpoint=endpoint, api_key="synthetic-key")

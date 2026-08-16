@@ -114,7 +114,10 @@ class LlmCallLogger:
             model_version=context.model_version,
             prompt_id=prompt_id or context.prompt_id or context.node_id,
             prompt_version=context.prompt_version,
-            prompt_hash=_sha256_text(request.system_instruction),
+            # Registry callers provide the hash of the complete immutable
+            # bundle. The fallback preserves lineage compatibility for
+            # pre-registry callers and existing deterministic fixtures.
+            prompt_hash=context.prompt_hash or _sha256_text(request.system_instruction),
             input_schema_id=input_schema_id,
             input_schema_version=input_schema_version,
             output_schema_id=request.schema_id,
@@ -200,6 +203,30 @@ class LlmCallLogger:
             reconciled_status=final_status,
             output_hash=output_hash,
             completed_at=completed_at or utc_now(),
+        )
+
+    def reconcile_if_unknown(
+        self,
+        call_id: UUID,
+        *,
+        final_status: LlmCallStatus,
+        output_hash: Optional[str] = None,
+        completed_at: Optional[datetime] = None,
+    ) -> LlmCallLineageRecord:
+        """Reconcile only an UNKNOWN provider outcome.
+
+        Known FAILED outcomes, including RATE_LIMITED and UPSTREAM_5XX, are
+        already terminal lineage records and must remain unchanged before a
+        bounded retry.
+        """
+        record = self._get(call_id)
+        if record.status is not LlmCallStatus.UNKNOWN:
+            return record
+        return self.reconcile(
+            call_id,
+            final_status=final_status,
+            output_hash=output_hash,
+            completed_at=completed_at,
         )
 
     def record_validation(

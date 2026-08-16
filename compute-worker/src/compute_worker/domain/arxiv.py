@@ -1,7 +1,8 @@
 from datetime import datetime
 from typing import List, Optional, Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from abc import ABC, abstractmethod
+from urllib.parse import urlsplit
 
 # -------------------------------------------------------------------
 # Error Taxonomy (from AID-003)
@@ -87,10 +88,43 @@ class SourceArtifact(BaseModel):
     source_id: str
     arxiv_id: str
     revision: str
-    pdf_ref: str
+    pdf_ref: Optional[str] = None
     source_hash: str
+    source_hash_scope: Literal["pdf", "metadata"] = "pdf"
     metadata_ref: str
     fetched_at: datetime
+    text_ref: Optional[str] = None
+    text_hash: Optional[str] = None
+    extraction_status: Literal["not_requested", "ready"] = "not_requested"
+    extractor_version: Optional[str] = None
+    artifact_version: str = "s5a-t06-v2"
+    provenance_ref: Optional[str] = None
+    report_ready: bool = False
+
+    @field_validator("pdf_ref", "metadata_ref", "text_ref", "provenance_ref")
+    @classmethod
+    def private_uri_only(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        if urlsplit(value).scheme not in {"private", "s3", "gs"}:
+            raise ValueError("source artifact references must be private URIs")
+        return value
+
+    @model_validator(mode="after")
+    def ready_artifact_requires_text_reference(self) -> "SourceArtifact":
+        if self.source_hash_scope == "metadata" and (
+            self.pdf_ref or self.text_ref or self.report_ready
+        ):
+            raise ValueError("metadata-only source artifact cannot contain PDF/text readiness fields")
+        if self.source_hash_scope == "pdf" and not self.pdf_ref:
+            raise ValueError("PDF source artifact requires a private PDF reference")
+        if self.report_ready and not self.text_ref:
+            raise ValueError("report-ready source artifact requires a private text reference")
+        if self.text_ref and not self.text_hash:
+            raise ValueError("text reference requires a text hash")
+        if self.extraction_status == "ready" and not self.extractor_version:
+            raise ValueError("ready extraction requires an extractor version")
+        return self
 
 # -------------------------------------------------------------------
 # Port (Interface)

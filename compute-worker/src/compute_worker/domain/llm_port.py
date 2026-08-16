@@ -64,6 +64,9 @@ class LlmErrorCode(str, enum.Enum):
     # Provider timeout — retryable satu kali secara bounded
     TIMEOUT = "TIMEOUT"
 
+    # Attempt deadline reached; terminal for the current execution boundary.
+    DEADLINE_EXCEEDED = "DEADLINE_EXCEEDED"
+
     # Quota habis — fail closed, tidak ada retry untuk run ini (IC-LLM-001)
     # Tidak ada fallback ke provider lain (CDR-S5-001)
     QUOTA_EXHAUSTED = "QUOTA_EXHAUSTED"
@@ -148,8 +151,10 @@ class LlmCallContext:
     trace_id: Optional[UUID] = None
     span_id: Optional[UUID] = None
     prompt_id: Optional[str] = None
+    prompt_hash: Optional[str] = None
     parent_call_id: Optional[UUID] = None
     retry_number: int = 0
+    deadline_at: Optional[datetime] = None
 
 
 # ---------------------------------------------------------------------------
