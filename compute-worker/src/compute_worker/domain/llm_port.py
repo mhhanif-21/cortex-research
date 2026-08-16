@@ -189,6 +189,19 @@ class LlmRequest:
     schema_version: str
     context: LlmCallContext
 
+    def canonical_input_bytes(self) -> bytes:
+        """Return the exact private payload represented by ``input_hash``."""
+        payload = (
+            self.system_instruction
+            + "\n---\n"
+            + self.user_content
+            + "\n---\n"
+            + self.schema_id
+            + "@"
+            + self.schema_version
+        )
+        return payload.encode("utf-8")
+
     def compute_input_hash(self) -> str:
         """
         Hitung SHA-256 dari konten input untuk lineage tracking.
@@ -200,16 +213,7 @@ class LlmRequest:
         Returns:
             String "sha256:{hex}".
         """
-        payload = (
-            self.system_instruction
-            + "\n---\n"
-            + self.user_content
-            + "\n---\n"
-            + self.schema_id
-            + "@"
-            + self.schema_version
-        )
-        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        digest = hashlib.sha256(self.canonical_input_bytes()).hexdigest()
         return f"sha256:{digest}"
 
 
@@ -349,6 +353,12 @@ class ReportGenerationPort(ABC):
     Groq tidak digunakan untuk report generation (CDR-S5-001).
     Groq hanya digunakan untuk ranking LLM (sprint lain).
     """
+
+    @property
+    def model_version(self) -> Optional[str]:
+        """Return the effective provider model when the adapter exposes it."""
+
+        return None
 
     @abstractmethod
     async def generate(

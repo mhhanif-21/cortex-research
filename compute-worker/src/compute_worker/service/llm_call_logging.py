@@ -275,6 +275,12 @@ class LoggedReportGenerationPort(ReportGenerationPort):
         self._logger = logger
         self._provider_name = provider_name
 
+    @property
+    def model_version(self) -> Optional[str]:
+        """Expose the wrapped provider model to graph lineage construction."""
+
+        return self._provider.model_version
+
     async def generate(self, request: LlmRequest) -> LlmResponse | LlmError:
         started_at = utc_now()
         started_monotonic = time.monotonic()

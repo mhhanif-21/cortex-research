@@ -34,9 +34,9 @@ from uuid import UUID
 from compute_worker.domain.job import Job, JobOutcome
 from compute_worker.domain.report_checkpoint import (
     CheckpointCorruptError,
+    CheckpointMissingError,
     CheckpointStore,
     CheckpointVersionMismatchError,
-    InMemoryCheckpointStore,
     ReportRunState,
     CHECKPOINT_SCHEMA_VERSION,
 )
@@ -118,15 +118,19 @@ class ReportJobHandler(JobHandler):
     diinjeksikan saat konstruksi (dependency injection via constructor).
 
     Args:
-        checkpoint_store: Storage backend untuk checkpoint. Default InMemoryCheckpointStore.
+        checkpoint_store: Durable storage backend for checkpoints. The owner/runtime path must
+            inject a durable store; the in-memory fake is test-only.
     """
 
     def __init__(
         self,
         checkpoint_store: Optional[CheckpointStore] = None,
     ) -> None:
-        # Default ke in-memory jika tidak diinjeksikan (untuk test/dev)
-        self._store = checkpoint_store or InMemoryCheckpointStore()
+        if checkpoint_store is None:
+            raise ValueError(
+                "durable checkpoint store is required; InMemoryCheckpointStore is test-only"
+            )
+        self._store = checkpoint_store
 
     async def handle(self, job: Job, context: JobContext) -> JobOutcome:
         """
@@ -220,6 +224,12 @@ class ReportJobHandler(JobHandler):
         """
         try:
             state = await self._store.load(job.payload_ref)
+        except CheckpointMissingError:
+            logger.error(
+                "CHECKPOINT_MISSING: active checkpoint tidak ditemukan; graph tidak dijalankan",
+                extra={"job_id": str(job.id)},
+            )
+            return None, None, JobOutcome.FAILED
         except CheckpointVersionMismatchError as exc:
             # Schema tidak kompatibel — tidak bisa resume, tapi bisa retry dari awal
             logger.warning(
@@ -236,14 +246,13 @@ class ReportJobHandler(JobHandler):
             return None, None, JobOutcome.RETRYABLE
 
         if state is None:
-            # payload_ref tidak ditemukan di store — mungkin orphan atau ref sudah purged
+            # Semua store wajib fail-closed untuk missing refs. None tetap ditangani
+            # untuk kompatibilitas fake lama agar tidak pernah menjadi fresh run.
             logger.warning(
-                "Checkpoint ref tidak ditemukan di store — fresh run",
+                "CHECKPOINT_MISSING: checkpoint ref tidak ditemukan; graph tidak dijalankan",
                 extra={"job_id": str(job.id), "payload_ref": job.payload_ref},
             )
-            # Treat sebagai fresh run jika payload_ref tidak ditemukan
-            run, state = await self._initialize_fresh_run(job, context, now)
-            return run, state, None
+            return None, None, JobOutcome.FAILED
 
         # ----------------------------------------------------------------
         # Validasi hash (AID-002 §2.1: pointer hash mismatch → CHECKPOINT_CORRUPT)
@@ -334,7 +343,7 @@ class ReportJobHandler(JobHandler):
             extra={
                 "job_id": str(job.id),
                 "run_id": str(run.run_id),
-                "resume_from_node": state.current_node,
+                "resume_from_node": state.next_node,
                 "checkpoint_seq": state.checkpoint_seq,
             },
         )
@@ -426,16 +435,34 @@ class ReportJobHandler(JobHandler):
         Returns:
             Tuple (run, state, outcome) setelah semua node selesai.
         """
-        # Tentukan titik awal: resume dari current_node jika ada
-        start_node = state.current_node
+        # `current_node` adalah node terakhir yang sukses. Resume wajib dimulai
+        # pada `next_node`; memulai dari current_node akan mengulang side effect.
+        if state.current_node not in STUB_NODE_SEQUENCE:
+            logger.error(
+                "CHECKPOINT_UNKNOWN_NODE: current_node tidak dikenal",
+                extra={"job_id": str(job.id)},
+            )
+            return run, state, JobOutcome.FAILED
+        if state.next_node is None:
+            if state.lifecycle_status == ReportRunStatus.SUCCEEDED:
+                return run, state, JobOutcome.SUCCEEDED
+            logger.error(
+                "CHECKPOINT_UNKNOWN_NODE: active checkpoint tidak memiliki next_node",
+                extra={"job_id": str(job.id)},
+            )
+            return run, state, JobOutcome.FAILED
+        start_node = state.next_node
         nodes = STUB_NODE_SEQUENCE
 
         # Temukan index node resume
         try:
             start_idx = nodes.index(start_node)
         except ValueError:
-            # Node tidak dikenal — mulai dari awal
-            start_idx = 0
+            logger.error(
+                "CHECKPOINT_UNKNOWN_NODE: next_node tidak dikenal",
+                extra={"job_id": str(job.id)},
+            )
+            return run, state, JobOutcome.FAILED
 
         for i, node in enumerate(nodes[start_idx:], start=start_idx):
             next_node = nodes[i + 1] if i + 1 < len(nodes) else None

@@ -157,7 +157,7 @@ class TestFreshRun:
         """TC-001: Handler fresh run menjalankan stub graph dan mengembalikan SUCCEEDED."""
         job = _make_job(payload_ref=None)
         context = _make_context(job)
-        handler = ReportJobHandler()
+        handler = ReportJobHandler(checkpoint_store=InMemoryCheckpointStore())
 
         outcome = await handler.handle(job, context)
 
@@ -208,13 +208,27 @@ class TestFreshRun:
         assert loaded.tenant_id == job.tenant_id
         assert loaded.user_id == job.user_id
 
+    def test_owner_handler_requires_explicit_checkpoint_store(self):
+        """T09: runtime handler must not silently fall back to in-memory storage."""
+        with pytest.raises(ValueError, match="durable checkpoint store"):
+            ReportJobHandler()
+
+    @pytest.mark.asyncio
+    async def test_missing_checkpoint_does_not_start_fresh_run(self):
+        """T09: an unresolved payload_ref is fail-closed, not a fresh run."""
+        job = _make_job(payload_ref="memory://missing/1")
+        outcome = await ReportJobHandler(checkpoint_store=InMemoryCheckpointStore()).handle(
+            job, _make_context(job)
+        )
+        assert outcome == JobOutcome.FAILED
+
 
 # ---------------------------------------------------------------------------
 # TC-002: Resume dari checkpoint valid
 # ---------------------------------------------------------------------------
 
 class TestCheckpointResume:
-    """TC-002: Handler harus me-resume dari current_node saat checkpoint valid."""
+    """TC-002: Handler harus me-resume dari next_node saat checkpoint valid."""
 
     @pytest.mark.asyncio
     async def test_resume_valid_checkpoint_returns_succeeded(self):

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
+import os
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping, Optional, Sequence, Type
 from uuid import UUID, uuid4
 
@@ -26,6 +28,9 @@ from contracts.report_workflow import (
     TradeoffOutput,
 )
 from compute_worker.domain.llm_lineage import LlmCallStatus, ValidationStatus
+from compute_worker.domain.report_checkpoint import CHECKPOINT_SCHEMA_VERSION, ReportRunState
+from compute_worker.domain.report_run import ReportRunStatus
+from compute_worker.domain.private_artifact import PrivateArtifactError, PrivateArtifactStore
 from compute_worker.domain.llm_port import (
     LlmCallContext,
     LlmError,
@@ -40,6 +45,7 @@ from compute_worker.service.report_source_resolver import (
     ReportSourceBundle,
     ReportSourceResolutionError,
 )
+from compute_worker.service.report_quality_gate import mandatory_section_findings
 
 
 HARD_CALL_CAP = 30
@@ -95,6 +101,7 @@ class _GraphState:
 
 
 ValidationRecorder = Callable[..., object]
+CheckpointRecorder = Callable[..., object]
 
 
 class ReportStateGraph:
@@ -105,21 +112,42 @@ class ReportStateGraph:
         provider: ReportGenerationPort,
         *,
         prompt_registry: Optional[PromptRegistry] = None,
-        model_version: str = "gemini-2.0-flash",
+        model_version: Optional[str] = None,
         validation_recorder: Optional[ValidationRecorder] = None,
         reconciliation_recorder: Optional[ValidationRecorder] = None,
         clock: Callable[[], datetime] | None = None,
         provider_name: str = "gemini",
         max_retries_per_call: int = MAX_RETRIES_PER_CALL,
+        checkpoint_recorder: Optional[CheckpointRecorder] = None,
+        private_artifact_store: Optional[PrivateArtifactStore] = None,
     ) -> None:
         self._provider = provider
         self._registry = prompt_registry or PromptRegistry()
-        self._model_version = model_version
+        provider_model_version = getattr(provider, "model_version", None)
+        if (
+            model_version is not None
+            and provider_model_version is not None
+            and model_version != provider_model_version
+        ):
+            raise ValueError("explicit model_version does not match provider model_version")
+        self._model_version = (
+            provider_model_version
+            or model_version
+            or os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip()
+        )
+        if not self._model_version:
+            raise ValueError("model_version must not be blank")
         self._validation_recorder = validation_recorder
         self._reconciliation_recorder = reconciliation_recorder
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._provider_name = provider_name
         self._max_retries_per_call = max(0, max_retries_per_call)
+        self._checkpoint_recorder = checkpoint_recorder
+        if checkpoint_recorder is not None and private_artifact_store is None:
+            raise ValueError(
+                "private_artifact_store is required when checkpoint_recorder is configured"
+            )
+        self._private_artifact_store = private_artifact_store
 
     async def execute(
         self,
@@ -134,6 +162,7 @@ class ReportStateGraph:
         candidate_ids: Sequence[str] = (),
         source: Optional[ReportSourceBundle] = None,
         deadline_at: Optional[datetime] = None,
+        source_ref: Optional[str] = None,
     ) -> ReportGraphResult:
         if source is not None:
             paper_text = source.paper_text
@@ -157,6 +186,127 @@ class ReportStateGraph:
         state = _GraphState()
         events: list[StateEvent] = []
         call_count = 0
+        lineage_call_ids: list[UUID] = []
+
+        async def record_checkpoint(
+            *,
+            state_key: str,
+            request: LlmRequest,
+            response: LlmResponse,
+            call_id: UUID,
+            evidence: Sequence[str],
+        ) -> None:
+            if self._checkpoint_recorder is None:
+                return
+            next_nodes = {
+                "1_plan": "2a_search",
+                "2a_search": "2b_filter",
+                "2b_filter": "2c_tradeoff",
+                "2c_tradeoff": "3_write",
+                "3_write": "4_evaluate",
+                "4_evaluate": "4b_repair",
+                "4b_repair": "4_evaluate",
+                "5_signal": None,
+            }
+            lifecycle = (
+                ReportRunStatus.SUCCEEDED
+                if state_key == "5_signal"
+                else ReportRunStatus.ACTIVE
+            )
+            now = self._clock()
+            input_hash = request.compute_input_hash()
+            output_hash = response.output_hash
+            input_ref, output_ref = _persist_checkpoint_artifacts(
+                request=request,
+                response=response,
+                state_key=state_key,
+                call_id=call_id,
+                input_hash=input_hash,
+                output_hash=output_hash,
+            )
+            checkpoint = ReportRunState(
+                state_schema_version=CHECKPOINT_SCHEMA_VERSION,
+                run_id=run_id,
+                job_id=job_id,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                paper_revision_id=source.source_id if source is not None else f"job:{job_id}",
+                current_node=state_key,
+                next_node=next_nodes[state_key],
+                lifecycle_status=lifecycle,
+                attempt=attempt,
+                checkpoint_seq=call_count,
+                checkpoint_hash="",
+                budget_hard_call_cap=HARD_CALL_CAP,
+                budget_llm_calls_actual=call_count,
+                budget_repair_remaining=MAX_REPAIR_CYCLES,
+                budget_deadline_at=deadline_at or now + timedelta(minutes=30),
+                created_at=now,
+                updated_at=now,
+                source_ref=source_ref,
+                input_ref=input_ref,
+                output_ref=output_ref,
+                input_hash=input_hash,
+                output_hash=output_hash,
+                prompt_id=request.context.prompt_id or request.context.node_id,
+                prompt_version=request.context.prompt_version,
+                prompt_hash=request.context.prompt_hash,
+                schema_id=request.schema_id,
+                schema_version=request.schema_version,
+                model_version=request.context.model_version,
+                validation_status=ValidationStatus.PASSED.value,
+                evidence_refs=tuple(evidence),
+                call_ids=tuple(lineage_call_ids),
+            )
+            checkpoint.checkpoint_hash = checkpoint.compute_own_hash()
+            result = self._checkpoint_recorder(checkpoint)
+            if inspect.isawaitable(result):
+                await result
+
+        def _persist_checkpoint_artifacts(
+            *,
+            request: LlmRequest,
+            response: LlmResponse,
+            state_key: str,
+            call_id: UUID,
+            input_hash: str,
+            output_hash: str,
+        ) -> tuple[str, str]:
+            if self._private_artifact_store is None:
+                raise RuntimeError("private artifact store is unavailable for checkpoint persistence")
+
+            common_metadata = {
+                "run_id": str(request.context.run_id),
+                "job_id": str(request.context.job_id),
+                "call_id": str(call_id),
+                "node_id": state_key,
+                "prompt_id": request.context.prompt_id or state_key,
+                "prompt_version": request.context.prompt_version,
+                "schema_id": request.schema_id,
+                "schema_version": request.schema_version,
+                "model_version": request.context.model_version,
+            }
+            input_record = self._private_artifact_store.put_immutable(
+                key=(
+                    f"llm-inputs/{request.context.run_id}/{state_key}/"
+                    f"{call_id}-{input_hash.removeprefix('sha256:')}.txt"
+                ),
+                payload=request.canonical_input_bytes(),
+                content_type="text/plain; charset=utf-8",
+                metadata={"artifact_kind": "llm_input", **common_metadata},
+            )
+            output_record = self._private_artifact_store.put_immutable(
+                key=(
+                    f"llm-outputs/{request.context.run_id}/{state_key}/"
+                    f"{call_id}-{output_hash.removeprefix('sha256:')}.txt"
+                ),
+                payload=response.raw_text.encode("utf-8"),
+                content_type="text/plain; charset=utf-8",
+                metadata={"artifact_kind": "llm_output", **common_metadata},
+            )
+            if input_record.content_hash != input_hash or output_record.content_hash != output_hash:
+                raise PrivateArtifactError("checkpoint artifact hash does not match lineage hash")
+            return input_record.ref, output_record.ref
 
         async def call_state(
             state_key: str,
@@ -186,6 +336,7 @@ class ReportStateGraph:
                     return None, ("DEADLINE_EXCEEDED", "report attempt deadline exceeded")
 
                 call_id = uuid4()
+                lineage_call_ids.append(call_id)
                 context = LlmCallContext(
                     run_id=run_id,
                     job_id=job_id,
@@ -302,6 +453,13 @@ class ReportStateGraph:
                     validation_status=ValidationStatus.PASSED.value,
                     evidence_refs=parsed_evidence_ids, retry_number=retry_number,
                 )
+                await record_checkpoint(
+                    state_key=state_key,
+                    request=request,
+                    response=response,
+                    call_id=call_id,
+                    evidence=parsed_evidence_ids,
+                )
                 return parsed, None
 
         result, failure = await call_state(
@@ -336,6 +494,23 @@ class ReportStateGraph:
             state.filters.append(result)  # type: ignore[arg-type]
 
         accepted = [item for item in state.filters if item.status == "accepted"][:MAX_TRADEOFF_CALLS]
+        comparator_available = bool(accepted)
+
+        def apply_content_quality_gate(quality: ReportQualityOutput) -> ReportQualityOutput:
+            assert state.report is not None
+            findings = mandatory_section_findings(
+                state.report.markdown_content,
+                comparator_available=comparator_available,
+            )
+            if not findings:
+                return quality
+            existing_ids = {finding.finding_id for finding in quality.findings}
+            merged_findings = [
+                *quality.findings,
+                *(finding for finding in findings if finding.finding_id not in existing_ids),
+            ]
+            return quality.model_copy(update={"passed": False, "findings": merged_findings})
+
         if not accepted:
             prompt = self._registry.get("2c_tradeoff")
             self._append_event(
@@ -378,7 +553,7 @@ class ReportStateGraph:
         )
         if failure:
             return self._failed(call_count, events, failure)
-        state.quality = result  # type: ignore[assignment]
+        state.quality = apply_content_quality_gate(result)  # type: ignore[arg-type]
 
         repair_cycles = 0
         if state.quality.passed:
@@ -406,7 +581,7 @@ class ReportStateGraph:
             )
             if failure:
                 return self._failed(call_count, events, failure)
-            state.quality = result  # type: ignore[assignment]
+            state.quality = apply_content_quality_gate(result)  # type: ignore[arg-type]
         if not state.quality.passed:
             return self._failed(
                 call_count, events,

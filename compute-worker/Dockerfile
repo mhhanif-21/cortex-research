@@ -39,7 +39,9 @@ FROM base AS test
 COPY compute-worker/tests/requirements.txt ./tests/requirements.txt
 RUN pip install --no-cache-dir -r tests/requirements.txt
 COPY compute-worker/tests ./tests
+COPY scripts ./scripts
 COPY compute-worker/smoke ./smoke
+ENV PYTHONPATH=/app/src:/app:/app/scripts
 RUN chown -R worker:worker /app
 
 USER worker

@@ -354,6 +354,12 @@ class GeminiAdapter(ReportGenerationPort):
         self._client_factory = client_factory or httpx.AsyncClient
         self._sleep = sleep
 
+    @property
+    def model_version(self) -> str:
+        """Return the exact model identifier used by the provider endpoint."""
+
+        return self._model
+
     async def generate(self, request: LlmRequest) -> LlmResponse | LlmError:
         if os.getenv("S5A_LIVE_GEMINI_APPROVED", "").strip().lower() != "yes":
             return LlmError.from_code(

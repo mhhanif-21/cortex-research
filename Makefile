@@ -29,3 +29,7 @@ s5a-readiness:
 	docker version --format "{{.Server.Version}}"
 	docker compose run --rm --build -e S5A_EXECUTION_BOUNDARY=docker -v "$$(pwd)/scripts:/app/scripts:ro" compute-worker python /app/scripts/s5a_terminal_e2e.py readiness
 
+.PHONY: s5a-e2e
+s5a-e2e:
+	docker compose run --rm --build -e S5A_EXECUTION_BOUNDARY=docker -e S5A_LIVE_ARXIV_APPROVED=yes -e S5A_LIVE_TRANSLATOR_APPROVED=yes -e S5A_LIVE_GEMINI_APPROVED=yes -v "$$(pwd)/scripts:/app/scripts:ro" compute-worker python /app/scripts/s5a_e2e.py
+

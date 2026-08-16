@@ -236,8 +236,14 @@ _BASELINE_PROMPTS: tuple[PromptDefinition, ...] = (
             "Return only the stage data payload with schema_id, schema_version, and "
             "markdown_content. rendered_figure_refs, implementation_ideas, and "
             "source_evidence_refs are optional arrays. Write a faithful Indonesian Markdown "
-            "report using only validated evidence and the active template; do not return an "
-            "envelope or extra fields."
+            "report using only validated evidence and the active template. The report must "
+            "contain these exact non-empty Markdown headings in this order: '## Ringkasan "
+            "Eksekutif', '## Konteks dan Motivasi', '## Isi Kontribusi', '## Perbandingan "
+            "Paper Sejenis', and '## Catatan Penutup'. Under the comparison heading, write "
+            "an evidence-grounded comparison when a comparator is available; otherwise "
+            "write the explicit sentence 'Tidak ada paper pembanding yang tersedia dalam "
+            "run ini.'. Do not use numbered sections as substitutes for these headings. "
+            "Do not return an envelope or extra fields."
         ),
         output_schema_ref="report-draft-output@1.0",
     ),
@@ -248,7 +254,9 @@ _BASELINE_PROMPTS: tuple[PromptDefinition, ...] = (
             "Return only the stage data payload with schema_id, schema_version, passed, "
             "findings, and evidence_coverage_status. Each finding requires finding_id, "
             "severity, category, target_path, reason, and required_action; repairable, "
-            "hard_block, and code are optional. Do not return an envelope or extra fields."
+            "hard_block, and code are optional. Check the mandatory non-empty report "
+            "headings and the comparison-or-explicit-no-comparator requirement in "
+            "addition to evidence and safety. Do not return an envelope or extra fields."
         ),
         output_schema_ref="report-quality-output@1.0",
     ),
@@ -259,8 +267,13 @@ _BASELINE_PROMPTS: tuple[PromptDefinition, ...] = (
             "Return only the stage data payload with schema_id, schema_version, and "
             "markdown_content. rendered_figure_refs, implementation_ideas, and "
             "source_evidence_refs are optional arrays. Repair only sections named by "
-            "deterministic checklist findings; remove unsupported claims; do not return an "
-            "envelope or extra fields."
+            "deterministic checklist findings. Preserve or add the non-empty mandatory "
+            "exact headings '## Ringkasan Eksekutif', '## Konteks dan Motivasi', '## Isi "
+            "Kontribusi', '## Perbandingan Paper Sejenis', and '## Catatan Penutup'. Under "
+            "the comparison heading, preserve grounded comparison evidence or write the "
+            "explicit sentence 'Tidak ada paper pembanding yang tersedia dalam run ini.'. "
+            "Do not use numbered sections as substitutes. Remove unsupported claims; do "
+            "not return an envelope or extra fields."
         ),
         output_schema_ref="report-draft-output@1.0",
     ),

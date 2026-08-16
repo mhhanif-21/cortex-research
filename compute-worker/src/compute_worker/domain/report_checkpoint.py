@@ -62,6 +62,14 @@ class CheckpointCorruptError(Exception):
     """
 
 
+class CheckpointMissingError(Exception):
+    """Raised when an active checkpoint reference cannot be resolved.
+
+    A missing pointer is not equivalent to a fresh run. Treating it as fresh
+    could repeat provider calls or other side effects after storage loss.
+    """
+
+
 class CheckpointVersionMismatchError(Exception):
     """
     Dilempar saat versi schema checkpoint tidak kompatibel.
@@ -92,7 +100,7 @@ class ReportRunState:
         user_id              : User owner run.
         paper_revision_id    : Canonical paper ID ("arxiv:{id}{rev}") — business key.
         current_node         : Node/tahap terakhir yang berhasil diselesaikan.
-        next_node            : Node berikutnya yang akan dieksekusi saat resume.
+        next_node            : Node pertama yang akan dieksekusi saat resume.
         lifecycle_status     : Status lifecycle run saat checkpoint dibuat.
         attempt              : Nomor attempt (mirror dari job.attempt_count).
         checkpoint_seq       : Sequence number checkpoint (inkrement setiap save).
@@ -122,6 +130,26 @@ class ReportRunState:
     created_at: datetime
     updated_at: datetime
     parent_run_id: Optional[UUID] = None
+
+    # T09 control metadata. These fields are optional for compatibility with
+    # the S5 baseline checkpoints; new durable checkpoints populate them.
+    source_ref: Optional[str] = None
+    input_ref: Optional[str] = None
+    output_ref: Optional[str] = None
+    input_hash: Optional[str] = None
+    output_hash: Optional[str] = None
+    prompt_id: Optional[str] = None
+    prompt_version: Optional[str] = None
+    prompt_hash: Optional[str] = None
+    schema_id: Optional[str] = None
+    schema_version: Optional[str] = None
+    model_version: Optional[str] = None
+    validation_status: Optional[str] = None
+    validation_finding_codes: tuple[str, ...] = ()
+    evidence_refs: tuple[str, ...] = ()
+    call_ids: tuple[UUID, ...] = ()
+    parent_call_id: Optional[UUID] = None
+    rerun_from_state: Optional[str] = None
 
     # ------------------------------------------------------------------
     # Serialization helpers
@@ -154,6 +182,23 @@ class ReportRunState:
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
             "parent_run_id": str(self.parent_run_id) if self.parent_run_id else None,
+            "source_ref": self.source_ref,
+            "input_ref": self.input_ref,
+            "output_ref": self.output_ref,
+            "input_hash": self.input_hash,
+            "output_hash": self.output_hash,
+            "prompt_id": self.prompt_id,
+            "prompt_version": self.prompt_version,
+            "prompt_hash": self.prompt_hash,
+            "schema_id": self.schema_id,
+            "schema_version": self.schema_version,
+            "model_version": self.model_version,
+            "validation_status": self.validation_status,
+            "validation_finding_codes": list(self.validation_finding_codes),
+            "evidence_refs": list(self.evidence_refs),
+            "call_ids": [str(call_id) for call_id in self.call_ids],
+            "parent_call_id": str(self.parent_call_id) if self.parent_call_id else None,
+            "rerun_from_state": self.rerun_from_state,
         }
 
     @classmethod
@@ -195,6 +240,23 @@ class ReportRunState:
             created_at=datetime.fromisoformat(data["created_at"]),
             updated_at=datetime.fromisoformat(data["updated_at"]),
             parent_run_id=UUID(data["parent_run_id"]) if data.get("parent_run_id") else None,
+            source_ref=data.get("source_ref"),
+            input_ref=data.get("input_ref"),
+            output_ref=data.get("output_ref"),
+            input_hash=data.get("input_hash"),
+            output_hash=data.get("output_hash"),
+            prompt_id=data.get("prompt_id"),
+            prompt_version=data.get("prompt_version"),
+            prompt_hash=data.get("prompt_hash"),
+            schema_id=data.get("schema_id"),
+            schema_version=data.get("schema_version"),
+            model_version=data.get("model_version"),
+            validation_status=data.get("validation_status"),
+            validation_finding_codes=tuple(str(item) for item in data.get("validation_finding_codes", [])),
+            evidence_refs=tuple(str(item) for item in data.get("evidence_refs", [])),
+            call_ids=tuple(UUID(str(item)) for item in data.get("call_ids", [])),
+            parent_call_id=UUID(data["parent_call_id"]) if data.get("parent_call_id") else None,
+            rerun_from_state=data.get("rerun_from_state"),
         )
 
     # ------------------------------------------------------------------
@@ -288,6 +350,7 @@ class CheckpointStore(ABC):
 
         Raises:
             CheckpointVersionMismatchError: jika schema version tidak kompatibel.
+            CheckpointMissingError: jika ref aktif tidak ada; caller tidak boleh fresh-run.
         """
 
 

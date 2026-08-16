@@ -18,6 +18,25 @@ from compute_worker.service.report_source_resolver import PrivateReportSourceRes
 from compute_worker.service.report_state_graph import HARD_CALL_CAP, ReportStateGraph, RealReportJobHandler
 
 
+COMPLETE_REPORT_MARKDOWN = """# Laporan Penelitian
+
+## Ringkasan Eksekutif
+Paper ini menyajikan pendekatan berbasis evidence untuk masalah yang diteliti.
+
+## Konteks dan Motivasi
+Masalah penelitian dan motivasinya dijelaskan berdasarkan sumber utama.
+
+## Isi Kontribusi
+Kontribusi utama adalah metode dan temuan yang dapat ditelusuri ke evidence.
+
+## Perbandingan Paper Sejenis
+Tidak ada paper pembanding yang tersedia dalam run ini.
+
+## Catatan Penutup
+Keterbatasan dan arah pekerjaan lanjutan perlu ditinjau pada evaluasi berikutnya.
+"""
+
+
 class ScriptedProvider:
     def __init__(
         self,
@@ -28,11 +47,15 @@ class ScriptedProvider:
         plan_payload_only: bool = False,
         plan_response_shape: str | None = None,
         response_shape: str = "envelope",
+        report_markdown: str = COMPLETE_REPORT_MARKDOWN,
+        model_version: str = "fake-gemini",
     ) -> None:
         self.requests: list[LlmRequest] = []
         self.invalid_state = invalid_state
         self.accept_filter = accept_filter
         self.response_shape = response_shape
+        self.report_markdown = report_markdown
+        self.model_version = model_version
         self.plan_response_shape = plan_response_shape or ("direct" if plan_payload_only else "envelope")
         self.errors = {key: list(value) for key, value in (errors or {}).items()}
 
@@ -46,12 +69,12 @@ class ScriptedProvider:
             data["schema_id"] = "wrong-schema"
         response_shape = self.plan_response_shape if state == "1_plan" else self.response_shape
         if response_shape == "direct":
-            return LlmResponse.from_text(json.dumps(data, ensure_ascii=False), latency_ms=7, model="fake-gemini")
+            return LlmResponse.from_text(json.dumps(data, ensure_ascii=False), latency_ms=7, model=self.model_version)
         if response_shape == "data_wrapper":
-            return LlmResponse.from_text(json.dumps({"data": data}, ensure_ascii=False), latency_ms=7, model="fake-gemini")
+            return LlmResponse.from_text(json.dumps({"data": data}, ensure_ascii=False), latency_ms=7, model=self.model_version)
         if response_shape == "fenced":
-            return LlmResponse.from_text(f"```json\n{json.dumps(data, ensure_ascii=False)}\n```", latency_ms=7, model="fake-gemini")
-        return LlmResponse.from_text(json.dumps(envelope(data, request), ensure_ascii=False), latency_ms=7, model="fake-gemini")
+            return LlmResponse.from_text(f"```json\n{json.dumps(data, ensure_ascii=False)}\n```", latency_ms=7, model=self.model_version)
+        return LlmResponse.from_text(json.dumps(envelope(data, request), ensure_ascii=False), latency_ms=7, model=self.model_version)
 
     def _data(self, state: str) -> dict:
         if state == "1_plan":
@@ -71,7 +94,7 @@ class ScriptedProvider:
         if state == "2c_tradeoff":
             return {"schema_id": "tradeoff-output", "schema_version": "1.0", "candidate_id": "candidate-1", "decision_to_continue": False, "comparison_basis": "Comparable result.", "comparison_dimensions": [{"aspect": "accuracy", "main_paper": "main", "comparator_paper": "comparator", "evidence_refs": ["e1"]}], "other_notes": None, "evidence_refs": ["e1"]}
         if state in {"3_write", "4b_repair"}:
-            return {"schema_id": "report-draft-output", "schema_version": "1.0", "markdown_content": "# Laporan\n\nTemuan berbasis evidence.", "rendered_figure_refs": [], "implementation_ideas": [], "source_evidence_refs": ["e1"]}
+            return {"schema_id": "report-draft-output", "schema_version": "1.0", "markdown_content": self.report_markdown, "rendered_figure_refs": [], "implementation_ideas": [], "source_evidence_refs": ["e1"]}
         if state == "4_evaluate":
             return {"schema_id": "report-quality-output", "schema_version": "1.0", "passed": True, "findings": [], "evidence_coverage_status": "complete"}
         if state == "5_signal":
@@ -105,6 +128,130 @@ async def test_t08_graph_calls_all_required_states_and_stays_bounded():
     assert all(event.schema_valid for event in result.events)
     assert all(event.prompt_version == "v0" for event in result.events)
     assert all(request.user_content.count("<paper_content>") == 1 for request in provider.requests)
+
+
+@pytest.mark.asyncio
+async def test_t11_report_mandatory_sections_are_enforced_even_when_provider_quality_passes():
+    provider = ScriptedProvider(
+        report_markdown="# Laporan\n\nTemuan berbasis evidence tanpa struktur wajib."
+    )
+    result = await ReportStateGraph(provider).execute(
+        run_id=uuid4(),
+        job_id=uuid4(),
+        tenant_id=uuid4(),
+        user_id=uuid4(),
+        attempt=1,
+        paper_text="English source content.",
+        evidence_refs=["e1"],
+    )
+
+    assert result.status == "FAILED"
+    assert result.failure_code == "VALIDATION_ERROR"
+    assert "5_signal" not in [request.context.node_id for request in provider.requests]
+
+
+@pytest.mark.asyncio
+async def test_t11_report_with_explicit_no_comparator_note_is_accepted():
+    provider = ScriptedProvider()
+    result = await ReportStateGraph(provider).execute(
+        run_id=uuid4(),
+        job_id=uuid4(),
+        tenant_id=uuid4(),
+        user_id=uuid4(),
+        attempt=1,
+        paper_text="English source content.",
+        evidence_refs=["e1"],
+    )
+
+    assert result.status == "SUCCEEDED"
+    assert result.report is not None
+    assert "Tidak ada paper pembanding" in result.report.markdown_content
+
+
+@pytest.mark.asyncio
+async def test_t11_configured_provider_model_is_used_for_every_lineage_context(monkeypatch):
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.6-flash")
+    provider = ScriptedProvider(model_version="gemini-3.6-flash")
+    result = await ReportStateGraph(provider).execute(
+        run_id=uuid4(),
+        job_id=uuid4(),
+        tenant_id=uuid4(),
+        user_id=uuid4(),
+        attempt=1,
+        paper_text="English source content.",
+        evidence_refs=["e1"],
+    )
+
+    assert result.status == "SUCCEEDED"
+    assert provider.requests
+    assert {request.context.model_version for request in provider.requests} == {
+        "gemini-3.6-flash"
+    }
+
+
+def test_t11_gemini_adapter_model_is_the_graph_lineage_source_of_truth(monkeypatch):
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.6-flash")
+    provider = GeminiAdapter(api_key="test-key")
+    graph = ReportStateGraph(provider)
+
+    assert provider.model_version == "gemini-3.6-flash"
+    assert graph._model_version == provider.model_version
+
+
+def test_t11_explicit_stale_model_cannot_override_provider_model(monkeypatch):
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.6-flash")
+    provider = GeminiAdapter(api_key="test-key")
+
+    with pytest.raises(ValueError, match="does not match provider model_version"):
+        ReportStateGraph(provider, model_version="gemini-2.0-flash")
+
+
+@pytest.mark.asyncio
+async def test_t09_graph_checkpoint_wiring_persists_source_evidence_and_call_lineage():
+    provider = ScriptedProvider()
+    checkpoints = []
+    artifact_store = InMemoryPrivateArtifactStore()
+    run_id = uuid4()
+    job_id = uuid4()
+    result = await ReportStateGraph(
+        provider,
+        checkpoint_recorder=checkpoints.append,
+        private_artifact_store=artifact_store,
+    ).execute(
+        run_id=run_id,
+        job_id=job_id,
+        tenant_id=uuid4(),
+        user_id=uuid4(),
+        attempt=1,
+        paper_text="English source content.",
+        evidence_refs=["e1"],
+        source_ref="private://sources/paper/provenance/hash.json",
+    )
+
+    assert result.status == "SUCCEEDED"
+    assert len(checkpoints) == 5
+    assert checkpoints[0].current_node == "1_plan"
+    assert checkpoints[0].next_node == "2a_search"
+    assert checkpoints[0].source_ref.startswith("private://")
+    for checkpoint in checkpoints:
+        assert checkpoint.input_ref.startswith("private://llm-inputs/")
+        assert checkpoint.output_ref.startswith("private://llm-outputs/")
+        assert checkpoint.input_hash is not None
+        assert checkpoint.output_hash is not None
+        assert hashlib.sha256(artifact_store.read(checkpoint.input_ref)).hexdigest() == checkpoint.input_hash.removeprefix("sha256:")
+        assert hashlib.sha256(artifact_store.read(checkpoint.output_ref)).hexdigest() == checkpoint.output_hash.removeprefix("sha256:")
+    assert checkpoints[0].evidence_refs == ("e1",)
+    assert checkpoints[0].prompt_id == "report.plan_and_extract"
+    assert checkpoints[0].schema_id == "research-plan-output"
+    assert checkpoints[0].call_ids
+    assert checkpoints[-1].next_node is None
+    assert checkpoints[-1].lifecycle_status.value == "SUCCEEDED"
+    assert checkpoints[-1].call_ids == tuple(request.context.call_id for request in provider.requests)
+
+
+def test_t09_checkpoint_recorder_requires_private_artifact_store():
+    with pytest.raises(ValueError, match="private_artifact_store is required"):
+        ReportStateGraph(ScriptedProvider(), checkpoint_recorder=lambda state: None)
 
 
 @pytest.mark.asyncio
