@@ -33,3 +33,8 @@ s5a-readiness:
 s5a-e2e:
 	docker compose run --rm --build -e S5A_EXECUTION_BOUNDARY=docker -e S5A_LIVE_ARXIV_APPROVED=yes -e S5A_LIVE_TRANSLATOR_APPROVED=yes -e S5A_LIVE_GEMINI_APPROVED=yes -v "$$(pwd)/scripts:/app/scripts:ro" compute-worker python /app/scripts/s5a_e2e.py
 
+.PHONY: client-test
+client-test:
+	docker build --pull -f client/Dockerfile -t cortex-research-client-test client
+	docker run --rm cortex-research-client-test
+

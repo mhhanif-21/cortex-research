@@ -1,0 +1,86 @@
+// Purpose: coordinate cache-first report loading and safe reader mutations.
+// Boundary: rating/delete are injected repository commands; the ViewModel never performs raw network calls.
+
+import 'package:flutter/foundation.dart';
+
+import 'reader_models.dart';
+
+class ReaderViewModel extends ChangeNotifier {
+  ReaderViewModel({required this.repository, required this.reportId});
+
+  final ReaderRepository repository;
+  final String reportId;
+  ReaderViewState state = const ReaderViewState();
+
+  Future<void> load() async {
+    if (state.syncState != ReaderSyncState.loading) return;
+    final report = await repository.loadCached(reportId);
+    if (report == null) {
+      state = state.copyWith(
+        syncState: ReaderSyncState.notFound,
+        message: 'Report tidak tersedia dalam ruang kerja ini.',
+      );
+    } else {
+      state = state.copyWith(
+        report: report,
+        syncState: ReaderSyncState.ready,
+        message: 'Report tersedia dari cache lokal.',
+      );
+    }
+    notifyListeners();
+  }
+
+  void setTheme(ReaderTheme theme) {
+    state = state.copyWith(theme: theme);
+    notifyListeners();
+  }
+
+  void setFontScale(double scale) {
+    final bounded = scale.clamp(1.0, 2.0).toDouble();
+    state = state.copyWith(fontScale: bounded);
+    notifyListeners();
+  }
+
+  void toggleEvidence(String evidenceId) {
+    final next = state.expandedEvidenceId == evidenceId ? null : evidenceId;
+    state = state.copyWith(
+      expandedEvidenceId: next,
+      clearExpandedEvidence: next == null,
+    );
+    notifyListeners();
+  }
+
+  Future<void> rateReport(int rating) async {
+    if (rating < 1 || rating > 10 || state.report == null) {
+      state = state.copyWith(
+        message: 'Rating harus berada di antara 1 dan 10.',
+      );
+      notifyListeners();
+      return;
+    }
+    final outcome = await repository.rateReport(
+      reportId: reportId,
+      rating: rating,
+    );
+    if (outcome.state == ReaderRatingState.saved) {
+      state = state.copyWith(
+        report: state.report!.copyWith(rating: rating),
+        message: outcome.message,
+      );
+    } else {
+      state = state.copyWith(message: outcome.message);
+    }
+    notifyListeners();
+  }
+
+  Future<void> deleteReport() async {
+    if (state.report == null) return;
+    final outcome = await repository.deleteReport(reportId);
+    state = state.copyWith(
+      syncState: outcome.succeeded ? ReaderSyncState.deleted : state.syncState,
+      message: outcome.message,
+      clearReport: outcome.succeeded,
+    );
+    notifyListeners();
+  }
+}

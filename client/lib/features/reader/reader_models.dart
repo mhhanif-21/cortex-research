@@ -1,0 +1,277 @@
+// Purpose: define typed reader reports, evidence, figures, and repository outcomes.
+// Boundary: Sprint 6 uses deterministic local fixtures; production persistence is out of scope.
+
+enum ReaderSyncState { loading, ready, offline, notFound, failure, deleted }
+
+enum ReaderRelation { supports, contradicts, context }
+
+class ReaderEvidence {
+  const ReaderEvidence({
+    required this.id,
+    required this.sourceId,
+    required this.quote,
+    required this.relation,
+    this.available = true,
+  });
+
+  final String id;
+  final String sourceId;
+  final String quote;
+  final ReaderRelation relation;
+  final bool available;
+
+  String get relationLabel => switch (relation) {
+    ReaderRelation.supports => 'mendukung',
+    ReaderRelation.contradicts => 'menyanggah',
+    ReaderRelation.context => 'konteks',
+  };
+}
+
+class ReaderFigure {
+  const ReaderFigure({
+    required this.id,
+    required this.caption,
+    this.available = true,
+  });
+
+  final String id;
+  final String caption;
+  final bool available;
+}
+
+class ReaderReport {
+  const ReaderReport({
+    required this.id,
+    required this.title,
+    required this.authors,
+    required this.markdown,
+    required this.sourceUri,
+    required this.pdfUri,
+    this.evidence = const <ReaderEvidence>[],
+    this.figures = const <ReaderFigure>[],
+    this.rating,
+  });
+
+  final String id;
+  final String title;
+  final String authors;
+  final String markdown;
+  final String sourceUri;
+  final String pdfUri;
+  final List<ReaderEvidence> evidence;
+  final List<ReaderFigure> figures;
+  final int? rating;
+
+  ReaderReport copyWith({int? rating}) {
+    return ReaderReport(
+      id: id,
+      title: title,
+      authors: authors,
+      markdown: markdown,
+      sourceUri: sourceUri,
+      pdfUri: pdfUri,
+      evidence: evidence,
+      figures: figures,
+      rating: rating ?? this.rating,
+    );
+  }
+}
+
+enum ReaderRatingState { saved, conflict, failed }
+
+class ReaderRatingOutcome {
+  const ReaderRatingOutcome({required this.state, required this.message});
+
+  final ReaderRatingState state;
+  final String message;
+
+  factory ReaderRatingOutcome.saved() => const ReaderRatingOutcome(
+    state: ReaderRatingState.saved,
+    message: 'Rating tersimpan.',
+  );
+
+  factory ReaderRatingOutcome.conflict() => const ReaderRatingOutcome(
+    state: ReaderRatingState.conflict,
+    message: 'Rating bentrok dengan perubahan terbaru.',
+  );
+
+  factory ReaderRatingOutcome.failed() => const ReaderRatingOutcome(
+    state: ReaderRatingState.failed,
+    message: 'Rating belum dapat disimpan.',
+  );
+}
+
+class ReaderDeleteOutcome {
+  const ReaderDeleteOutcome({required this.succeeded, required this.message});
+
+  final bool succeeded;
+  final String message;
+
+  factory ReaderDeleteOutcome.success() => const ReaderDeleteOutcome(
+    succeeded: true,
+    message: 'Report dihapus dari Library.',
+  );
+
+  factory ReaderDeleteOutcome.failure() => const ReaderDeleteOutcome(
+    succeeded: false,
+    message: 'Report belum dapat dihapus.',
+  );
+}
+
+abstract interface class ReaderRepository {
+  Future<ReaderReport?> loadCached(String reportId);
+
+  Future<ReaderRatingOutcome> rateReport({
+    required String reportId,
+    required int rating,
+  });
+
+  Future<ReaderDeleteOutcome> deleteReport(String reportId);
+}
+
+typedef ReaderRatingHandler =
+    Future<ReaderRatingOutcome> Function(String reportId, int rating);
+typedef ReaderDeleteHandler =
+    Future<ReaderDeleteOutcome> Function(String reportId);
+
+class FakeReaderRepository implements ReaderRepository {
+  FakeReaderRepository({
+    List<ReaderReport>? reports,
+    this.ratingHandler,
+    this.deleteHandler,
+  }) : reports = List<ReaderReport>.unmodifiable(
+         reports ?? ReaderFixtures.reports(),
+       );
+
+  final List<ReaderReport> reports;
+  final ReaderRatingHandler? ratingHandler;
+  final ReaderDeleteHandler? deleteHandler;
+  final List<String> deletedReportIds = <String>[];
+
+  @override
+  Future<ReaderReport?> loadCached(String reportId) async {
+    for (final report in reports) {
+      if (report.id == reportId) return report;
+    }
+    return null;
+  }
+
+  @override
+  Future<ReaderRatingOutcome> rateReport({
+    required String reportId,
+    required int rating,
+  }) async {
+    if (ratingHandler != null) return ratingHandler!(reportId, rating);
+    return ReaderRatingOutcome.saved();
+  }
+
+  @override
+  Future<ReaderDeleteOutcome> deleteReport(String reportId) async {
+    deletedReportIds.add(reportId);
+    if (deleteHandler != null) return deleteHandler!(reportId);
+    return ReaderDeleteOutcome.success();
+  }
+}
+
+class ReaderViewState {
+  const ReaderViewState({
+    this.report,
+    this.syncState = ReaderSyncState.loading,
+    this.message = '',
+    this.expandedEvidenceId,
+    this.theme = ReaderTheme.light,
+    this.fontScale = 1.0,
+  });
+
+  final ReaderReport? report;
+  final ReaderSyncState syncState;
+  final String message;
+  final String? expandedEvidenceId;
+  final ReaderTheme theme;
+  final double fontScale;
+
+  ReaderViewState copyWith({
+    ReaderReport? report,
+    ReaderSyncState? syncState,
+    String? message,
+    String? expandedEvidenceId,
+    ReaderTheme? theme,
+    double? fontScale,
+    bool clearReport = false,
+    bool clearExpandedEvidence = false,
+  }) {
+    return ReaderViewState(
+      report: clearReport ? null : (report ?? this.report),
+      syncState: syncState ?? this.syncState,
+      message: message ?? this.message,
+      expandedEvidenceId: clearExpandedEvidence
+          ? null
+          : (expandedEvidenceId ?? this.expandedEvidenceId),
+      theme: theme ?? this.theme,
+      fontScale: fontScale ?? this.fontScale,
+    );
+  }
+}
+
+enum ReaderTheme { light, dark, sepia }
+
+class ReaderFixtures {
+  static const reportId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+
+  static List<ReaderReport> reports() => <ReaderReport>[
+    ReaderReport(
+      id: reportId,
+      title: 'Reliable Retrieval for Small Research Teams',
+      authors: 'A. Rahman, B. Lee',
+      markdown: '''## Ringkasan
+
+Sistem retrieval ini meningkatkan cakupan evidence untuk workflow riset.
+
+### Metode
+
+- Menggunakan retrieval berbasis evidence.
+- Menjaga hubungan klaim dan sumber.
+
+| Metrik | Nilai |
+| --- | --- |
+| Coverage | 0.91 |
+| Precision | 0.88 |
+
+```python
+print("copy only")
+```
+
+![Arsitektur retrieval](figure-1)
+''',
+      sourceUri: 'https://arxiv.org/abs/2502.07071',
+      pdfUri: 'https://arxiv.org/pdf/2502.07071',
+      evidence: <ReaderEvidence>[
+        ReaderEvidence(
+          id: 'evidence-001',
+          sourceId: 'arxiv:2502.07071v3',
+          quote: 'Evidence coverage is measured over retrieved claims.',
+          relation: ReaderRelation.supports,
+        ),
+        ReaderEvidence(
+          id: 'evidence-missing',
+          sourceId: 'private://expired/source-span',
+          quote: '',
+          relation: ReaderRelation.context,
+          available: false,
+        ),
+      ],
+      figures: <ReaderFigure>[
+        ReaderFigure(
+          id: 'figure-1',
+          caption: 'Arsitektur retrieval dan evidence mapping.',
+        ),
+        ReaderFigure(
+          id: 'figure-missing',
+          caption: 'Figure yang belum tersedia.',
+          available: false,
+        ),
+      ],
+      rating: 9,
+    ),
+  ];
+}

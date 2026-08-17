@@ -1,0 +1,238 @@
+// Purpose: provide the Flutter app shell and centralized named-route boundary.
+// Security boundary: every protected route is resolved by RouteGuard using the
+// current authenticated/setup session before its screen is constructed.
+
+import 'package:flutter/material.dart';
+
+import 'features/onboarding/onboarding_controller.dart';
+import 'features/onboarding/onboarding_screen.dart';
+import 'features/notifications/notification_repository.dart';
+import 'features/notifications/notification_screen.dart';
+import 'features/notifications/notification_view_model.dart';
+import 'features/library/library_models.dart';
+import 'features/library/library_screen.dart';
+import 'features/library/library_view_model.dart';
+import 'features/pending/pending_models.dart';
+import 'features/pending/pending_screen.dart';
+import 'features/pending/pending_view_model.dart';
+import 'features/reader/reader_models.dart';
+import 'features/reader/reader_screen.dart';
+import 'features/reader/reader_view_model.dart';
+import 'features/settings/settings_controller.dart';
+import 'features/settings/settings_models.dart';
+import 'features/settings/settings_screen.dart';
+import 'features/today/today_repository.dart';
+import 'features/today/today_models.dart';
+import 'features/today/today_screen.dart';
+import 'features/today/today_view_model.dart';
+import 'features/triage/triage_models.dart';
+import 'features/triage/triage_screen.dart';
+import 'features/triage/triage_view_model.dart';
+import 'core/navigation/app_routes.dart';
+import 'core/widgets/status_view.dart';
+
+class CortexResearchApp extends StatefulWidget {
+  const CortexResearchApp({
+    super.key,
+    required this.session,
+    this.initialPath = AppRoutes.today,
+    this.navigatorObservers = const <NavigatorObserver>[],
+  });
+
+  final SessionState session;
+  final String initialPath;
+  final List<NavigatorObserver> navigatorObservers;
+
+  @override
+  State<CortexResearchApp> createState() => _CortexResearchAppState();
+}
+
+class _CortexResearchAppState extends State<CortexResearchApp> {
+  late SessionState _session;
+  late final NotificationRepository _notificationRepository;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.session;
+    _notificationRepository = FakeNotificationRepository();
+  }
+
+  @override
+  void didUpdateWidget(CortexResearchApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      _session = widget.session;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Cortex Research',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF31473A)),
+        useMaterial3: true,
+      ),
+      initialRoute: widget.initialPath,
+      navigatorObservers: widget.navigatorObservers,
+      onGenerateRoute: _generateRoute,
+    );
+  }
+
+  Route<void> _generateRoute(RouteSettings settings) {
+    final path = settings.name ?? '/not-found';
+    final decision = RouteGuard().resolve(path, _session);
+    return MaterialPageRoute<void>(
+      settings: RouteSettings(
+        name: decision.kind == RouteDecisionKind.allow ? path : decision.path,
+      ),
+      builder: (context) => _buildRouteSurface(context, path, decision),
+    );
+  }
+
+  Widget _buildRouteSurface(
+    BuildContext context,
+    String path,
+    RouteDecision decision,
+  ) {
+    if (decision.kind == RouteDecisionKind.redirect) {
+      return const Scaffold(
+        body: StatusView(
+          label: 'Onboarding required',
+          message: 'Sign in or complete onboarding to continue.',
+          icon: Icons.login,
+        ),
+      );
+    }
+    if (decision.kind == RouteDecisionKind.notFound) {
+      return const Scaffold(
+        body: StatusView(
+          label: 'Not found',
+          message: 'This resource is unavailable.',
+          icon: Icons.search_off,
+        ),
+      );
+    }
+    if (decision.path == AppRoutes.onboarding) {
+      return OnboardingScreen(
+        controller: OnboardingController(
+          repository: FakeOnboardingRepository(),
+        ),
+        onSetupCompleted: () => _finishOnboarding(context),
+      );
+    }
+    if (decision.path == AppRoutes.settings) {
+      final initial = const SettingsSnapshot(
+        timezone: 'Asia/Jakarta',
+        fetchTime: '08:00',
+        notificationTime: '09:00',
+        goal: 'Memahami perkembangan riset AI',
+        topic: 'agentic AI',
+        category: 'machine-learning',
+        trainingHelp: true,
+      );
+      return SettingsScreen(
+        controller: SettingsController(
+          repository: FakeSettingsRepository(saved: initial),
+          initial: initial,
+        ),
+      );
+    }
+    if (decision.path == AppRoutes.notifications) {
+      return NotificationScreen(
+        viewModel: NotificationViewModel(repository: _notificationRepository),
+        session: _session,
+      );
+    }
+    if (decision.path == AppRoutes.accessRevoked) {
+      return const Scaffold(
+        body: StatusView(
+          label: 'Access revoked',
+          message: 'Workspace access is no longer available.',
+          icon: Icons.lock_outline,
+        ),
+      );
+    }
+    if (path.startsWith('/export/')) {
+      return const Scaffold(
+        body: StatusView(
+          label: 'Export ready',
+          message: 'The export is available after authorization.',
+          icon: Icons.download_done,
+        ),
+      );
+    }
+    if (path == AppRoutes.today) {
+      return TodayScreen(
+        viewModel: TodayViewModel(repository: FakeTodayRepository()),
+      );
+    }
+    if (path == AppRoutes.pending) {
+      return PendingScreen(
+        viewModel: PendingViewModel(repository: FakePendingRepository()),
+      );
+    }
+    if (path == AppRoutes.library) {
+      return LibraryScreen(
+        viewModel: LibraryViewModel(repository: FakeLibraryRepository()),
+      );
+    }
+    if (path.startsWith('/reports/')) {
+      final reportId = path.substring('/reports/'.length);
+      return ReaderScreen(
+        viewModel: ReaderViewModel(
+          repository: FakeReaderRepository(),
+          reportId: reportId,
+        ),
+      );
+    }
+    if (path.startsWith('/today/triage/')) {
+      final paperId = path.substring('/today/triage/'.length);
+      final paper = TodayFixtures.papers().cast<DailyPaper?>().firstWhere(
+        (candidate) => candidate?.id == paperId,
+        orElse: () => null,
+      );
+      if (paper == null) {
+        return const Scaffold(
+          body: StatusView(
+            label: 'Paper tidak ditemukan',
+            message: 'Paper tidak tersedia dalam ruang kerja ini.',
+            icon: Icons.search_off,
+          ),
+        );
+      }
+      return TriageScreen(
+        viewModel: TriageViewModel(
+          paper: paper,
+          outbox: FakeTriageOutbox(),
+          trainingHelpEnabled: true,
+        ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: Text(_titleFor(path))),
+      body: StatusView(
+        label: 'Ready',
+        message: 'The $path baseline is ready for the next task.',
+        icon: Icons.check_circle_outline,
+      ),
+    );
+  }
+
+  void _finishOnboarding(BuildContext context) {
+    setState(() {
+      _session = _session.copyWith(isActive: true, isSetupComplete: true);
+    });
+    Navigator.of(context).pushReplacementNamed(AppRoutes.today);
+  }
+
+  String _titleFor(String path) {
+    if (path == AppRoutes.today) return 'Today';
+    if (path == AppRoutes.library) return 'Library';
+    if (path == AppRoutes.pending) return 'Pending';
+    if (path == AppRoutes.settings) return 'Settings';
+    if (path == AppRoutes.notifications) return 'Notifications';
+    return 'Cortex Research';
+  }
+}
