@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import 'reader_models.dart';
+import 'reader_preferences.dart';
 import 'reader_view_model.dart';
 import 'safe_markdown.dart';
 
@@ -76,7 +77,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       );
     }
     return Theme(
-      data: _themeData(context, state.theme),
+      data: _themeData(state.theme),
       child: Scaffold(
         appBar: AppBar(
           title: Text(report.title),
@@ -132,13 +133,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
-  ThemeData _themeData(BuildContext context, ReaderTheme theme) {
-    final base = Theme.of(context);
-    if (theme == ReaderTheme.dark) return ThemeData.dark(useMaterial3: true);
-    if (theme == ReaderTheme.sepia) {
-      return base.copyWith(scaffoldBackgroundColor: const Color(0xFFF7F1E6));
-    }
-    return base;
+  ThemeData _themeData(ReaderTheme theme) {
+    return ReaderThemeTokens.forTheme(theme).apply();
   }
 
   TextStyle _bodyStyle(ReaderViewState state) =>

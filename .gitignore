@@ -9,3 +9,4 @@ AGENTS.md.env
 
 .env
 supabase/*
+apk-output/

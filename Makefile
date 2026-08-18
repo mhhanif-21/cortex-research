@@ -38,3 +38,8 @@ client-test:
 	docker build --pull -f client/Dockerfile -t cortex-research-client-test client
 	docker run --rm cortex-research-client-test
 
+.PHONY: client-apk-debug
+client-apk-debug:
+	mkdir -p apk-output
+	docker build --pull -f client/Dockerfile.android -t cortex-research-client-android client
+	docker run --rm -v "$$(pwd)/apk-output:/out" -v cortex-research-android-user:/root/.android -v cortex-research-android-gradle:/root/.gradle cortex-research-client-android sh -c "flutter build apk --debug && cp build/app/outputs/flutter-apk/app-debug.apk /out/cortex-research-client-debug.apk && stat -c 'APK path=%n timestamp=%y size_bytes=%s' /out/cortex-research-client-debug.apk"

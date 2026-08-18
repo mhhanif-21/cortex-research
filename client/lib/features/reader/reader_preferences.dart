@@ -1,0 +1,135 @@
+// Purpose: define the shared reader preference and persistence seam for T09.
+// Boundary: this MVP uses a deterministic fake repository; encrypted local
+// storage and remote synchronization remain outside the S6 client baseline.
+
+import 'package:flutter/material.dart';
+
+import 'reader_models.dart';
+
+class ReaderPreferences {
+  const ReaderPreferences({
+    this.theme = ReaderTheme.light,
+    this.fontScale = 1.0,
+  });
+
+  final ReaderTheme theme;
+  final double fontScale;
+
+  ReaderPreferences copyWith({ReaderTheme? theme, double? fontScale}) {
+    return ReaderPreferences(
+      theme: theme ?? this.theme,
+      fontScale: ReaderPreferences.clampFontScale(fontScale ?? this.fontScale),
+    );
+  }
+
+  static double clampFontScale(double value) {
+    return value.clamp(1.0, 2.0).toDouble();
+  }
+}
+
+abstract interface class ReaderPreferencesRepository {
+  Future<ReaderPreferences> load();
+
+  Future<ReaderPreferences> save(ReaderPreferences preferences);
+}
+
+class FakeReaderPreferencesRepository implements ReaderPreferencesRepository {
+  FakeReaderPreferencesRepository({ReaderPreferences? saved})
+    : saved = saved ?? const ReaderPreferences();
+
+  ReaderPreferences saved;
+
+  @override
+  Future<ReaderPreferences> load() async => saved;
+
+  @override
+  Future<ReaderPreferences> save(ReaderPreferences preferences) async {
+    saved = preferences;
+    return saved;
+  }
+}
+
+class ReaderPreferencesStore extends ChangeNotifier {
+  ReaderPreferencesStore({
+    required this.repository,
+    ReaderPreferences initial = const ReaderPreferences(),
+  }) : _preferences = initial;
+
+  final ReaderPreferencesRepository repository;
+  ReaderPreferences _preferences;
+
+  ReaderPreferences get preferences => _preferences;
+
+  Future<void> restore() async {
+    _preferences = await repository.load();
+    notifyListeners();
+  }
+
+  Future<void> setTheme(ReaderTheme theme) async {
+    _preferences = _preferences.copyWith(theme: theme);
+    notifyListeners();
+    await repository.save(_preferences);
+  }
+
+  Future<void> setFontScale(double scale) async {
+    _preferences = _preferences.copyWith(fontScale: scale);
+    notifyListeners();
+    await repository.save(_preferences);
+  }
+}
+
+class ReaderThemeTokens {
+  const ReaderThemeTokens({
+    required this.background,
+    required this.surface,
+    required this.text,
+    required this.primary,
+  });
+
+  final Color background;
+  final Color surface;
+  final Color text;
+  final Color primary;
+
+  static ReaderThemeTokens forTheme(ReaderTheme theme) {
+    switch (theme) {
+      case ReaderTheme.light:
+        return const ReaderThemeTokens(
+          background: Color(0xFFEDF4F2),
+          surface: Color(0xFFFFFFFF),
+          text: Color(0xFF31473A),
+          primary: Color(0xFF31473A),
+        );
+      case ReaderTheme.dark:
+        return const ReaderThemeTokens(
+          background: Color(0xFF17231D),
+          surface: Color(0xFF22352A),
+          text: Color(0xFFF1F6F2),
+          primary: Color(0xFFB7D0BC),
+        );
+      case ReaderTheme.sepia:
+        return const ReaderThemeTokens(
+          background: Color(0xFFF7F1E6),
+          surface: Color(0xFFFFF9EF),
+          text: Color(0xFF352A22),
+          primary: Color(0xFF31473A),
+        );
+    }
+  }
+
+  ThemeData apply() {
+    final base = ThemeData(useMaterial3: true);
+    final scheme = base.colorScheme.copyWith(
+      primary: primary,
+      surface: surface,
+      onSurface: text,
+      onPrimary: surface,
+    );
+    return base.copyWith(
+      colorScheme: scheme,
+      scaffoldBackgroundColor: background,
+      cardColor: surface,
+      textTheme: base.textTheme.apply(bodyColor: text, displayColor: text),
+    );
+  }
+}

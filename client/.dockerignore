@@ -4,3 +4,7 @@ build
 .flutter-plugins-dependencies
 .packages
 pubspec.lock
+android/local.properties
+android/.gradle
+android/app/build
+android/build

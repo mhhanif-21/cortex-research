@@ -1,16 +1,27 @@
 // Purpose: coordinate cache-first report loading and safe reader mutations.
 // Boundary: rating/delete are injected repository commands; the ViewModel never performs raw network calls.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'reader_models.dart';
+import 'reader_preferences.dart';
 
 class ReaderViewModel extends ChangeNotifier {
-  ReaderViewModel({required this.repository, required this.reportId});
+  ReaderViewModel({
+    required this.repository,
+    required this.reportId,
+    this.preferencesStore,
+  }) : state = ReaderViewState(
+         theme: preferencesStore?.preferences.theme ?? ReaderTheme.light,
+         fontScale: preferencesStore?.preferences.fontScale ?? 1.0,
+       );
 
   final ReaderRepository repository;
   final String reportId;
-  ReaderViewState state = const ReaderViewState();
+  final ReaderPreferencesStore? preferencesStore;
+  ReaderViewState state;
 
   Future<void> load() async {
     if (state.syncState != ReaderSyncState.loading) return;
@@ -32,12 +43,18 @@ class ReaderViewModel extends ChangeNotifier {
 
   void setTheme(ReaderTheme theme) {
     state = state.copyWith(theme: theme);
+    if (preferencesStore != null) {
+      unawaited(preferencesStore!.setTheme(theme));
+    }
     notifyListeners();
   }
 
   void setFontScale(double scale) {
     final bounded = scale.clamp(1.0, 2.0).toDouble();
     state = state.copyWith(fontScale: bounded);
+    if (preferencesStore != null) {
+      unawaited(preferencesStore!.setFontScale(bounded));
+    }
     notifyListeners();
   }
 

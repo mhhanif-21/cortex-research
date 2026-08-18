@@ -16,6 +16,7 @@ import 'features/pending/pending_models.dart';
 import 'features/pending/pending_screen.dart';
 import 'features/pending/pending_view_model.dart';
 import 'features/reader/reader_models.dart';
+import 'features/reader/reader_preferences.dart';
 import 'features/reader/reader_screen.dart';
 import 'features/reader/reader_view_model.dart';
 import 'features/settings/settings_controller.dart';
@@ -50,12 +51,16 @@ class CortexResearchApp extends StatefulWidget {
 class _CortexResearchAppState extends State<CortexResearchApp> {
   late SessionState _session;
   late final NotificationRepository _notificationRepository;
+  late final ReaderPreferencesStore _readerPreferences;
 
   @override
   void initState() {
     super.initState();
     _session = widget.session;
     _notificationRepository = FakeNotificationRepository();
+    _readerPreferences = ReaderPreferencesStore(
+      repository: FakeReaderPreferencesRepository(),
+    );
   }
 
   @override
@@ -137,6 +142,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
           repository: FakeSettingsRepository(saved: initial),
           initial: initial,
         ),
+        readerPreferences: _readerPreferences,
       );
     }
     if (decision.path == AppRoutes.notifications) {
@@ -184,6 +190,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         viewModel: ReaderViewModel(
           repository: FakeReaderRepository(),
           reportId: reportId,
+          preferencesStore: _readerPreferences,
         ),
       );
     }
