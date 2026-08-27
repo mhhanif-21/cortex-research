@@ -1,0 +1,92 @@
+"""Public, versioned API contracts for the HTML single-paper report pipeline."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import ConfigDict, Field, field_validator
+
+from ...validation import ContractBaseModel
+
+
+PIPELINE_VERSION_HTML_SINGLE_PAPER_V2 = "html_single_paper_v2"
+PipelineVersion = Literal["html_single_paper_v2"]
+ReportJobStatus = Literal["queued", "running", "succeeded", "failed"]
+
+
+class _PublicApiContract(ContractBaseModel):
+    """HTTP JSON accepts UUID/timestamp strings but still rejects unknown fields."""
+
+    model_config = ConfigDict(extra="forbid", strict=False, populate_by_name=True)
+
+
+def _non_blank(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("value must not be blank")
+    return value
+
+
+class ReportGenerateRequest(_PublicApiContract):
+    """Submit one versioned report generation job for a paper."""
+
+    paper_id: UUID
+    pipeline_version: PipelineVersion = PIPELINE_VERSION_HTML_SINGLE_PAPER_V2
+
+
+class ReportGenerationSubmission(_PublicApiContract):
+    """Safe acknowledgement returned immediately after a report submission."""
+
+    job_id: UUID
+    paper_id: UUID
+    pipeline_version: PipelineVersion
+    status: ReportJobStatus
+    idempotency_key: str = Field(min_length=16, max_length=128)
+
+    _validate_idempotency_key = field_validator("idempotency_key")(_non_blank)
+
+
+class ReportPipelineStatus(_PublicApiContract):
+    """Pollable, provider-safe lifecycle state for one v2 generation job."""
+
+    job_id: UUID
+    paper_id: UUID
+    pipeline_version: PipelineVersion
+    status: ReportJobStatus
+    report_id: UUID | None = None
+    failure_code: Literal[
+        "FULL_TEXT_HTML_UNAVAILABLE",
+        "SOURCE_NORMALIZATION_FAILED",
+        "PROVIDER_UNAVAILABLE",
+        "PROVIDER_BUDGET_EXHAUSTED",
+        "REPORT_QUALITY_FAILED",
+        "PIPELINE_VERSION_INCOMPATIBLE",
+        "UNKNOWN_FAILURE",
+    ] | None = None
+    updated_at: datetime
+
+
+class ReportArtifactRead(_PublicApiContract):
+    """The public final report surface; internal plans/checkpoints stay private."""
+
+    report_id: UUID
+    paper_id: UUID
+    pipeline_version: PipelineVersion
+    markdown_content: str = Field(min_length=1)
+    html_content: str = Field(min_length=1)
+    rendered_html_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    signal: dict[str, object]
+    generated_at: datetime
+
+
+__all__ = [
+    "PIPELINE_VERSION_HTML_SINGLE_PAPER_V2",
+    "PipelineVersion",
+    "ReportArtifactRead",
+    "ReportGenerateRequest",
+    "ReportGenerationSubmission",
+    "ReportJobStatus",
+    "ReportPipelineStatus",
+]

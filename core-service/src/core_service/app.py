@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -12,6 +14,23 @@ from .middleware.errors import (
     global_exception_handler,
 )
 from .api import health, settings, papers, sync, jobs, reports
+from .domain.report_pipeline_repository import (
+    configure_report_pipeline_repo_from_environment,
+    set_report_pipeline_repo,
+)
+
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    """Bind the versioned report API to Supabase when runtime DB config exists."""
+
+    pool = await configure_report_pipeline_repo_from_environment()
+    try:
+        yield
+    finally:
+        if pool is not None:
+            await pool.close()
+            set_report_pipeline_repo(None)
 
 
 def create_app() -> FastAPI:
@@ -22,6 +41,7 @@ def create_app() -> FastAPI:
         version="1.0.0",
         docs_url="/docs",
         redoc_url="/redoc",
+        lifespan=_lifespan,
     )
 
     # Middleware registration
