@@ -120,12 +120,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 color: Theme.of(context).colorScheme.primary,
               ),
             ),
+            _buildPipelineMetadata(report, state),
             _buildReaderControls(context, state),
             const Divider(),
             ..._buildMarkdown(context, report.markdown, state),
             _buildFigures(context, report, state),
+            _buildSignal(report, state),
             _buildEvidence(context, report, state),
-            _buildSourceActions(context, report),
+            if (report.sourceUri.isNotEmpty || report.pdfUri.isNotEmpty)
+              _buildSourceActions(context, report),
             _buildRatingAction(context, report),
           ],
         ),
@@ -139,6 +142,37 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   TextStyle _bodyStyle(ReaderViewState state) =>
       TextStyle(fontSize: 16 * state.fontScale, height: 1.5);
+
+  Widget _buildPipelineMetadata(ReaderReport report, ReaderViewState state) {
+    if (report.pipelineVersion == 'legacy') return const SizedBox.shrink();
+    return Card(
+      key: const ValueKey('reader-pipeline-metadata'),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Versi report: ${report.pipelineVersion}',
+              style: _bodyStyle(state),
+            ),
+            Text(
+              report.offlineMathAvailable
+                  ? 'Formula offline tersedia.'
+                  : 'Formula offline tidak tersedia.',
+              key: const ValueKey('reader-offline-math-status'),
+              style: _bodyStyle(state),
+            ),
+            if (report.renderedHtmlHash != null)
+              Text(
+                'Render tervalidasi: ${report.renderedHtmlHash}',
+                style: _bodyStyle(state),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildReaderControls(BuildContext context, ReaderViewState state) {
     return Wrap(
@@ -283,22 +317,121 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: report.figures
-          .map(
-            (figure) => Card(
+          .map((figure) {
+            final assetUri = _assetUri(report, figure.assetPath);
+            return Card(
               key: ValueKey('reader-figure-${figure.id}'),
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Text(
-                  figure.available
-                      ? 'Figure ${figure.id}: ${figure.caption}'
-                      : 'Figure tidak tersedia: ${figure.caption}',
-                  style: _bodyStyle(state),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    if (figure.tableRows.isNotEmpty)
+                      _buildSourceTable(context, figure.tableRows, state),
+                    if (assetUri != null)
+                      Image.network(
+                        assetUri.toString(),
+                        key: ValueKey('reader-figure-image-${figure.id}'),
+                        fit: BoxFit.contain,
+                        headers: report.assetRequestHeaders,
+                        errorBuilder: (context, error, stackTrace) => Text(
+                          'Figure tidak tersedia: ${figure.caption}',
+                          style: _bodyStyle(state),
+                        ),
+                      ),
+                    if (!figure.available)
+                      Text(
+                        'Figure tidak tersedia: ${figure.caption}',
+                        style: _bodyStyle(state),
+                      ),
+                    if (figure.available)
+                      Text(
+                        'Figure ${figure.id}: ${figure.caption}',
+                        style: _bodyStyle(state),
+                      ),
+                  ],
                 ),
               ),
+            );
+          })
+          .toList(growable: false),
+    );
+  }
+
+  Uri? _assetUri(ReaderReport report, String? assetPath) {
+    if (assetPath == null ||
+        !RegExp(r'^/assets/[A-Za-z0-9._/-]+$').hasMatch(assetPath) ||
+        assetPath.contains('..') ||
+        assetPath.contains('\\')) {
+      return null;
+    }
+    final base = report.assetBaseUri;
+    if (base == null || base.scheme.toLowerCase() != 'https') return null;
+    return base.resolve(assetPath.substring(1));
+  }
+
+  Widget _buildSourceTable(
+    BuildContext context,
+    List<List<String>> rows,
+    ReaderViewState state,
+  ) {
+    return Table(
+      key: const ValueKey('reader-v2-source-table'),
+      border: TableBorder.all(color: Theme.of(context).dividerColor),
+      children: rows
+          .map(
+            (row) => TableRow(
+              children: row
+                  .map(
+                    (cell) => Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Text(cell, style: _bodyStyle(state)),
+                    ),
+                  )
+                  .toList(growable: false),
             ),
           )
           .toList(growable: false),
     );
+  }
+
+  Widget _buildSignal(ReaderReport report, ReaderViewState state) {
+    if (report.signal.isEmpty) return const SizedBox.shrink();
+    final entries = report.signal.entries.toList(growable: false)
+      ..sort((left, right) => left.key.compareTo(right.key));
+    return Card(
+      key: const ValueKey('reader-signal'),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Signal research',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            ...entries.map(
+              (entry) => Text(
+                '${entry.key}: ${_safeSignalValue(entry.value)}',
+                style: _bodyStyle(state),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _safeSignalValue(Object? value) {
+    final rendered = switch (value) {
+      String text => text,
+      num number => number.toString(),
+      bool flag => flag.toString(),
+      List<Object?> values => '${values.length} item',
+      Map<Object?, Object?> _ => 'tersedia',
+      _ => 'tidak tersedia',
+    };
+    return rendered.length > 160 ? '${rendered.substring(0, 160)}…' : rendered;
   }
 
   Widget _buildEvidence(

@@ -1,0 +1,67 @@
+// Purpose: define the client-side, versioned safe surface of the report API.
+// Boundary: this model deliberately excludes plans, prompts, checkpoints, and
+// provider attempt artifacts that are not public report-reader data.
+
+const htmlSinglePaperV2 = 'html_single_paper_v2';
+
+enum ReportGenerationStatus { queued, running, succeeded, failed }
+
+class ReportGenerationSubmission {
+  const ReportGenerationSubmission({
+    required this.jobId,
+    required this.paperId,
+    required this.pipelineVersion,
+    required this.status,
+  });
+
+  final String jobId;
+  final String paperId;
+  final String pipelineVersion;
+  final ReportGenerationStatus status;
+}
+
+class ReportGenerationState {
+  const ReportGenerationState({
+    required this.jobId,
+    required this.paperId,
+    required this.pipelineVersion,
+    required this.status,
+    required this.updatedAt,
+    this.reportId,
+    this.failureCode,
+  });
+
+  final String jobId;
+  final String paperId;
+  final String pipelineVersion;
+  final ReportGenerationStatus status;
+  final DateTime updatedAt;
+  final String? reportId;
+  final String? failureCode;
+
+  bool get isTerminal =>
+      status == ReportGenerationStatus.succeeded ||
+      status == ReportGenerationStatus.failed;
+}
+
+class ReportArtifactRead {
+  const ReportArtifactRead({
+    required this.reportId,
+    required this.paperId,
+    required this.pipelineVersion,
+    required this.markdownContent,
+    required this.htmlContent,
+    required this.renderedHtmlHash,
+    required this.signal,
+    required this.generatedAt,
+  });
+
+  final String reportId;
+  final String paperId;
+  final String pipelineVersion;
+  final String markdownContent;
+  final String htmlContent;
+  final String renderedHtmlHash;
+  final Map<String, Object?> signal;
+  final DateTime generatedAt;
+}

@@ -32,11 +32,15 @@ class ReaderFigure {
     required this.id,
     required this.caption,
     this.available = true,
+    this.assetPath,
+    this.tableRows = const <List<String>>[],
   });
 
   final String id;
   final String caption;
   final bool available;
+  final String? assetPath;
+  final List<List<String>> tableRows;
 }
 
 class ReaderReport {
@@ -50,6 +54,13 @@ class ReaderReport {
     this.evidence = const <ReaderEvidence>[],
     this.figures = const <ReaderFigure>[],
     this.rating,
+    this.pipelineVersion = 'legacy',
+    this.htmlContent,
+    this.renderedHtmlHash,
+    this.signal = const <String, Object?>{},
+    this.assetBaseUri,
+    this.assetRequestHeaders = const <String, String>{},
+    this.offlineMathAvailable = false,
   });
 
   final String id;
@@ -61,6 +72,13 @@ class ReaderReport {
   final List<ReaderEvidence> evidence;
   final List<ReaderFigure> figures;
   final int? rating;
+  final String pipelineVersion;
+  final String? htmlContent;
+  final String? renderedHtmlHash;
+  final Map<String, Object?> signal;
+  final Uri? assetBaseUri;
+  final Map<String, String> assetRequestHeaders;
+  final bool offlineMathAvailable;
 
   ReaderReport copyWith({int? rating}) {
     return ReaderReport(
@@ -73,6 +91,13 @@ class ReaderReport {
       evidence: evidence,
       figures: figures,
       rating: rating ?? this.rating,
+      pipelineVersion: pipelineVersion,
+      htmlContent: htmlContent,
+      renderedHtmlHash: renderedHtmlHash,
+      signal: signal,
+      assetBaseUri: assetBaseUri,
+      assetRequestHeaders: assetRequestHeaders,
+      offlineMathAvailable: offlineMathAvailable,
     );
   }
 }
@@ -127,6 +152,24 @@ abstract interface class ReaderRepository {
   });
 
   Future<ReaderDeleteOutcome> deleteReport(String reportId);
+}
+
+enum ReaderRemoteLoadState { ready, notFound, failure }
+
+class ReaderRemoteLoadResult {
+  const ReaderRemoteLoadResult({
+    required this.state,
+    this.report,
+    required this.message,
+  });
+
+  final ReaderRemoteLoadState state;
+  final ReaderReport? report;
+  final String message;
+}
+
+abstract interface class RemoteReaderRepository {
+  Future<ReaderRemoteLoadResult> loadRemote(String reportId);
 }
 
 typedef ReaderRatingHandler =

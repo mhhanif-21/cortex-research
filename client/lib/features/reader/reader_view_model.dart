@@ -25,17 +25,34 @@ class ReaderViewModel extends ChangeNotifier {
 
   Future<void> load() async {
     if (state.syncState != ReaderSyncState.loading) return;
-    final report = await repository.loadCached(reportId);
-    if (report == null) {
+    final cachedReport = await repository.loadCached(reportId);
+    if (cachedReport != null) {
+      state = state.copyWith(
+        report: cachedReport,
+        syncState: ReaderSyncState.ready,
+        message: 'Report tersedia dari cache lokal.',
+      );
+    } else if (repository case RemoteReaderRepository remoteRepository) {
+      final remote = await remoteRepository.loadRemote(reportId);
+      if (remote.state == ReaderRemoteLoadState.ready &&
+          remote.report != null) {
+        state = state.copyWith(
+          report: remote.report,
+          syncState: ReaderSyncState.ready,
+          message: remote.message,
+        );
+      } else {
+        state = state.copyWith(
+          syncState: remote.state == ReaderRemoteLoadState.notFound
+              ? ReaderSyncState.notFound
+              : ReaderSyncState.failure,
+          message: remote.message,
+        );
+      }
+    } else {
       state = state.copyWith(
         syncState: ReaderSyncState.notFound,
         message: 'Report tidak tersedia dalam ruang kerja ini.',
-      );
-    } else {
-      state = state.copyWith(
-        report: report,
-        syncState: ReaderSyncState.ready,
-        message: 'Report tersedia dari cache lokal.',
       );
     }
     notifyListeners();

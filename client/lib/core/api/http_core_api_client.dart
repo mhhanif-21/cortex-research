@@ -1,0 +1,120 @@
+// Purpose: provide the production Android transport for the typed Core API.
+// Security boundary: only request metadata and JSON bodies cross this layer;
+// raw response bodies and socket details never reach presentation code.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'api_models.dart';
+import 'core_api_client.dart';
+
+class CoreHttpRequest {
+  const CoreHttpRequest({
+    required this.method,
+    required this.path,
+    required this.headers,
+    this.body,
+  });
+
+  final String method;
+  final String path;
+  final Map<String, String> headers;
+  final Object? body;
+}
+
+class CoreHttpResponse {
+  const CoreHttpResponse({required this.statusCode, this.body});
+
+  final int statusCode;
+  final Object? body;
+}
+
+abstract interface class CoreHttpTransport {
+  Future<CoreHttpResponse> execute(CoreHttpRequest request);
+}
+
+/// Android/desktop transport. The app injects the authenticated metadata; this
+/// class does not own access tokens or persist secrets.
+class IoCoreHttpTransport implements CoreHttpTransport {
+  IoCoreHttpTransport({required Uri baseUri, HttpClient? client})
+    : _baseUri = baseUri,
+      _client = client ?? HttpClient();
+
+  final Uri _baseUri;
+  final HttpClient _client;
+
+  @override
+  Future<CoreHttpResponse> execute(CoreHttpRequest request) async {
+    final target = _baseUri.resolve(
+      request.path.startsWith('/') ? request.path.substring(1) : request.path,
+    );
+    final outbound = await _client.openUrl(request.method, target);
+    request.headers.forEach(outbound.headers.set);
+    if (request.body != null) {
+      outbound.headers.contentType = ContentType.json;
+      outbound.write(jsonEncode(request.body));
+    }
+    final inbound = await outbound.close();
+    final text = await utf8.decoder.bind(inbound).join();
+    Object? decoded;
+    if (text.trim().isNotEmpty) {
+      try {
+        decoded = jsonDecode(text);
+      } on FormatException {
+        // A successful 204 response has no payload. Any malformed successful
+        // response is rejected by the feature adapter's typed decoder.
+        decoded = null;
+      }
+    }
+    return CoreHttpResponse(statusCode: inbound.statusCode, body: decoded);
+  }
+}
+
+/// Generic JSON Core client. Feature adapters must request a concrete JSON
+/// shape and decode it before exposing it to a screen.
+class HttpCoreApiClient implements CoreApiClient {
+  HttpCoreApiClient({required CoreHttpTransport transport})
+    : _transport = transport;
+
+  final CoreHttpTransport _transport;
+
+  @override
+  Future<ApiResult<T>> fetch<T>(ApiQuery<T> query) => _execute<T>(
+    CoreHttpRequest(
+      method: 'GET',
+      path: query.path,
+      headers: query.metadata.toHeaders(),
+    ),
+  );
+
+  @override
+  Future<ApiResult<T>> send<T>(ApiCommand<T> command) => _execute<T>(
+    CoreHttpRequest(
+      method: 'POST',
+      path: command.path,
+      headers: command.metadata.toHeaders(),
+      body: command.body,
+    ),
+  );
+
+  Future<ApiResult<T>> _execute<T>(CoreHttpRequest request) async {
+    try {
+      final response = await _transport.execute(request);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return ApiResult<T>.failure(
+          ApiError.fromStatusCode(response.statusCode),
+        );
+      }
+      return ApiResult<T>.success(response.body as T?);
+    } on SocketException {
+      return ApiResult<T>.failure(ApiError.fromStatusCode(503));
+    } on TimeoutException {
+      return ApiResult<T>.failure(ApiError.fromStatusCode(503));
+    } on HttpException {
+      return ApiResult<T>.failure(ApiError.fromStatusCode(503));
+    } on FormatException {
+      return ApiResult<T>.failure(ApiError.fromStatusCode(500));
+    }
+  }
+}

@@ -1,0 +1,115 @@
+// Purpose: verify Batch 7 maps Core v2 JSON and headers without raw leakage.
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:cortex_research_client/core/api/api_models.dart';
+import 'package:cortex_research_client/core/api/fake_core_api_client.dart';
+import 'package:cortex_research_client/core/api/http_core_api_client.dart';
+import 'package:cortex_research_client/features/report_pipeline/report_pipeline_api.dart';
+import 'package:cortex_research_client/features/report_pipeline/report_pipeline_models.dart';
+
+void main() {
+  const paperId = '11111111-1111-1111-1111-111111111111';
+  const jobId = '22222222-2222-2222-2222-222222222222';
+  const reportId = '33333333-3333-3333-3333-333333333333';
+  const metadata = ApiRequestMetadata(
+    correlationId: '44444444-4444-4444-4444-444444444444',
+    idempotencyKey: 'report-v2-idempotency-001',
+  );
+
+  test(
+    'Core adapter submits v2-only payload with Core idempotency header',
+    () async {
+      final client = FakeCoreApiClient();
+      client.respondWith<Object?>(
+        '/v1/reports/generate',
+        ApiResult<Object?>.success(<String, Object?>{
+          'job_id': jobId,
+          'paper_id': paperId,
+          'pipeline_version': htmlSinglePaperV2,
+          'status': 'queued',
+          'idempotency_key': 'report-v2-idempotency-001',
+        }),
+      );
+
+      final result = await CoreReportPipelineApi(
+        client: client,
+      ).submit(paperId: paperId, metadata: metadata);
+
+      expect(result.isSuccess, isTrue);
+      expect(result.value?.jobId, jobId);
+      expect(client.requests.single.path, '/v1/reports/generate');
+      expect(
+        client.requests.single.headers['X-Idempotency-Key'],
+        metadata.idempotencyKey,
+      );
+      expect(client.requests.single.body, <String, Object?>{
+        'paper_id': paperId,
+        'pipeline_version': htmlSinglePaperV2,
+      });
+    },
+  );
+
+  test('Core adapter rejects malformed or non-v2 report data safely', () async {
+    final client = FakeCoreApiClient();
+    client.respondWith<Object?>(
+      '/v1/reports/$reportId',
+      ApiResult<Object?>.success(<String, Object?>{
+        'report_id': reportId,
+        'paper_id': paperId,
+        'pipeline_version': 'legacy',
+        'markdown_content': '# unsafe',
+        'html_content': '<script>unsafe</script>',
+        'rendered_html_hash':
+            'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        'signal': <String, Object?>{},
+        'generated_at': '2026-08-27T00:00:00Z',
+      }),
+    );
+
+    final result = await CoreReportPipelineApi(
+      client: client,
+    ).getReport(reportId: reportId, metadata: metadata);
+
+    expect(result.isSuccess, isFalse);
+    expect(result.error?.kind, ApiErrorKind.server);
+    expect(result.error?.message, isNot(contains('script')));
+  });
+
+  test(
+    'HTTP transport maps status failures without exposing response body',
+    () async {
+      final transport = _RecordingTransport(
+        const CoreHttpResponse(
+          statusCode: 503,
+          body: <String, Object?>{'detail': 'secret'},
+        ),
+      );
+      final result = await HttpCoreApiClient(transport: transport)
+          .fetch<Object?>(
+            const ApiQuery<Object?>(
+              path: '/v1/reports/$reportId',
+              metadata: metadata,
+            ),
+          );
+
+      expect(result.isSuccess, isFalse);
+      expect(result.error?.kind, ApiErrorKind.server);
+      expect(result.error?.message, isNot(contains('secret')));
+      expect(transport.requests.single.method, 'GET');
+    },
+  );
+}
+
+class _RecordingTransport implements CoreHttpTransport {
+  _RecordingTransport(this.response);
+
+  final CoreHttpResponse response;
+  final List<CoreHttpRequest> requests = <CoreHttpRequest>[];
+
+  @override
+  Future<CoreHttpResponse> execute(CoreHttpRequest request) async {
+    requests.add(request);
+    return response;
+  }
+}

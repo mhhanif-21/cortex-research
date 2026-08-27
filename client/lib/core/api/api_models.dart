@@ -24,7 +24,9 @@ class ApiRequestMetadata {
       headers['Authorization'] = 'Bearer $accessToken';
     }
     if (idempotencyKey != null && idempotencyKey!.isNotEmpty) {
-      headers['Idempotency-Key'] = idempotencyKey!;
+      // The Core public boundary intentionally uses this explicit header name.
+      // Keep it here rather than letting individual feature adapters drift.
+      headers['X-Idempotency-Key'] = idempotencyKey!;
     }
     return headers;
   }
@@ -40,18 +42,22 @@ class ApiQuery<T> {
 
 /// A typed mutation sent through [CoreApiClient].
 class ApiCommand<T> {
-  const ApiCommand({
-    required this.path,
-    required this.metadata,
-    this.body,
-  });
+  const ApiCommand({required this.path, required this.metadata, this.body});
 
   final String path;
   final ApiRequestMetadata metadata;
   final Object? body;
 }
 
-enum ApiErrorKind { unauthorized, conflict, server, unexpected }
+enum ApiErrorKind {
+  unauthorized,
+  forbidden,
+  notFound,
+  validation,
+  conflict,
+  server,
+  unexpected,
+}
 
 /// Safe, typed API error. Raw response bodies are intentionally excluded.
 class ApiError {
@@ -73,6 +79,20 @@ class ApiError {
         message: 'Session is no longer valid.',
       );
     }
+    if (statusCode == 403) {
+      return const ApiError(
+        kind: ApiErrorKind.forbidden,
+        statusCode: 403,
+        message: 'You do not have access to this resource.',
+      );
+    }
+    if (statusCode == 404) {
+      return const ApiError(
+        kind: ApiErrorKind.notFound,
+        statusCode: 404,
+        message: 'The requested resource is unavailable.',
+      );
+    }
     if (statusCode == 409) {
       return const ApiError(
         kind: ApiErrorKind.conflict,
@@ -85,6 +105,13 @@ class ApiError {
         kind: ApiErrorKind.server,
         statusCode: 500,
         message: 'The service is temporarily unavailable.',
+      );
+    }
+    if (statusCode == 422 || statusCode == 400) {
+      return const ApiError(
+        kind: ApiErrorKind.validation,
+        statusCode: 422,
+        message: 'The request could not be validated.',
       );
     }
     return const ApiError(

@@ -19,6 +19,10 @@ import 'features/reader/reader_models.dart';
 import 'features/reader/reader_preferences.dart';
 import 'features/reader/reader_screen.dart';
 import 'features/reader/reader_view_model.dart';
+import 'features/reader/v2_report_reader_repository.dart';
+import 'features/report_pipeline/report_generation_screen.dart';
+import 'features/report_pipeline/report_generation_view_model.dart';
+import 'features/report_pipeline/report_pipeline_api.dart';
 import 'features/settings/settings_controller.dart';
 import 'features/settings/settings_models.dart';
 import 'features/settings/settings_screen.dart';
@@ -38,11 +42,19 @@ class CortexResearchApp extends StatefulWidget {
     required this.session,
     this.initialPath = AppRoutes.today,
     this.navigatorObservers = const <NavigatorObserver>[],
+    this.reportPipelineApi,
+    this.reportRequestMetadataFactory,
+    this.reportAssetBaseUri,
+    this.legacyReaderRepository,
   });
 
   final SessionState session;
   final String initialPath;
   final List<NavigatorObserver> navigatorObservers;
+  final ReportPipelineApi? reportPipelineApi;
+  final ReportRequestMetadataFactory? reportRequestMetadataFactory;
+  final Uri? reportAssetBaseUri;
+  final ReaderRepository? legacyReaderRepository;
 
   @override
   State<CortexResearchApp> createState() => _CortexResearchAppState();
@@ -52,6 +64,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   late SessionState _session;
   late final NotificationRepository _notificationRepository;
   late final ReaderPreferencesStore _readerPreferences;
+  late final ReaderRepository _legacyReaderRepository;
 
   @override
   void initState() {
@@ -61,6 +74,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     _readerPreferences = ReaderPreferencesStore(
       repository: FakeReaderPreferencesRepository(),
     );
+    _legacyReaderRepository =
+        widget.legacyReaderRepository ?? FakeReaderRepository();
   }
 
   @override
@@ -184,11 +199,31 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         viewModel: LibraryViewModel(repository: FakeLibraryRepository()),
       );
     }
+    if (path.startsWith(AppRoutes.reportGenerationPrefix)) {
+      final paperId = path.substring(AppRoutes.reportGenerationPrefix.length);
+      if (!_hasReportPipelineConnection) {
+        return const Scaffold(
+          body: StatusView(
+            label: 'Core API unavailable',
+            message:
+                'Koneksi report v2 belum dikonfigurasi untuk aplikasi ini.',
+            icon: Icons.cloud_off_outlined,
+          ),
+        );
+      }
+      return ReportGenerationScreen(
+        viewModel: ReportGenerationViewModel(
+          paperId: paperId,
+          api: widget.reportPipelineApi!,
+          metadataFactory: widget.reportRequestMetadataFactory!,
+        ),
+      );
+    }
     if (path.startsWith('/reports/')) {
       final reportId = path.substring('/reports/'.length);
       return ReaderScreen(
         viewModel: ReaderViewModel(
-          repository: FakeReaderRepository(),
+          repository: _readerRepository(),
           reportId: reportId,
           preferencesStore: _readerPreferences,
         ),
@@ -215,6 +250,11 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
           outbox: FakeTriageOutbox(),
           trainingHelpEnabled: true,
         ),
+        onReportGenerationRequested: _hasReportPipelineConnection
+            ? (acceptedPaperId) => Navigator.of(
+                context,
+              ).pushNamed(AppRoutes.reportGenerate(acceptedPaperId))
+            : null,
       );
     }
     return Scaffold(
@@ -224,6 +264,20 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         message: 'The $path baseline is ready for the next task.',
         icon: Icons.check_circle_outline,
       ),
+    );
+  }
+
+  bool get _hasReportPipelineConnection =>
+      widget.reportPipelineApi != null &&
+      widget.reportRequestMetadataFactory != null;
+
+  ReaderRepository _readerRepository() {
+    if (!_hasReportPipelineConnection) return _legacyReaderRepository;
+    return CoreV2ReaderRepository(
+      legacyRepository: _legacyReaderRepository,
+      api: widget.reportPipelineApi!,
+      metadataFactory: widget.reportRequestMetadataFactory!,
+      assetBaseUri: widget.reportAssetBaseUri,
     );
   }
 

@@ -10,8 +10,12 @@ class AppRoutes {
   static const settings = '/settings';
   static const notifications = '/notifications';
   static const accessRevoked = '/access-revoked';
+  static const reportGenerationPrefix = '/reports/generate/';
 
   static String report(String reportId) => '/reports/$reportId';
+
+  static String reportGenerate(String paperId) =>
+      '$reportGenerationPrefix$paperId';
 
   static String export(String jobId) => '/export/$jobId';
 
@@ -31,7 +35,11 @@ class SessionState {
 
   bool canAccess(String resourceId) => scopedResourceIds.contains(resourceId);
 
-  SessionState copyWith({bool? isActive, bool? isSetupComplete, Set<String>? scopedResourceIds}) {
+  SessionState copyWith({
+    bool? isActive,
+    bool? isSetupComplete,
+    Set<String>? scopedResourceIds,
+  }) {
     return SessionState(
       isActive: isActive ?? this.isActive,
       isSetupComplete: isSetupComplete ?? this.isSetupComplete,
@@ -51,8 +59,13 @@ class RouteDecision {
 
 class RouteGuard {
   static final RegExp _reportRoute = RegExp(r'^/reports/([0-9a-fA-F-]{36})$');
+  static final RegExp _reportGenerationRoute = RegExp(
+    r'^/reports/generate/([0-9a-fA-F-]{36})$',
+  );
   static final RegExp _exportRoute = RegExp(r'^/export/([0-9a-fA-F-]{36})$');
-  static final RegExp _triageRoute = RegExp(r'^/today/triage/([0-9a-fA-F-]{36})$');
+  static final RegExp _triageRoute = RegExp(
+    r'^/today/triage/([0-9a-fA-F-]{36})$',
+  );
 
   static const _protectedRoutes = <String>{
     AppRoutes.today,
@@ -64,29 +77,49 @@ class RouteGuard {
 
   RouteDecision resolve(String path, SessionState session) {
     if (path == AppRoutes.onboarding) {
-      return const RouteDecision(kind: RouteDecisionKind.allow, path: AppRoutes.onboarding);
+      return const RouteDecision(
+        kind: RouteDecisionKind.allow,
+        path: AppRoutes.onboarding,
+      );
     }
     if (path == AppRoutes.accessRevoked) {
-      return const RouteDecision(kind: RouteDecisionKind.allow, path: AppRoutes.accessRevoked);
+      return const RouteDecision(
+        kind: RouteDecisionKind.allow,
+        path: AppRoutes.accessRevoked,
+      );
     }
     if (!session.isActive) {
-      return const RouteDecision(kind: RouteDecisionKind.redirect, path: AppRoutes.onboarding);
+      return const RouteDecision(
+        kind: RouteDecisionKind.redirect,
+        path: AppRoutes.onboarding,
+      );
     }
-    if (_protectedRoutes.contains(path) && session.isActive && session.isSetupComplete) {
+    if (_protectedRoutes.contains(path) &&
+        session.isActive &&
+        session.isSetupComplete) {
       return RouteDecision(kind: RouteDecisionKind.allow, path: path);
     }
     if (_protectedRoutes.contains(path)) {
-      return const RouteDecision(kind: RouteDecisionKind.redirect, path: AppRoutes.onboarding);
+      return const RouteDecision(
+        kind: RouteDecisionKind.redirect,
+        path: AppRoutes.onboarding,
+      );
     }
     final reportMatch = _reportRoute.firstMatch(path);
+    final reportGenerationMatch = _reportGenerationRoute.firstMatch(path);
     final exportMatch = _exportRoute.firstMatch(path);
     final triageMatch = _triageRoute.firstMatch(path);
-    final resourceId = reportMatch?.group(1) ??
+    final resourceId =
+        reportMatch?.group(1) ??
+        reportGenerationMatch?.group(1) ??
         exportMatch?.group(1) ??
         triageMatch?.group(1);
     if (resourceId != null && session.canAccess(resourceId)) {
       return RouteDecision(kind: RouteDecisionKind.allow, path: path);
     }
-    return const RouteDecision(kind: RouteDecisionKind.notFound, path: '/not-found');
+    return const RouteDecision(
+      kind: RouteDecisionKind.notFound,
+      path: '/not-found',
+    );
   }
 }

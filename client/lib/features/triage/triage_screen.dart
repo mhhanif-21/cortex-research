@@ -8,9 +8,14 @@ import 'triage_models.dart';
 import 'triage_view_model.dart';
 
 class TriageScreen extends StatefulWidget {
-  const TriageScreen({super.key, required this.viewModel});
+  const TriageScreen({
+    super.key,
+    required this.viewModel,
+    this.onReportGenerationRequested,
+  });
 
   final TriageViewModel viewModel;
+  final ValueChanged<String>? onReportGenerationRequested;
 
   @override
   State<TriageScreen> createState() => _TriageScreenState();
@@ -106,12 +111,7 @@ class _TriageScreenState extends State<TriageScreen> {
         children: <Widget>[
           FilledButton(
             key: const ValueKey('triage-accept'),
-            onPressed: disabled
-                ? null
-                : () => viewModel.submit(
-                    TriageAction.accept,
-                    scoreText: _scoreController.text,
-                  ),
+            onPressed: disabled ? null : _acceptAndCreateReport,
             child: const Text('Terima'),
           ),
           OutlinedButton(
@@ -137,6 +137,19 @@ class _TriageScreenState extends State<TriageScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _acceptAndCreateReport() async {
+    await viewModel.submit(
+      TriageAction.accept,
+      scoreText: _scoreController.text,
+    );
+    if (!mounted ||
+        viewModel.state.paper.status != PaperStatus.accepted ||
+        widget.onReportGenerationRequested == null) {
+      return;
+    }
+    widget.onReportGenerationRequested!(viewModel.state.paper.id);
   }
 
   Future<void> _submitWithUndo(TriageAction action) async {
