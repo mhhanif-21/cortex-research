@@ -1,0 +1,460 @@
+targetScope = 'resourceGroup'
+
+// Workload deployment boundary for the Core Container App and scheduled
+// Worker Job. Both workloads resolve named Key Vault secrets through their
+// own runtime identities; no secret value is embedded in this template.
+
+@description('Azure region for workload resources.')
+param location string
+
+@description('Common project, environment, owner, cost, and expiry tags.')
+param tags object
+
+@description('Whether to create the workloads. Foundation-only deployment keeps this false.')
+param deployWorkloads bool = false
+
+@description('Core Container App name.')
+param coreAppName string
+
+@description('Worker Container Apps Job name.')
+param workerJobName string
+
+@description('Core repository name inside the provisioned ACR.')
+param coreImageRepository string
+
+@description('Core image SHA-256 digest.')
+@minLength(71)
+@maxLength(71)
+param coreImageDigest string
+
+@description('Worker repository name inside the provisioned ACR.')
+param workerImageRepository string
+
+@description('Worker image SHA-256 digest.')
+@minLength(71)
+@maxLength(71)
+param workerImageDigest string
+
+@description('Container Apps Environment resource ID.')
+param containerAppsEnvironmentId string
+
+@description('ACR login server.')
+param acrLoginServer string
+
+@description('Dedicated ACR pull identity resource ID.')
+param acrPullIdentityId string
+
+@description('Core runtime identity resource ID.')
+param coreIdentityId string
+
+@description('Worker runtime identity resource ID.')
+param workerIdentityId string
+
+@description('Key Vault URI with the trailing slash.')
+param keyVaultUri string
+
+@description('Explicit live provider switch.')
+param enableLiveProviders bool = false
+
+@description('Explicit Azure Translator switch.')
+param enableTranslator bool = false
+
+@description('Azure Translator endpoint; the API key is a Key Vault reference.')
+param translatorEndpoint string
+
+@description('Azure Translator source language.')
+param translatorSourceLanguage string = 'en'
+
+@description('Azure Translator target language.')
+param translatorTargetLanguage string = 'id'
+
+@description('Azure Translator cache identity version.')
+param translatorVersion string = 'azure-translator-v3'
+
+@description('Per-run Azure Translator character quota.')
+param translatorMaxCharactersPerRun int = 5000
+
+@description('Per-run Azure Translator request quota.')
+param translatorMaxRequestsPerRun int = 1
+
+@description('Per-run Azure Translator cost cap in application minor units.')
+param translatorCostLimitMinorPerRun int = 10
+
+@description('Per-run provider cost cap in application minor units.')
+param providerCostLimitMinorPerRun int = 200
+
+@description('Per-day provider cost cap in application minor units.')
+param providerCostLimitMinorPerDay int = 600
+
+@description('Maximum LLM calls per report attempt.')
+param llmMaxCallsPerRun int = 30
+
+@description('Maximum report attempts per day.')
+param reportMaxAttemptsPerDay int = 3
+
+@description('Report attempt timeout in minutes.')
+param reportAttemptTimeoutMinutes int = 30
+
+@description('Report retry spacing in hours.')
+param reportRetryDelayHours int = 4
+
+@description('Maximum targeted repair cycles.')
+param maxRepairCycles int = 3
+
+@description('Maximum jobs claimed per Worker Job invocation.')
+param maxWakeJobs int = 5
+
+@description('Worker Job cron schedule.')
+param workerSchedule string = '*/5 * * * *'
+
+@description('Worker Job replica timeout in seconds.')
+param workerReplicaTimeoutSeconds int = 2100
+
+@description('Worker CPU allocation.')
+param workerCpu string = '0.5'
+
+@description('Worker memory allocation.')
+param workerMemory string = '1Gi'
+
+@description('Core CPU allocation.')
+param coreCpu string = '0.25'
+
+@description('Core memory allocation.')
+param coreMemory string = '0.5Gi'
+
+var providerMode = enableLiveProviders ? 'live' : 'mock'
+var liveProviderSmokeEnabled = enableLiveProviders ? 'true' : 'false'
+var liveGeminiApproved = enableLiveProviders ? 'yes' : 'no'
+var translatorEnabled = enableTranslator ? 'true' : 'false'
+
+var coreSecrets = [
+  {
+    name: 'database-url'
+    keyVaultUrl: '${keyVaultUri}secrets/database-url'
+    identity: coreIdentityId
+  }
+  {
+    name: 'supabase-url'
+    keyVaultUrl: '${keyVaultUri}secrets/supabase-url'
+    identity: coreIdentityId
+  }
+  {
+    name: 'supabase-jwt-secret'
+    keyVaultUrl: '${keyVaultUri}secrets/supabase-jwt-secret'
+    identity: coreIdentityId
+  }
+  {
+    name: 'undo-secret-key'
+    keyVaultUrl: '${keyVaultUri}secrets/undo-secret-key'
+    identity: coreIdentityId
+  }
+]
+
+var workerSecrets = [
+  {
+    name: 'database-url'
+    keyVaultUrl: '${keyVaultUri}secrets/database-url'
+    identity: workerIdentityId
+  }
+  {
+    name: 'gemini-api-key'
+    keyVaultUrl: '${keyVaultUri}secrets/gemini-api-key'
+    identity: workerIdentityId
+  }
+  {
+    name: 'gemini-model'
+    keyVaultUrl: '${keyVaultUri}secrets/gemini-model'
+    identity: workerIdentityId
+  }
+  {
+    name: 'azure-translator-key'
+    keyVaultUrl: '${keyVaultUri}secrets/azure-translator-key'
+    identity: workerIdentityId
+  }
+  {
+    name: 'azure-translator-region'
+    keyVaultUrl: '${keyVaultUri}secrets/azure-translator-region'
+    identity: workerIdentityId
+  }
+]
+
+resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads) {
+  name: coreAppName
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${coreIdentityId}': {}
+      '${acrPullIdentityId}': {}
+    }
+  }
+  properties: {
+    managedEnvironmentId: containerAppsEnvironmentId
+    configuration: {
+      activeRevisionsMode: 'Single'
+      ingress: {
+        external: true
+        targetPort: 8000
+        transport: 'http'
+        allowInsecure: false
+      }
+      registries: [
+        {
+          server: acrLoginServer
+          identity: acrPullIdentityId
+        }
+      ]
+      secrets: coreSecrets
+    }
+    template: {
+      containers: [
+        {
+          name: 'core'
+          image: '${acrLoginServer}/${coreImageRepository}@${coreImageDigest}'
+          resources: {
+            cpu: json(coreCpu)
+            memory: coreMemory
+          }
+          env: [
+            {
+              name: 'CORE_RUNTIME_MODE'
+              value: 'production'
+            }
+            {
+              name: 'DATABASE_URL'
+              secretRef: 'database-url'
+            }
+            {
+              name: 'SUPABASE_URL'
+              secretRef: 'supabase-url'
+            }
+            {
+              name: 'SUPABASE_JWT_SECRET'
+              secretRef: 'supabase-jwt-secret'
+            }
+            {
+              name: 'UNDO_SECRET_KEY'
+              secretRef: 'undo-secret-key'
+            }
+            {
+              name: 'LOG_LEVEL'
+              value: 'INFO'
+            }
+          ]
+          probes: [
+            {
+              type: 'Readiness'
+              httpGet: {
+                path: '/health'
+                port: 8000
+              }
+              initialDelaySeconds: 10
+              periodSeconds: 30
+              timeoutSeconds: 5
+              failureThreshold: 3
+            }
+          ]
+        }
+      ]
+      scale: {
+        minReplicas: 0
+        maxReplicas: 1
+      }
+    }
+  }
+}
+
+resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
+  name: workerJobName
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${workerIdentityId}': {}
+      '${acrPullIdentityId}': {}
+    }
+  }
+  properties: {
+    environmentId: containerAppsEnvironmentId
+    configuration: {
+      triggerType: 'Schedule'
+      replicaTimeout: workerReplicaTimeoutSeconds
+      replicaRetryLimit: 0
+      scheduleTriggerConfig: {
+        cronExpression: workerSchedule
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      registries: [
+        {
+          server: acrLoginServer
+          identity: acrPullIdentityId
+        }
+      ]
+      secrets: workerSecrets
+    }
+    template: {
+      containers: [
+        {
+          name: 'worker'
+          image: '${acrLoginServer}/${workerImageRepository}@${workerImageDigest}'
+          resources: {
+            cpu: json(workerCpu)
+            memory: workerMemory
+          }
+          env: [
+            {
+              name: 'DATABASE_URL'
+              secretRef: 'database-url'
+            }
+            {
+              name: 'WORKER_ID'
+              value: workerJobName
+            }
+            {
+              name: 'MAX_WAKE_JOBS'
+              value: '${maxWakeJobs}'
+            }
+            {
+              name: 'PROVIDER_MODE'
+              value: providerMode
+            }
+            {
+              name: 'LIVE_PROVIDER_SMOKE_ENABLED'
+              value: liveProviderSmokeEnabled
+            }
+            {
+              name: 'S5A_LIVE_GEMINI_APPROVED'
+              value: liveGeminiApproved
+            }
+            {
+              name: 'LLM_GENERATION_ENABLED'
+              value: enableLiveProviders ? 'true' : 'false'
+            }
+            {
+              name: 'RANKING_PROVIDER_ENABLED'
+              value: enableLiveProviders ? 'true' : 'false'
+            }
+            {
+              name: 'TRANSLATION_FALLBACK_ENABLED'
+              value: enableTranslator ? 'true' : 'false'
+            }
+            {
+              name: 'TRAINING_ENABLED'
+              value: 'false'
+            }
+            {
+              name: 'SUMMARY_ENABLED'
+              value: 'false'
+            }
+            {
+              name: 'GEMINI_API_KEY'
+              secretRef: 'gemini-api-key'
+            }
+            {
+              name: 'GEMINI_MODEL'
+              secretRef: 'gemini-model'
+            }
+            {
+              name: 'AZURE_TRANSLATOR_ENABLED'
+              value: translatorEnabled
+            }
+            {
+              name: 'AZURE_TRANSLATOR_AUTH_MODE'
+              value: 'local_api_key'
+            }
+            {
+              name: 'AZURE_TRANSLATOR_ENDPOINT'
+              value: translatorEndpoint
+            }
+            {
+              name: 'AZURE_TRANSLATOR_API_KEY'
+              secretRef: 'azure-translator-key'
+            }
+            {
+              name: 'AZURE_TRANSLATOR_REGION'
+              secretRef: 'azure-translator-region'
+            }
+            {
+              name: 'AZURE_TRANSLATOR_SOURCE_LANGUAGE'
+              value: translatorSourceLanguage
+            }
+            {
+              name: 'AZURE_TRANSLATOR_TARGET_LANGUAGE'
+              value: translatorTargetLanguage
+            }
+            {
+              name: 'AZURE_TRANSLATOR_VERSION'
+              value: translatorVersion
+            }
+            {
+              name: 'AZURE_TRANSLATOR_MAX_CHARACTERS_PER_RUN'
+              value: '${translatorMaxCharactersPerRun}'
+            }
+            {
+              name: 'AZURE_TRANSLATOR_MAX_REQUESTS_PER_RUN'
+              value: '${translatorMaxRequestsPerRun}'
+            }
+            {
+              name: 'AZURE_TRANSLATOR_TIMEOUT_SECONDS'
+              value: '15'
+            }
+            {
+              name: 'AZURE_TRANSLATOR_MAX_RETRIES'
+              value: '1'
+            }
+            {
+              name: 'AZURE_TRANSLATOR_CACHE_ENABLED'
+              value: 'true'
+            }
+            {
+              name: 'AZURE_TRANSLATOR_COST_LIMIT_MINOR_PER_RUN'
+              value: '${translatorCostLimitMinorPerRun}'
+            }
+            {
+              name: 'PROVIDER_QUOTA_FAIL_CLOSED'
+              value: 'true'
+            }
+            {
+              name: 'LLM_MAX_CALLS_PER_RUN'
+              value: '${llmMaxCallsPerRun}'
+            }
+            {
+              name: 'REPORT_MAX_ATTEMPTS_PER_DAY'
+              value: '${reportMaxAttemptsPerDay}'
+            }
+            {
+              name: 'REPORT_ATTEMPT_TIMEOUT_MINUTES'
+              value: '${reportAttemptTimeoutMinutes}'
+            }
+            {
+              name: 'REPORT_RETRY_DELAY_HOURS'
+              value: '${reportRetryDelayHours}'
+            }
+            {
+              name: 'MAX_REPAIR_CYCLES'
+              value: '${maxRepairCycles}'
+            }
+            {
+              name: 'PROVIDER_COST_LIMIT_MINOR_PER_RUN'
+              value: '${providerCostLimitMinorPerRun}'
+            }
+            {
+              name: 'PROVIDER_COST_LIMIT_MINOR_PER_DAY'
+              value: '${providerCostLimitMinorPerDay}'
+            }
+            {
+              name: 'LOG_LEVEL'
+              value: 'INFO'
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+
+output coreAppId string = deployWorkloads ? coreApp.id : ''
+output workerJobId string = deployWorkloads ? workerJob.id : ''

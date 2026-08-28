@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../today/today_models.dart';
+import 'core_triage_outbox.dart';
 import 'triage_models.dart';
 
 typedef TriageMutationIdFactory = String Function();
@@ -92,7 +93,18 @@ class TriageViewModel extends ChangeNotifier {
 
     final updatedPaper = _state.paper.copyWith(status: _paperStatus(action));
     if (action == TriageAction.accept) {
-      await _outbox.release(mutation.id);
+      try {
+        await _outbox.release(mutation.id);
+      } on TriageSyncFailure catch (error) {
+        _state = _state.copyWith(
+          paper: updatedPaper,
+          isBusy: false,
+          statusMessage: '${error.message} Perubahan akan dicoba lagi.',
+          clearValidationError: true,
+        );
+        notifyListeners();
+        return;
+      }
       _state = _state.copyWith(
         paper: updatedPaper,
         isBusy: false,
@@ -133,7 +145,16 @@ class TriageViewModel extends ChangeNotifier {
 
   Future<void> _releaseAfterUndo(String mutationId) async {
     if (_state.pendingMutationId != mutationId || !_state.showUndo) return;
-    await _outbox.release(mutationId);
+    try {
+      await _outbox.release(mutationId);
+    } on TriageSyncFailure catch (error) {
+      _state = _state.copyWith(
+        showUndo: false,
+        statusMessage: '${error.message} Perubahan akan dicoba lagi.',
+      );
+      notifyListeners();
+      return;
+    }
     _state = _state.copyWith(
       clearPendingMutation: true,
       showUndo: false,

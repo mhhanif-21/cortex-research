@@ -6,13 +6,14 @@ import 'package:flutter/material.dart';
 
 import 'features/onboarding/onboarding_controller.dart';
 import 'features/onboarding/onboarding_screen.dart';
+import 'features/notifications/notification_models.dart';
 import 'features/notifications/notification_repository.dart';
 import 'features/notifications/notification_screen.dart';
 import 'features/notifications/notification_view_model.dart';
 import 'features/library/library_models.dart';
 import 'features/library/library_screen.dart';
 import 'features/library/library_view_model.dart';
-import 'features/pending/pending_models.dart';
+import 'features/pending/pending_models.dart' hide ReportGenerationState;
 import 'features/pending/pending_screen.dart';
 import 'features/pending/pending_view_model.dart';
 import 'features/reader/reader_models.dart';
@@ -23,6 +24,7 @@ import 'features/reader/v2_report_reader_repository.dart';
 import 'features/report_pipeline/report_generation_screen.dart';
 import 'features/report_pipeline/report_generation_view_model.dart';
 import 'features/report_pipeline/report_pipeline_api.dart';
+import 'features/report_pipeline/report_pipeline_models.dart';
 import 'features/settings/settings_controller.dart';
 import 'features/settings/settings_models.dart';
 import 'features/settings/settings_screen.dart';
@@ -34,6 +36,7 @@ import 'features/triage/triage_models.dart';
 import 'features/triage/triage_screen.dart';
 import 'features/triage/triage_view_model.dart';
 import 'core/navigation/app_routes.dart';
+import 'core/runtime/production_client_runtime.dart';
 import 'core/widgets/status_view.dart';
 
 class CortexResearchApp extends StatefulWidget {
@@ -46,6 +49,9 @@ class CortexResearchApp extends StatefulWidget {
     this.reportRequestMetadataFactory,
     this.reportAssetBaseUri,
     this.legacyReaderRepository,
+    this.productionRuntime,
+    this.enableLocalFallback = true,
+    this.runtimeConfigurationError,
   });
 
   final SessionState session;
@@ -55,6 +61,9 @@ class CortexResearchApp extends StatefulWidget {
   final ReportRequestMetadataFactory? reportRequestMetadataFactory;
   final Uri? reportAssetBaseUri;
   final ReaderRepository? legacyReaderRepository;
+  final ProductionClientRuntime? productionRuntime;
+  final bool enableLocalFallback;
+  final String? runtimeConfigurationError;
 
   @override
   State<CortexResearchApp> createState() => _CortexResearchAppState();
@@ -70,12 +79,24 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   void initState() {
     super.initState();
     _session = widget.session;
-    _notificationRepository = FakeNotificationRepository();
+    _notificationRepository =
+        widget.productionRuntime?.notificationRepository ??
+        (widget.enableLocalFallback
+            ? FakeNotificationRepository()
+            : UnavailableNotificationRepository());
     _readerPreferences = ReaderPreferencesStore(
-      repository: FakeReaderPreferencesRepository(),
+      repository:
+          widget.productionRuntime?.readerPreferencesRepository ??
+          (widget.enableLocalFallback
+              ? FakeReaderPreferencesRepository()
+              : InMemoryReaderPreferencesRepository()),
     );
     _legacyReaderRepository =
-        widget.legacyReaderRepository ?? FakeReaderRepository();
+        widget.legacyReaderRepository ??
+        widget.productionRuntime?.readerRepository ??
+        (widget.enableLocalFallback
+            ? FakeReaderRepository()
+            : UnavailableReaderRepository());
   }
 
   @override
@@ -107,7 +128,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       settings: RouteSettings(
         name: decision.kind == RouteDecisionKind.allow ? path : decision.path,
       ),
-      builder: (context) => _buildRouteSurface(context, path, decision),
+      builder: (context) =>
+          _buildRouteSurface(context, path, decision, settings.arguments),
     );
   }
 
@@ -115,8 +137,12 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     BuildContext context,
     String path,
     RouteDecision decision,
+    Object? arguments,
   ) {
     if (decision.kind == RouteDecisionKind.redirect) {
+      if (decision.path == AppRoutes.onboarding) {
+        return _buildOnboarding(context);
+      }
       return const Scaffold(
         body: StatusView(
           label: 'Onboarding required',
@@ -134,13 +160,11 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         ),
       );
     }
+    if (!widget.enableLocalFallback && widget.productionRuntime == null) {
+      return _configurationUnavailable();
+    }
     if (decision.path == AppRoutes.onboarding) {
-      return OnboardingScreen(
-        controller: OnboardingController(
-          repository: FakeOnboardingRepository(),
-        ),
-        onSetupCompleted: () => _finishOnboarding(context),
-      );
+      return _buildOnboarding(context);
     }
     if (decision.path == AppRoutes.settings) {
       final initial = const SettingsSnapshot(
@@ -154,7 +178,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       );
       return SettingsScreen(
         controller: SettingsController(
-          repository: FakeSettingsRepository(saved: initial),
+          repository:
+              widget.productionRuntime?.settingsRepository ??
+              FakeSettingsRepository(saved: initial),
           initial: initial,
         ),
         readerPreferences: _readerPreferences,
@@ -186,22 +212,41 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     }
     if (path == AppRoutes.today) {
       return TodayScreen(
-        viewModel: TodayViewModel(repository: FakeTodayRepository()),
+        viewModel: TodayViewModel(
+          repository:
+              widget.productionRuntime?.todayRepository ??
+              FakeTodayRepository(),
+        ),
       );
     }
     if (path == AppRoutes.pending) {
       return PendingScreen(
-        viewModel: PendingViewModel(repository: FakePendingRepository()),
+        viewModel: PendingViewModel(
+          repository:
+              widget.productionRuntime?.pendingRepository ??
+              FakePendingRepository(),
+        ),
+        onReportGenerationRequested: widget.productionRuntime == null
+            ? null
+            : (paperId, jobId) => Navigator.of(
+                context,
+              ).pushNamed(AppRoutes.reportGenerate(paperId), arguments: jobId),
       );
     }
     if (path == AppRoutes.library) {
       return LibraryScreen(
-        viewModel: LibraryViewModel(repository: FakeLibraryRepository()),
+        viewModel: LibraryViewModel(
+          repository:
+              widget.productionRuntime?.libraryRepository ??
+              FakeLibraryRepository(),
+        ),
       );
     }
     if (path.startsWith(AppRoutes.reportGenerationPrefix)) {
       final paperId = path.substring(AppRoutes.reportGenerationPrefix.length);
-      if (!_hasReportPipelineConnection) {
+      final reportApi = _reportPipelineApi;
+      final metadataFactory = _reportRequestMetadataFactory;
+      if (reportApi == null || metadataFactory == null) {
         return const Scaffold(
           body: StatusView(
             label: 'Core API unavailable',
@@ -214,8 +259,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       return ReportGenerationScreen(
         viewModel: ReportGenerationViewModel(
           paperId: paperId,
-          api: widget.reportPipelineApi!,
-          metadataFactory: widget.reportRequestMetadataFactory!,
+          api: reportApi,
+          metadataFactory: metadataFactory,
+          initialJob: _initialJob(paperId, arguments),
         ),
       );
     }
@@ -231,10 +277,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     }
     if (path.startsWith('/today/triage/')) {
       final paperId = path.substring('/today/triage/'.length);
-      final paper = TodayFixtures.papers().cast<DailyPaper?>().firstWhere(
-        (candidate) => candidate?.id == paperId,
-        orElse: () => null,
-      );
+      final paper = _findPaper(paperId);
       if (paper == null) {
         return const Scaffold(
           body: StatusView(
@@ -247,7 +290,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       return TriageScreen(
         viewModel: TriageViewModel(
           paper: paper,
-          outbox: FakeTriageOutbox(),
+          outbox: widget.productionRuntime?.triageOutbox ?? FakeTriageOutbox(),
           trainingHelpEnabled: true,
         ),
         onReportGenerationRequested: _hasReportPipelineConnection
@@ -268,22 +311,75 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   }
 
   bool get _hasReportPipelineConnection =>
-      widget.reportPipelineApi != null &&
-      widget.reportRequestMetadataFactory != null;
+      _reportPipelineApi != null && _reportRequestMetadataFactory != null;
+
+  ReportPipelineApi? get _reportPipelineApi =>
+      widget.reportPipelineApi ?? widget.productionRuntime?.reportPipelineApi;
+
+  ReportRequestMetadataFactory? get _reportRequestMetadataFactory =>
+      widget.reportRequestMetadataFactory ?? widget.productionRuntime?.metadata;
+
+  Widget _buildOnboarding(BuildContext context) {
+    if (!widget.enableLocalFallback && widget.productionRuntime == null) {
+      return _configurationUnavailable();
+    }
+    return OnboardingScreen(
+      controller: OnboardingController(
+        repository:
+            widget.productionRuntime?.onboardingRepository ??
+            FakeOnboardingRepository(),
+      ),
+      onSetupCompleted: () => _finishOnboarding(context),
+    );
+  }
+
+  DailyPaper? _findPaper(String paperId) {
+    if (!widget.enableLocalFallback && widget.productionRuntime == null) {
+      return null;
+    }
+    final productionPaper = widget.productionRuntime?.todayRepository
+        .findCached(paperId);
+    if (productionPaper != null) return productionPaper;
+    return TodayFixtures.papers().cast<DailyPaper?>().firstWhere(
+      (candidate) => candidate?.id == paperId,
+      orElse: () => null,
+    );
+  }
+
+  ReportGenerationState? _initialJob(String paperId, Object? arguments) {
+    final jobId = arguments is String && arguments.trim().isNotEmpty
+        ? arguments.trim()
+        : null;
+    if (jobId == null) return null;
+    return ReportGenerationState(
+      jobId: jobId,
+      paperId: paperId,
+      pipelineVersion: htmlSinglePaperV2,
+      status: ReportGenerationStatus.queued,
+      updatedAt: DateTime.now().toUtc(),
+    );
+  }
 
   ReaderRepository _readerRepository() {
+    if (widget.productionRuntime != null) {
+      return widget.productionRuntime!.readerRepository;
+    }
     if (!_hasReportPipelineConnection) return _legacyReaderRepository;
     return CoreV2ReaderRepository(
       legacyRepository: _legacyReaderRepository,
-      api: widget.reportPipelineApi!,
-      metadataFactory: widget.reportRequestMetadataFactory!,
+      api: _reportPipelineApi!,
+      metadataFactory: _reportRequestMetadataFactory!,
       assetBaseUri: widget.reportAssetBaseUri,
     );
   }
 
   void _finishOnboarding(BuildContext context) {
     setState(() {
-      _session = _session.copyWith(isActive: true, isSetupComplete: true);
+      _session = _session.copyWith(
+        isActive: true,
+        isSetupComplete: true,
+        allowServerScopedResources: widget.productionRuntime != null,
+      );
     });
     Navigator.of(context).pushReplacementNamed(AppRoutes.today);
   }
@@ -296,4 +392,45 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (path == AppRoutes.notifications) return 'Notifications';
     return 'Cortex Research';
   }
+
+  Widget _configurationUnavailable() {
+    return Scaffold(
+      body: StatusView(
+        label: 'Konfigurasi production belum siap',
+        message:
+            widget.runtimeConfigurationError ??
+            'CORE_API_BASE_URL dan Supabase client configuration diperlukan.',
+        icon: Icons.settings_outlined,
+      ),
+    );
+  }
+}
+
+class UnavailableNotificationRepository implements NotificationRepository {
+  @override
+  Future<List<NotificationEvent>> load() async => const <NotificationEvent>[];
+
+  @override
+  Future<bool> persistBeforePush(
+    NotificationEvent event, {
+    required bool pushSucceeds,
+  }) async => false;
+
+  @override
+  Future<void> markRead(String notificationId) async {}
+}
+
+class UnavailableReaderRepository implements ReaderRepository {
+  @override
+  Future<ReaderReport?> loadCached(String reportId) async => null;
+
+  @override
+  Future<ReaderRatingOutcome> rateReport({
+    required String reportId,
+    required int rating,
+  }) async => ReaderRatingOutcome.failed();
+
+  @override
+  Future<ReaderDeleteOutcome> deleteReport(String reportId) async =>
+      ReaderDeleteOutcome.failure();
 }

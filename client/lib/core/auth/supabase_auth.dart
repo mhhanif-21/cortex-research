@@ -1,0 +1,345 @@
+// Purpose: provide Supabase Auth password sign-in, session restoration, and
+// refresh without exposing auth credentials to feature/UI code.
+// Security boundary: access/refresh tokens are persisted only through the
+// platform secure-storage plugin; response bodies and provider errors are not
+// returned to the presentation layer.
+
+import 'dart:async';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../api/http_core_api_client.dart';
+
+class AuthSession {
+  const AuthSession({
+    required this.accessToken,
+    required this.refreshToken,
+    required this.expiresAtUtc,
+    this.userId,
+  });
+
+  final String accessToken;
+  final String refreshToken;
+  final DateTime expiresAtUtc;
+  final String? userId;
+
+  bool get isUsable {
+    final refreshWindow = DateTime.now().toUtc().add(
+      const Duration(seconds: 30),
+    );
+    return accessToken.trim().isNotEmpty && expiresAtUtc.isAfter(refreshWindow);
+  }
+
+  AuthSession copyWith({
+    String? accessToken,
+    String? refreshToken,
+    DateTime? expiresAtUtc,
+    String? userId,
+  }) {
+    return AuthSession(
+      accessToken: accessToken ?? this.accessToken,
+      refreshToken: refreshToken ?? this.refreshToken,
+      expiresAtUtc: expiresAtUtc ?? this.expiresAtUtc,
+      userId: userId ?? this.userId,
+    );
+  }
+}
+
+abstract interface class AuthSessionStore {
+  Future<AuthSession?> read();
+
+  Future<void> write(AuthSession session);
+
+  Future<void> clear();
+}
+
+/// Android/iOS secure storage backed by OS keystore/keychain facilities.
+class FlutterSecureAuthSessionStore implements AuthSessionStore {
+  FlutterSecureAuthSessionStore({FlutterSecureStorage? storage})
+    : _storage = storage ?? FlutterSecureStorage();
+
+  static const _accessTokenKey = 'cortex.auth.access_token';
+  static const _refreshTokenKey = 'cortex.auth.refresh_token';
+  static const _expiresAtKey = 'cortex.auth.expires_at';
+  static const _userIdKey = 'cortex.auth.user_id';
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<AuthSession?> read() async {
+    final accessToken = await _storage.read(key: _accessTokenKey);
+    final refreshToken = await _storage.read(key: _refreshTokenKey);
+    final expiresAt = await _storage.read(key: _expiresAtKey);
+    if (accessToken == null || refreshToken == null || expiresAt == null) {
+      return null;
+    }
+    final parsedExpiresAt = DateTime.tryParse(expiresAt)?.toUtc();
+    if (parsedExpiresAt == null ||
+        accessToken.trim().isEmpty ||
+        refreshToken.trim().isEmpty) {
+      return null;
+    }
+    return AuthSession(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      expiresAtUtc: parsedExpiresAt,
+      userId: await _storage.read(key: _userIdKey),
+    );
+  }
+
+  @override
+  Future<void> write(AuthSession session) async {
+    await _storage.write(key: _accessTokenKey, value: session.accessToken);
+    await _storage.write(key: _refreshTokenKey, value: session.refreshToken);
+    await _storage.write(
+      key: _expiresAtKey,
+      value: session.expiresAtUtc.toUtc().toIso8601String(),
+    );
+    if (session.userId == null || session.userId!.isEmpty) {
+      await _storage.delete(key: _userIdKey);
+    } else {
+      await _storage.write(key: _userIdKey, value: session.userId);
+    }
+  }
+
+  @override
+  Future<void> clear() async {
+    await Future.wait(<Future<void>>[
+      _storage.delete(key: _accessTokenKey),
+      _storage.delete(key: _refreshTokenKey),
+      _storage.delete(key: _expiresAtKey),
+      _storage.delete(key: _userIdKey),
+    ]);
+  }
+}
+
+/// Deterministic store used by client tests; never used by production bootstrap.
+class MemoryAuthSessionStore implements AuthSessionStore {
+  AuthSession? session;
+
+  @override
+  Future<AuthSession?> read() async => session;
+
+  @override
+  Future<void> write(AuthSession value) async => session = value;
+
+  @override
+  Future<void> clear() async => session = null;
+}
+
+class AuthFailure implements Exception {
+  const AuthFailure(this.statusCode, this.message);
+
+  final int statusCode;
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class SupabaseAuthSessionManager {
+  SupabaseAuthSessionManager({
+    required String anonKey,
+    required CoreHttpTransport transport,
+    required AuthSessionStore store,
+    Duration requestTimeout = const Duration(seconds: 15),
+  }) : _anonKey = anonKey,
+       _transport = transport,
+       _store = store,
+       _requestTimeout = requestTimeout;
+
+  final String _anonKey;
+  final CoreHttpTransport _transport;
+  final AuthSessionStore _store;
+  final Duration _requestTimeout;
+  AuthSession? _session;
+
+  AuthSession? get session => _session;
+  String? get accessToken =>
+      _session?.isUsable == true ? _session!.accessToken : null;
+  String? get userId => _session?.userId;
+  bool get isSignedIn => accessToken != null;
+
+  Future<bool> restore() async {
+    try {
+      _session = await _store.read();
+      if (_session == null) return false;
+      if (_session!.isUsable) return true;
+      return await refresh();
+    } on AuthFailure {
+      return false;
+    } on Object {
+      // Storage/plugin failures are intentionally presented as signed-out;
+      // no platform or token details may reach the UI.
+      return false;
+    }
+  }
+
+  Future<bool> signIn({required String email, required String password}) async {
+    try {
+      final next = await _authenticate(
+        path: '/auth/v1/token?grant_type=password',
+        body: <String, Object?>{'email': email.trim(), 'password': password},
+      );
+      await _replace(next);
+      return true;
+    } on AuthFailure {
+      return false;
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<bool> ensureUsable() async {
+    if (_session == null) return false;
+    if (_session!.isUsable) return true;
+    return refresh();
+  }
+
+  Future<bool> refresh() async {
+    final current = _session ?? await _store.read();
+    final refreshToken = current?.refreshToken;
+    if (refreshToken == null || refreshToken.trim().isEmpty) return false;
+    try {
+      final next = await _authenticate(
+        path: '/auth/v1/token?grant_type=refresh_token',
+        body: <String, Object?>{'refresh_token': refreshToken},
+        fallbackRefreshToken: refreshToken,
+      );
+      await _replace(next.copyWith(userId: next.userId ?? current?.userId));
+      return true;
+    } on AuthFailure catch (error) {
+      if (error.statusCode == 400 ||
+          error.statusCode == 401 ||
+          error.statusCode == 403) {
+        await _clear();
+      }
+      return false;
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<void> signOut() async {
+    final token = _session?.accessToken;
+    try {
+      if (token != null && token.isNotEmpty) {
+        await _transport
+            .execute(
+              CoreHttpRequest(
+                method: 'POST',
+                path: '/auth/v1/logout',
+                headers: <String, String>{
+                  'apikey': _anonKey,
+                  'Authorization': 'Bearer $token',
+                },
+              ),
+            )
+            .timeout(_requestTimeout);
+      }
+    } on Object {
+      // Local token deletion is mandatory even when the remote logout call
+      // cannot complete because the device is offline.
+    } finally {
+      await _clear();
+    }
+  }
+
+  Future<AuthSession> _authenticate({
+    required String path,
+    required Map<String, Object?> body,
+    String? fallbackRefreshToken,
+  }) async {
+    final response = await _transport
+        .execute(
+          CoreHttpRequest(
+            method: 'POST',
+            path: path,
+            headers: <String, String>{
+              'apikey': _anonKey,
+              'Content-Type': 'application/json',
+            },
+            body: body,
+          ),
+        )
+        .timeout(_requestTimeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw AuthFailure(
+        response.statusCode,
+        _safeAuthMessage(response.statusCode),
+      );
+    }
+    return _sessionFromPayload(
+      response.body,
+      fallbackRefreshToken: fallbackRefreshToken,
+    );
+  }
+
+  Future<void> _replace(AuthSession next) async {
+    _session = next;
+    await _store.write(next);
+  }
+
+  Future<void> _clear() async {
+    _session = null;
+    await _store.clear();
+  }
+
+  AuthSession _sessionFromPayload(
+    Object? payload, {
+    String? fallbackRefreshToken,
+  }) {
+    final value = _objectMap(payload);
+    final accessToken = _string(value['access_token']);
+    final refreshToken =
+        _string(value['refresh_token']) ?? _string(fallbackRefreshToken);
+    if (accessToken == null || refreshToken == null) {
+      throw const AuthFailure(500, 'Authentication response is invalid.');
+    }
+
+    final now = DateTime.now().toUtc();
+    final expiresAtSeconds = _number(value['expires_at']);
+    final expiresInSeconds = _number(value['expires_in']);
+    final expiresAt = expiresAtSeconds != null
+        ? DateTime.fromMillisecondsSinceEpoch(
+            (expiresAtSeconds * 1000).round(),
+            isUtc: true,
+          )
+        : now.add(Duration(seconds: (expiresInSeconds ?? 3600).round()));
+    final user = value['user'];
+    final userId = user is Map ? _string(user['id']) : null;
+    return AuthSession(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      expiresAtUtc: expiresAt,
+      userId: userId,
+    );
+  }
+
+  static String _safeAuthMessage(int statusCode) {
+    if (statusCode == 400 || statusCode == 401) {
+      return 'Email atau kata sandi tidak valid.';
+    }
+    if (statusCode == 429) return 'Percobaan masuk terlalu sering.';
+    if (statusCode >= 500) return 'Layanan autentikasi sedang tidak tersedia.';
+    return 'Autentikasi belum dapat diselesaikan.';
+  }
+
+  static Map<String, Object?> _objectMap(Object? value) {
+    if (value is! Map)
+      throw const AuthFailure(500, 'Authentication response is invalid.');
+    final result = <String, Object?>{};
+    for (final entry in value.entries) {
+      if (entry.key is! String) {
+        throw const AuthFailure(500, 'Authentication response is invalid.');
+      }
+      result[entry.key as String] = entry.value;
+    }
+    return result;
+  }
+
+  static String? _string(Object? value) =>
+      value is String && value.trim().isNotEmpty ? value : null;
+
+  static num? _number(Object? value) => value is num ? value : null;
+}

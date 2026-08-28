@@ -12,11 +12,28 @@ class ApiRequestMetadata {
     required this.correlationId,
     this.accessToken,
     this.idempotencyKey,
+    this.idempotencyHeaderName = 'X-Idempotency-Key',
   });
 
   final String? accessToken;
   final String correlationId;
   final String? idempotencyKey;
+  final String idempotencyHeaderName;
+
+  ApiRequestMetadata copyWith({
+    String? accessToken,
+    String? correlationId,
+    String? idempotencyKey,
+    String? idempotencyHeaderName,
+  }) {
+    return ApiRequestMetadata(
+      accessToken: accessToken ?? this.accessToken,
+      correlationId: correlationId ?? this.correlationId,
+      idempotencyKey: idempotencyKey ?? this.idempotencyKey,
+      idempotencyHeaderName:
+          idempotencyHeaderName ?? this.idempotencyHeaderName,
+    );
+  }
 
   Map<String, String> toHeaders() {
     final headers = <String, String>{'X-Correlation-Id': correlationId};
@@ -24,9 +41,10 @@ class ApiRequestMetadata {
       headers['Authorization'] = 'Bearer $accessToken';
     }
     if (idempotencyKey != null && idempotencyKey!.isNotEmpty) {
-      // The Core public boundary intentionally uses this explicit header name.
-      // Keep it here rather than letting individual feature adapters drift.
-      headers['X-Idempotency-Key'] = idempotencyKey!;
+      // Report v2 uses X-Idempotency-Key. The legacy paper triage endpoint
+      // still accepts Idempotency-Key, so the adapter selects the name at the
+      // boundary instead of duplicating transport logic in feature code.
+      headers[idempotencyHeaderName] = idempotencyKey!;
     }
     return headers;
   }
@@ -42,11 +60,17 @@ class ApiQuery<T> {
 
 /// A typed mutation sent through [CoreApiClient].
 class ApiCommand<T> {
-  const ApiCommand({required this.path, required this.metadata, this.body});
+  const ApiCommand({
+    required this.path,
+    required this.metadata,
+    this.body,
+    this.method = 'POST',
+  });
 
   final String path;
   final ApiRequestMetadata metadata;
   final Object? body;
+  final String method;
 }
 
 enum ApiErrorKind {

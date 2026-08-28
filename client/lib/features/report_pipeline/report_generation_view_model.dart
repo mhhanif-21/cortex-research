@@ -45,15 +45,17 @@ class ReportGenerationViewModel extends ChangeNotifier {
     required ReportPipelineApi api,
     required ReportRequestMetadataFactory metadataFactory,
     ReportIdempotencyKeyFactory? idempotencyKeyFactory,
+    ReportGenerationState? initialJob,
   }) : _api = api,
        _metadataFactory = metadataFactory,
-       _idempotencyKeyFactory = idempotencyKeyFactory ?? _defaultIdempotencyKey;
+       _idempotencyKeyFactory = idempotencyKeyFactory ?? _defaultIdempotencyKey,
+       state = _initialState(initialJob);
 
   final String paperId;
   final ReportPipelineApi _api;
   final ReportRequestMetadataFactory _metadataFactory;
   final ReportIdempotencyKeyFactory _idempotencyKeyFactory;
-  ReportGenerationViewState state = const ReportGenerationViewState();
+  ReportGenerationViewState state;
   String? _idempotencyKey;
 
   Future<void> submit() async {
@@ -127,6 +129,17 @@ class ReportGenerationViewModel extends ChangeNotifier {
   void _set(ReportGenerationViewState next) {
     state = next;
     notifyListeners();
+  }
+
+  static ReportGenerationViewState _initialState(
+    ReportGenerationState? initialJob,
+  ) {
+    if (initialJob == null) return const ReportGenerationViewState();
+    return ReportGenerationViewState(
+      status: _viewStatus(initialJob.status),
+      message: _statusMessage(initialJob),
+      job: initialJob,
+    );
   }
 
   static ReportGenerationViewStatus _viewStatus(ReportGenerationStatus status) {

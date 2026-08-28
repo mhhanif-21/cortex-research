@@ -26,7 +26,15 @@ abstract interface class ReportPipelineApi {
   });
 }
 
-class CoreReportPipelineApi implements ReportPipelineApi {
+abstract interface class ReportLibraryApi {
+  Future<ApiResult<ReportLibraryPage>> listReports({
+    required ApiRequestMetadata metadata,
+    String? cursor,
+    int pageSize = 25,
+  });
+}
+
+class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
   CoreReportPipelineApi({required CoreApiClient client}) : _client = client;
 
   final CoreApiClient _client;
@@ -79,6 +87,26 @@ class CoreReportPipelineApi implements ReportPipelineApi {
     return _decode(result, _reportFromJson);
   }
 
+  @override
+  Future<ApiResult<ReportLibraryPage>> listReports({
+    required ApiRequestMetadata metadata,
+    String? cursor,
+    int pageSize = 25,
+  }) async {
+    if (pageSize < 1 || pageSize > 100) {
+      return _validationFailure<ReportLibraryPage>();
+    }
+    final query = <String, String>{'page_size': '$pageSize'};
+    if (cursor != null && cursor.trim().isNotEmpty) {
+      query['cursor'] = cursor.trim();
+    }
+    final queryString = Uri(queryParameters: query).query;
+    final result = await _client.fetch<Object?>(
+      ApiQuery<Object?>(path: '/v1/reports?$queryString', metadata: metadata),
+    );
+    return _decode(result, _libraryPageFromJson);
+  }
+
   ApiResult<T> _decode<T>(
     ApiResult<Object?> result,
     T Function(Map<String, Object?> value) decoder,
@@ -92,11 +120,12 @@ class CoreReportPipelineApi implements ReportPipelineApi {
   }
 }
 
-class FakeReportPipelineApi implements ReportPipelineApi {
+class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
   FakeReportPipelineApi({
     this.submitHandler,
     this.statusHandler,
     this.reportHandler,
+    this.libraryHandler,
   });
 
   final Future<ApiResult<ReportGenerationSubmission>> Function(
@@ -114,10 +143,17 @@ class FakeReportPipelineApi implements ReportPipelineApi {
     ApiRequestMetadata metadata,
   )?
   reportHandler;
+  final Future<ApiResult<ReportLibraryPage>> Function(
+    ApiRequestMetadata metadata,
+    String? cursor,
+    int pageSize,
+  )?
+  libraryHandler;
 
   final List<String> submittedPaperIds = <String>[];
   final List<String> polledJobIds = <String>[];
   final List<String> readReportIds = <String>[];
+  final List<String?> listedCursors = <String?>[];
 
   @override
   Future<ApiResult<ReportGenerationSubmission>> submit({
@@ -151,6 +187,19 @@ class FakeReportPipelineApi implements ReportPipelineApi {
     readReportIds.add(reportId);
     if (reportHandler != null) return reportHandler!(reportId, metadata);
     return ApiResult<ReportArtifactRead>.failure(ApiError.fromStatusCode(503));
+  }
+
+  @override
+  Future<ApiResult<ReportLibraryPage>> listReports({
+    required ApiRequestMetadata metadata,
+    String? cursor,
+    int pageSize = 25,
+  }) async {
+    listedCursors.add(cursor);
+    if (libraryHandler != null) {
+      return libraryHandler!(metadata, cursor, pageSize);
+    }
+    return ApiResult<ReportLibraryPage>.failure(ApiError.fromStatusCode(503));
   }
 }
 
@@ -200,6 +249,39 @@ ReportArtifactRead _reportFromJson(Map<String, Object?> value) {
     renderedHtmlHash: hash,
     signal: _objectMap(value['signal']),
     generatedAt: _timestamp(value, 'generated_at'),
+  );
+}
+
+ReportLibraryPage _libraryPageFromJson(Map<String, Object?> value) {
+  final rawItems = value['items'];
+  if (rawItems is! List) throw const FormatException();
+  final items = rawItems
+      .map((item) => _libraryItemFromJson(_objectMap(item)))
+      .toList(growable: false);
+  final nextCursor = value['next_cursor'];
+  if (nextCursor != null &&
+      (nextCursor is! String || nextCursor.trim().isEmpty)) {
+    throw const FormatException();
+  }
+  return ReportLibraryPage(items: items, nextCursor: nextCursor as String?);
+}
+
+ReportLibraryItem _libraryItemFromJson(Map<String, Object?> value) {
+  final rawSignalRefs = value['signal_refs'];
+  if (rawSignalRefs is! List ||
+      rawSignalRefs.any((item) => item is! String || !_isUuid(item))) {
+    throw const FormatException();
+  }
+  final version = value['version'];
+  if (version is! int || version < 1) throw const FormatException();
+  return ReportLibraryItem(
+    reportId: _uuid(value, 'id'),
+    paperId: _uuid(value, 'paper_id'),
+    status: _requiredString(value, 'status'),
+    markdownContent: _requiredString(value, 'content_markdown'),
+    signalRefs: rawSignalRefs.cast<String>(),
+    generatedAt: _timestamp(value, 'generated_at'),
+    version: version,
   );
 }
 

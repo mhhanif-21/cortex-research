@@ -91,7 +91,7 @@ class HttpCoreApiClient implements CoreApiClient {
   @override
   Future<ApiResult<T>> send<T>(ApiCommand<T> command) => _execute<T>(
     CoreHttpRequest(
-      method: 'POST',
+      method: command.method,
       path: command.path,
       headers: command.metadata.toHeaders(),
       body: command.body,

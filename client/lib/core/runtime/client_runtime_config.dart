@@ -1,0 +1,63 @@
+// Purpose: validate non-secret Flutter build configuration at the production
+// bootstrap boundary. Secrets for Core, Worker, and providers are never read
+// by the client; the Supabase anon key is a public client identifier.
+
+class ClientRuntimeConfig {
+  const ClientRuntimeConfig({
+    required this.coreApiBaseUrl,
+    required this.supabaseUrl,
+    required this.supabaseAnonKey,
+    required this.androidApplicationId,
+  });
+
+  factory ClientRuntimeConfig.fromEnvironment() {
+    return const ClientRuntimeConfig(
+      coreApiBaseUrl: String.fromEnvironment('CORE_API_BASE_URL'),
+      supabaseUrl: String.fromEnvironment('SUPABASE_URL'),
+      supabaseAnonKey: String.fromEnvironment('SUPABASE_ANON_KEY'),
+      androidApplicationId: String.fromEnvironment('ANDROID_APPLICATION_ID'),
+    );
+  }
+
+  final String coreApiBaseUrl;
+  final String supabaseUrl;
+  final String supabaseAnonKey;
+  final String androidApplicationId;
+
+  bool get hasAuthConfiguration =>
+      _isConfiguredUrl(supabaseUrl) && supabaseAnonKey.trim().isNotEmpty;
+
+  bool get hasCoreConfiguration => _isConfiguredUrl(coreApiBaseUrl);
+
+  bool get isProductionReady => hasAuthConfiguration && hasCoreConfiguration;
+
+  String? get validationError {
+    if (!hasCoreConfiguration) {
+      return 'CORE_API_BASE_URL belum dikonfigurasi.';
+    }
+    if (!hasAuthConfiguration) {
+      return 'SUPABASE_URL dan SUPABASE_ANON_KEY belum dikonfigurasi.';
+    }
+    return null;
+  }
+
+  Uri? get coreApiUri => _parseUri(coreApiBaseUrl);
+  Uri? get supabaseUri => _parseUri(supabaseUrl);
+
+  static Uri? _parseUri(String value) {
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null || uri.host.isEmpty) return null;
+    return uri;
+  }
+
+  static bool _isConfiguredUrl(String value) {
+    final uri = _parseUri(value);
+    if (uri == null) return false;
+    final scheme = uri.scheme.toLowerCase();
+    final localDevelopmentHost =
+        uri.host == 'localhost' ||
+        uri.host == '127.0.0.1' ||
+        uri.host == 'host.docker.internal';
+    return scheme == 'https' || (scheme == 'http' && localDevelopmentHost);
+  }
+}

@@ -27,11 +27,13 @@ class SessionState {
     required this.isActive,
     this.isSetupComplete = true,
     this.scopedResourceIds = const {},
+    this.allowServerScopedResources = false,
   });
 
   final bool isActive;
   final bool isSetupComplete;
   final Set<String> scopedResourceIds;
+  final bool allowServerScopedResources;
 
   bool canAccess(String resourceId) => scopedResourceIds.contains(resourceId);
 
@@ -39,11 +41,14 @@ class SessionState {
     bool? isActive,
     bool? isSetupComplete,
     Set<String>? scopedResourceIds,
+    bool? allowServerScopedResources,
   }) {
     return SessionState(
       isActive: isActive ?? this.isActive,
       isSetupComplete: isSetupComplete ?? this.isSetupComplete,
       scopedResourceIds: scopedResourceIds ?? this.scopedResourceIds,
+      allowServerScopedResources:
+          allowServerScopedResources ?? this.allowServerScopedResources,
     );
   }
 }
@@ -114,7 +119,9 @@ class RouteGuard {
         reportGenerationMatch?.group(1) ??
         exportMatch?.group(1) ??
         triageMatch?.group(1);
-    if (resourceId != null && session.canAccess(resourceId)) {
+    if (resourceId != null &&
+        (session.canAccess(resourceId) ||
+            (session.isActive && session.allowServerScopedResources))) {
       return RouteDecision(kind: RouteDecisionKind.allow, path: path);
     }
     return const RouteDecision(

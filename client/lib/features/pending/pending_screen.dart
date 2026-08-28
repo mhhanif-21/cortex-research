@@ -8,9 +8,15 @@ import 'pending_models.dart';
 import 'pending_view_model.dart';
 
 class PendingScreen extends StatefulWidget {
-  const PendingScreen({super.key, required this.viewModel});
+  const PendingScreen({
+    super.key,
+    required this.viewModel,
+    this.onReportGenerationRequested,
+  });
 
   final PendingViewModel viewModel;
+  final void Function(String paperId, String jobId)?
+  onReportGenerationRequested;
 
   @override
   State<PendingScreen> createState() => _PendingScreenState();
@@ -157,6 +163,7 @@ class _PendingScreenState extends State<PendingScreen> {
   }
 
   Widget _buildJobBanner(PendingViewState state) {
+    final canOpenJob = state.activePaperId != null && state.jobId != null;
     return Semantics(
       liveRegion: true,
       label: _jobLabel(state),
@@ -166,6 +173,16 @@ class _PendingScreenState extends State<PendingScreen> {
           leading: Icon(_jobIcon(state.generationState)),
           title: Text(_jobTitle(state.generationState)),
           subtitle: Text(state.message),
+          trailing: canOpenJob && widget.onReportGenerationRequested != null
+              ? TextButton(
+                  key: const ValueKey('pending-open-job'),
+                  onPressed: () => widget.onReportGenerationRequested!(
+                    state.activePaperId!,
+                    state.jobId!,
+                  ),
+                  child: const Text('Lihat status'),
+                )
+              : null,
         ),
       ),
     );

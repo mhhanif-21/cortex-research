@@ -2,6 +2,8 @@
 // Boundary: polling is user-driven and bounded; this screen does not call
 // providers, inspect private artifacts, or render untrusted source HTML.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_routes.dart';
@@ -16,19 +18,32 @@ class ReportGenerationScreen extends StatefulWidget {
   State<ReportGenerationScreen> createState() => _ReportGenerationScreenState();
 }
 
-class _ReportGenerationScreenState extends State<ReportGenerationScreen> {
+class _ReportGenerationScreenState extends State<ReportGenerationScreen>
+    with WidgetsBindingObserver {
   ReportGenerationViewModel get viewModel => widget.viewModel;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     viewModel.addListener(_onStateChanged);
+    if (viewModel.state.job != null) {
+      unawaited(viewModel.refreshStatus());
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     viewModel.removeListener(_onStateChanged);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && viewModel.state.job != null) {
+      unawaited(viewModel.refreshStatus());
+    }
   }
 
   void _onStateChanged() {

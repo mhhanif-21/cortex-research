@@ -75,6 +75,14 @@ class ReportGenerationOutcome {
     );
   }
 
+  factory ReportGenerationOutcome.processing({required String jobId}) {
+    return ReportGenerationOutcome._(
+      state: ReportGenerationState.processing,
+      message: 'Job report masuk antrean Core.',
+      jobId: jobId,
+    );
+  }
+
   factory ReportGenerationOutcome.quota({
     String message = 'Kuota generasi belum tersedia.',
   }) {

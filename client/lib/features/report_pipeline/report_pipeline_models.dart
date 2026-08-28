@@ -65,3 +65,30 @@ class ReportArtifactRead {
   final Map<String, Object?> signal;
   final DateTime generatedAt;
 }
+
+class ReportLibraryItem {
+  const ReportLibraryItem({
+    required this.reportId,
+    required this.paperId,
+    required this.status,
+    required this.markdownContent,
+    required this.signalRefs,
+    required this.generatedAt,
+    required this.version,
+  });
+
+  final String reportId;
+  final String paperId;
+  final String status;
+  final String markdownContent;
+  final List<String> signalRefs;
+  final DateTime generatedAt;
+  final int version;
+}
+
+class ReportLibraryPage {
+  const ReportLibraryPage({required this.items, this.nextCursor});
+
+  final List<ReportLibraryItem> items;
+  final String? nextCursor;
+}
