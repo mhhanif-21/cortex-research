@@ -129,14 +129,29 @@ class V2ArtifactWriterRepository(Protocol):
         """Publish all v2 artifacts in one database transaction."""
 
 
+class V2ReportCompletionNotifier(Protocol):
+    """Post-commit boundary for a v2 completion notification."""
+
+    async def notify_report_complete(
+        self, publication: V2ReportPublication, job: Job
+    ) -> object:
+        """Persist/deliver the event without owning the report transaction."""
+
+
 class V2ArtifactWriter:
     """Validate and delegate one durable v2 publication."""
 
-    def __init__(self, repository: V2ArtifactWriterRepository, worker_id: str) -> None:
+    def __init__(
+        self,
+        repository: V2ArtifactWriterRepository,
+        worker_id: str,
+        report_notifier: V2ReportCompletionNotifier | None = None,
+    ) -> None:
         if not worker_id.strip():
             raise ValueError("worker_id is required")
         self._repository = repository
         self._worker_id = worker_id
+        self._report_notifier = report_notifier
 
     async def persist_result(
         self,
@@ -150,9 +165,22 @@ class V2ArtifactWriter:
         if publication.tenant_id != job.tenant_id or publication.user_id != job.user_id:
             raise V2ArtifactValidationError("publication scope does not match job")
         publication.validate()
-        return await self._repository.persist_success(
+        outcome = await self._repository.persist_success(
             publication, job, self._worker_id, now or datetime.now(timezone.utc)
         )
+        if outcome == JobOutcome.SUCCEEDED and self._report_notifier:
+            try:
+                await self._report_notifier.notify_report_complete(publication, job)
+            except Exception:
+                # The report transaction has already committed.  Notification
+                # failure must not cause a duplicate report attempt.
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "V2 report completion notification failed after commit",
+                    extra={"job_id": str(job.id)},
+                )
+        return outcome
 
 
 class AsyncpgV2ArtifactWriterRepository:
@@ -280,6 +308,17 @@ class AsyncpgV2ArtifactWriterRepository:
                     job.id, now, publication.tenant_id, publication.user_id, worker_id,
                 )
                 self._assert_affected(updated, "job terminal update")
+                await conn.execute(
+                    """
+                    UPDATE job_attempts
+                    SET status = 'succeeded', finished_at = $3,
+                        error_code = NULL, updated_at = $3, version = version + 1
+                    WHERE job_id = $1 AND attempt_number = $2 AND finished_at IS NULL
+                    """,
+                    job.id,
+                    job.attempt_count,
+                    now,
+                )
                 event = {
                     "outcome": JobOutcome.SUCCEEDED.value,
                     "report_id": str(report_id),
@@ -348,5 +387,6 @@ __all__ = [
     "V2ArtifactValidationError",
     "V2ArtifactWriter",
     "V2ArtifactWriterRepository",
+    "V2ReportCompletionNotifier",
     "V2ReportPublication",
 ]

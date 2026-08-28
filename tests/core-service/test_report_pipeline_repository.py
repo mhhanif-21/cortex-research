@@ -11,6 +11,7 @@ import pytest
 
 from core_service.domain.report_pipeline_repository import (
     AsyncpgReportPipelineRepository,
+    ReportPipelineConflictError,
     V2_REPORT_JOB_TYPE,
     report_business_key,
 )
@@ -30,7 +31,7 @@ async def test_v2_submission_is_version_scoped_idempotent_and_pollable(empty_db)
                     (id, tenant_id, user_id, arxiv_id, source_revision, title,
                      abstract_en, status, created_at, updated_at, version)
                 VALUES ($1, $2, $3, '2401.12345', 'v1', 'Test Paper',
-                        'English abstract', 'processing', $4, $4, 1)
+                        'English abstract', 'accepted', $4, $4, 1)
                 """,
                 paper_id, tenant_id, user_id, now,
             )
@@ -57,8 +58,97 @@ async def test_v2_submission_is_version_scoped_idempotent_and_pollable(empty_db)
                 "SELECT job_type, business_key, contract_version FROM job_queue WHERE job_id = $1",
                 first.job_id,
             )
+            paper = await conn.fetchrow("SELECT status, version FROM papers WHERE id = $1", paper_id)
         assert row["job_type"] == V2_REPORT_JOB_TYPE
         assert row["business_key"] == report_business_key("html_single_paper_v2", paper_id)
         assert row["contract_version"] == "2.0"
+        assert paper["status"] == "processing"
+        assert paper["version"] == 2
+
+        with pytest.raises(ReportPipelineConflictError, match="already in progress"):
+            await repository.submit(
+                tenant_id=str(tenant_id), user_id=str(user_id), paper_id=paper_id,
+                pipeline_version="html_single_paper_v2", idempotency_key="report-submit-key-0002",
+                correlation_id=correlation_id,
+            )
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_v2_report_list_is_keyset_paginated_and_scope_filtered(empty_db):
+    del empty_db
+    tenant_id, user_id, other_user, paper_id = (uuid4() for _ in range(4))
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        async with pool.acquire() as conn:
+            for index, owner_id in enumerate((user_id, user_id, other_user)):
+                paper = uuid4()
+                job_id = uuid4()
+                report_id = uuid4()
+                generated_at = datetime(2026, 1, 3 - index, tzinfo=timezone.utc)
+                await conn.execute(
+                    """
+                    INSERT INTO papers
+                        (id, tenant_id, user_id, arxiv_id, source_revision, title, status)
+                    VALUES ($1, $2, $3, $4, 'v1', $5, 'report_ready')
+                    """,
+                    paper, tenant_id, owner_id, f"list-{index}", f"List paper {index}",
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO job_queue
+                        (job_id, tenant_id, user_id, job_type, business_key,
+                         idempotency_key, contract_version, status)
+                    VALUES ($1, $2, $3, 'report_generation_v2', $4, $5, '2.0', 'succeeded')
+                    """,
+                    job_id, tenant_id, owner_id,
+                    report_business_key("html_single_paper_v2", paper),
+                    f"list-key-{index:012d}",
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO reports
+                        (id, tenant_id, user_id, paper_id, job_id, pipeline_version,
+                         content_markdown, content_hash, status, generated_at)
+                    VALUES ($1, $2, $3, $4, $5, 'html_single_paper_v2', $6, $7,
+                            'report_ready', $8)
+                    """,
+                    report_id, tenant_id, owner_id, paper, job_id,
+                    f"# Report {index}", f"hash-{index}", generated_at,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO report_pipeline_artifacts
+                        (id, report_id, tenant_id, user_id, job_id, run_id,
+                         pipeline_version, graph_version, source_hash,
+                         normalized_paper_json, content_plan_json, structure_plan_json,
+                         section_bodies_json, quality_result_json, provider_summary_json,
+                         signal_json, checkpoint_json, provenance_json,
+                         rendered_html, rendered_html_hash)
+                    VALUES ($1, $2, $3, $4, $5, $6, 'html_single_paper_v2',
+                            'graph-v1', 'source-hash', '{}'::jsonb, '{}'::jsonb,
+                            '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '{}'::jsonb,
+                            '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '<article>safe</article>',
+                            'sha256:' || repeat('a', 64))
+                    """,
+                    uuid4(), report_id, tenant_id, owner_id, job_id, uuid4(),
+                )
+
+        repository = AsyncpgReportPipelineRepository(pool)
+        first = await repository.list_reports(
+            tenant_id=str(tenant_id), user_id=str(user_id), cursor=None, page_size=1
+        )
+        assert len(first.items) == 1
+        assert first.next_cursor is not None
+        assert first.items[0].content_markdown == "# Report 0"
+
+        second = await repository.list_reports(
+            tenant_id=str(tenant_id), user_id=str(user_id),
+            cursor=first.next_cursor, page_size=1,
+        )
+        assert len(second.items) == 1
+        assert second.items[0].content_markdown == "# Report 1"
+        assert second.next_cursor is None
     finally:
         await pool.close()

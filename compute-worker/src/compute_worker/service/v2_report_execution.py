@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from typing import Mapping, Protocol
 from uuid import uuid4
@@ -40,12 +41,26 @@ class V2ReportExecutionService:
 
     async def handle(self, job: Job, context: JobContext) -> JobOutcome:
         paper, controlled_asset_urls = await self._source_loader.load(job)
-        result = await self._graph.execute(
-            paper=paper, controlled_asset_urls=dict(controlled_asset_urls)
-        )
+        remaining_seconds = (context.deadline - datetime.now(timezone.utc)).total_seconds()
+        if remaining_seconds <= 0:
+            return JobOutcome.RETRYABLE
+        try:
+            result = await asyncio.wait_for(
+                self._graph.execute(
+                    paper=paper, controlled_asset_urls=dict(controlled_asset_urls)
+                ),
+                timeout=remaining_seconds,
+            )
+        except TimeoutError:
+            # The queue records this as one retryable attempt; the graph has
+            # no opportunity to publish a partial result.
+            return JobOutcome.RETRYABLE
         if result.status != "SUCCEEDED":
-            # LeaseManager owns retry/terminal mapping and must not publish an
-            # incomplete result. The safe failure code is retained in its job event.
+            # LeaseManager owns the persisted same-day retry window.  A source
+            # rejection is terminal for this job shape; provider, budget, and
+            # quality failures remain retryable under UC-004/A4.
+            if result.summary.terminal_outcome == "source_rejected":
+                return JobOutcome.FAILED
             return JobOutcome.RETRYABLE
 
         now = datetime.now(timezone.utc)

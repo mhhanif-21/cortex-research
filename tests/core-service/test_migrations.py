@@ -22,6 +22,7 @@ def test_required_tables_exist():
         "categories", "research_goals", "topic_slots", "topic_plans", "topic_plan_items",
         "historical_pointers", "papers", "daily_lists", "daily_list_items",
         "triage_decisions", "exclusions", "reports", "report_signals",
+        "report_pipeline_artifacts",
         "report_contribution_tags", "ratings", "compressed_signals",
         "weekly_digests", "monthly_insights", "job_queue", "job_attempts",
         "job_events", "notifications", "notification_deliveries",
@@ -36,6 +37,27 @@ def test_required_tables_exist():
     
     # Check for Alembic table
     assert "alembic_version" in tables
+
+
+def test_v2_report_artifacts_have_rls_and_scope_index():
+    conn = psycopg2.connect(DB_URL)
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT relrowsecurity FROM pg_class WHERE oid = 'report_pipeline_artifacts'::regclass"
+    )
+    assert cur.fetchone()[0] is True
+
+    cur.execute(
+        """
+        SELECT indexdef
+        FROM pg_indexes
+        WHERE schemaname = 'public' AND tablename = 'report_pipeline_artifacts'
+        """
+    )
+    index_definitions = " ".join(row[0] for row in cur.fetchall())
+    assert "tenant_id" in index_definitions
+    assert "user_id" in index_definitions
+    conn.close()
 
 def test_score_constraints_enforced():
     conn = psycopg2.connect(DB_URL)

@@ -14,6 +14,10 @@ from compute_worker.integration.private_artifact_store import FilesystemPrivateA
 from compute_worker.service.llm_call_logging import LlmCallLogger, LoggedReportGenerationPort
 from compute_worker.service.report_state_graph import RealReportJobHandler, ReportStateGraph
 from compute_worker.service.report_source_resolver import PrivateReportSourceResolver
+from compute_worker.service.v2_report_handler import (
+    V2ReportFailureNotifier,
+    V2ReportJobHandler,
+)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -37,7 +41,13 @@ async def get_db_pool():
         _db_pool = await asyncpg.create_pool(db_url)
     return _db_pool
 
-def get_job_router() -> JobRouter:
+def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRouter:
+    """Build the legacy route plus the isolated v2 report route.
+
+    ``pool_provider`` is lazy so FastAPI dependency construction does not open
+    a second pool.  The bounded Job runner passes its already-open pool.
+    """
+
     router = JobRouter()
     lineage_repository = FilesystemLlmCallLogRepository.from_environment()
     lineage_logger = LlmCallLogger(lineage_repository)
@@ -53,12 +63,27 @@ def get_job_router() -> JobRouter:
     )
     resolver = PrivateReportSourceResolver(FilesystemPrivateArtifactStore.from_environment())
     router.register("report_generation", RealReportJobHandler(graph, resolver))
+    if pool_provider is None:
+        async def pool_provider():
+            return await get_db_pool()
+
+    v2_handler = V2ReportJobHandler(
+        pool_provider,
+        worker_id=(worker_id or os.getenv("WORKER_ID", "").strip() or "worker-runtime"),
+    )
+    router.register("report_generation_v2", v2_handler)
+    router.report_notifier = V2ReportFailureNotifier(v2_handler)
     return router
 
 async def get_lease_manager(pool=Depends(get_db_pool), router=Depends(get_job_router)):
     repo = WorkerJobRepository(pool)
-    worker_id = os.getenv("WORKER_ID", str(uuid.uuid4()))
-    return LeaseManager(repo, router, worker_id)
+    worker_id = os.getenv("WORKER_ID", "").strip() or "worker-runtime"
+    return LeaseManager(
+        repo,
+        router,
+        worker_id,
+        report_notifier=getattr(router, "report_notifier", None),
+    )
 
 class WakeResponse(BaseModel):
     processed_count: int

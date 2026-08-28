@@ -138,10 +138,22 @@ class WorkerJobRepository:
                 # Serialize completion decisions for this queue row so the
                 # attempt count and terminal/retry outcome are one atomic
                 # state transition under concurrent callbacks.
-                await conn.fetchrow(
+                job_row = await conn.fetchrow(
                     "SELECT job_id FROM job_queue WHERE job_id = $1 FOR UPDATE",
                     job.id,
                 )
+                if job_row is None:
+                    raise ValueError("job does not exist")
+                # A v2 artifact writer may commit the report and terminal job
+                # state in one transaction before LeaseManager receives the
+                # handler outcome.  Treat the follow-up success completion as
+                # an idempotent no-op rather than emitting a duplicate event.
+                status_row = await conn.fetchrow(
+                    "SELECT status FROM job_queue WHERE job_id = $1",
+                    job.id,
+                )
+                if status_row is not None and str(status_row["status"]) == "succeeded" and outcome == JobOutcome.SUCCEEDED:
+                    return
                 day_start, day_end = _utc_business_day_bounds(now)
                 attempts_today = await conn.fetchval(
                     """

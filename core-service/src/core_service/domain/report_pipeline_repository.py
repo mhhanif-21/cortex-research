@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import json
+import base64
+import binascii
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Optional
@@ -13,6 +15,8 @@ from contracts.api.v1.report_pipeline import (
     PIPELINE_VERSION_HTML_SINGLE_PAPER_V2,
     ReportArtifactRead,
     ReportGenerationSubmission,
+    ReportListItem,
+    ReportPage,
     ReportPipelineStatus,
 )
 
@@ -22,6 +26,14 @@ V2_REPORT_JOB_TYPE = "report_generation_v2"
 
 class ReportPipelineNotFoundError(ValueError):
     """The scoped report, paper, or generation job does not exist."""
+
+
+class ReportPipelineConflictError(ValueError):
+    """The paper cannot accept another report generation job right now."""
+
+
+class InvalidReportCursorError(ValueError):
+    """The report list cursor is malformed or no longer valid."""
 
 
 def report_business_key(pipeline_version: str, paper_id: UUID) -> str:
@@ -54,6 +66,12 @@ class ReportPipelineRepository(ABC):
     async def get_report(
         self, *, tenant_id: str, user_id: str, report_id: UUID
     ) -> ReportArtifactRead:
+        pass
+
+    @abstractmethod
+    async def list_reports(
+        self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int
+    ) -> ReportPage:
         pass
 
 
@@ -112,6 +130,42 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
             raise ReportPipelineNotFoundError("report not found")
         return result
 
+    async def list_reports(
+        self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int
+    ) -> ReportPage:
+        cursor_value = decode_report_cursor(cursor)
+        reports = [
+            report
+            for (report_tenant, report_user, _), report in self._reports.items()
+            if report_tenant == tenant_id and report_user == user_id
+        ]
+        reports.sort(key=lambda item: (item.generated_at, item.report_id), reverse=True)
+        if cursor_value is not None:
+            reports = [
+                report
+                for report in reports
+                if (report.generated_at, report.report_id) < cursor_value
+            ]
+
+        has_more = len(reports) > page_size
+        selected = reports[:page_size]
+        items = [
+            ReportListItem(
+                id=report.report_id,
+                paper_id=report.paper_id,
+                status="report_ready",
+                content_markdown=report.markdown_content,
+                generated_at=report.generated_at,
+                version=1,
+            )
+            for report in selected
+        ]
+        next_cursor = None
+        if has_more and selected:
+            last = selected[-1]
+            next_cursor = encode_report_cursor(last.generated_at, last.report_id)
+        return ReportPage(items=items, next_cursor=next_cursor)
+
     def publish_for_test(
         self, *, tenant_id: str, user_id: str, report: ReportArtifactRead, job_id: UUID
     ) -> None:
@@ -150,11 +204,54 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
         async with self._pool.acquire() as conn:
             async with conn.transaction():
                 paper = await conn.fetchrow(
-                    "SELECT id FROM papers WHERE id = $1 AND tenant_id = $2 AND user_id = $3",
+                    """
+                    SELECT id, status
+                    FROM papers
+                    WHERE id = $1 AND tenant_id = $2 AND user_id = $3
+                    FOR UPDATE
+                    """,
                     paper_id, tenant_uuid, user_uuid,
                 )
                 if paper is None:
                     raise ReportPipelineNotFoundError("paper not found")
+
+                existing = await conn.fetchrow(
+                    """
+                    SELECT job_id, status
+                    FROM job_queue
+                    WHERE user_id = $1 AND job_type = $2
+                      AND business_key = $3 AND idempotency_key = $4
+                    FOR UPDATE
+                    """,
+                    user_uuid, V2_REPORT_JOB_TYPE, business_key, idempotency_key,
+                )
+                if existing is not None:
+                    return ReportGenerationSubmission(
+                        job_id=existing["job_id"], paper_id=paper_id,
+                        pipeline_version=pipeline_version,
+                        status=_public_job_status(str(existing["status"])),
+                        idempotency_key=idempotency_key,
+                    )
+
+                paper_status = str(paper["status"])
+                if paper_status == "processing":
+                    raise ReportPipelineConflictError("paper report generation is already in progress")
+                if paper_status == "report_ready":
+                    raise ReportPipelineConflictError("paper already has a committed report")
+                if paper_status not in {"accepted", "deferred", "report_failed"}:
+                    raise ReportPipelineConflictError(
+                        f"paper status {paper_status} is not eligible for report generation"
+                    )
+
+                await conn.execute(
+                    """
+                    UPDATE papers
+                    SET status = 'processing', updated_at = now(), version = version + 1
+                    WHERE id = $1 AND tenant_id = $2 AND user_id = $3
+                    """,
+                    paper_id, tenant_uuid, user_uuid,
+                )
+
                 job_id = uuid4()
                 row = await conn.fetchrow(
                     """
@@ -214,7 +311,8 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
                        a.rendered_html, a.rendered_html_hash, a.signal_json
                 FROM reports r JOIN report_pipeline_artifacts a ON a.report_id = r.id
                 WHERE r.id = $1 AND r.tenant_id = $2 AND r.user_id = $3
-                  AND r.deleted_at IS NULL AND r.pipeline_version = $4
+                  AND r.deleted_at IS NULL AND r.status = 'report_ready'
+                  AND r.pipeline_version = $4
                 """,
                 report_id, UUID(tenant_id), UUID(user_id), PIPELINE_VERSION_HTML_SINGLE_PAPER_V2,
             )
@@ -229,6 +327,61 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
             html_content=row["rendered_html"], rendered_html_hash=row["rendered_html_hash"],
             signal=signal if isinstance(signal, dict) else {}, generated_at=row["generated_at"],
         )
+
+    async def list_reports(
+        self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int
+    ) -> ReportPage:
+        cursor_value = decode_report_cursor(cursor)
+        tenant_uuid = UUID(tenant_id)
+        user_uuid = UUID(user_id)
+
+        query = """
+            SELECT r.id, r.paper_id, r.status, r.content_markdown,
+                   r.generated_at, r.version,
+                   COALESCE(
+                       array_agg(rs.id ORDER BY rs.created_at)
+                       FILTER (WHERE rs.id IS NOT NULL),
+                       ARRAY[]::uuid[]
+                   ) AS signal_refs
+            FROM reports r
+            JOIN report_pipeline_artifacts a ON a.report_id = r.id
+            LEFT JOIN report_signals rs ON rs.report_id = r.id
+            WHERE r.tenant_id = $1 AND r.user_id = $2
+              AND r.deleted_at IS NULL
+              AND r.status = 'report_ready'
+              AND r.pipeline_version = $3
+              AND r.content_markdown IS NOT NULL
+        """
+        args: list[object] = [tenant_uuid, user_uuid, PIPELINE_VERSION_HTML_SINGLE_PAPER_V2]
+        if cursor_value is not None:
+            query += " AND (r.generated_at, r.id) < ($4, $5)\n"
+            args.extend([cursor_value[0], cursor_value[1]])
+        limit_position = len(args) + 1
+        query += f" GROUP BY r.id ORDER BY r.generated_at DESC, r.id DESC LIMIT ${limit_position}"
+        args.append(page_size + 1)
+
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(query, *args)
+
+        has_more = len(rows) > page_size
+        selected = rows[:page_size]
+        items = [
+            ReportListItem(
+                id=row["id"],
+                paper_id=row["paper_id"],
+                status=str(row["status"]),
+                content_markdown=row["content_markdown"],
+                signal_refs=list(row["signal_refs"] or []),
+                generated_at=row["generated_at"],
+                version=row["version"] or 1,
+            )
+            for row in selected
+        ]
+        next_cursor = None
+        if has_more and selected:
+            last = selected[-1]
+            next_cursor = encode_report_cursor(last["generated_at"], last["id"])
+        return ReportPage(items=items, next_cursor=next_cursor)
 
 
 def _public_job_status(status: str) -> str:
@@ -250,6 +403,49 @@ def _public_failure_code(value: object) -> str | None:
 
 
 _report_pipeline_repo: ReportPipelineRepository = InMemoryReportPipelineRepository()
+
+
+def encode_report_cursor(generated_at: datetime, report_id: UUID) -> str:
+    """Encode the stable `(generated_at, id)` keyset position."""
+
+    payload = json.dumps(
+        {
+            "v": 1,
+            "generated_at": generated_at.astimezone(timezone.utc).isoformat(),
+            "id": str(report_id),
+        },
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+
+def decode_report_cursor(value: str | None) -> tuple[datetime, UUID] | None:
+    """Decode and validate a report list cursor without accepting SQL fragments."""
+
+    if value is None:
+        return None
+    if not value or len(value) > 512:
+        raise InvalidReportCursorError("invalid report cursor")
+    try:
+        padding = "=" * (-len(value) % 4)
+        payload = json.loads(base64.urlsafe_b64decode((value + padding).encode("ascii")))
+        if payload.get("v") != 1:
+            raise ValueError("unsupported cursor version")
+        generated_at = datetime.fromisoformat(str(payload["generated_at"]))
+        if generated_at.tzinfo is None:
+            raise ValueError("cursor timestamp must include timezone")
+        report_id = UUID(str(payload["id"]))
+    except (
+        AttributeError,
+        binascii.Error,
+        UnicodeError,
+        TypeError,
+        ValueError,
+        KeyError,
+        json.JSONDecodeError,
+    ) as exc:
+        raise InvalidReportCursorError("invalid report cursor") from exc
+    return generated_at.astimezone(timezone.utc), report_id
 
 
 def get_report_pipeline_repo() -> ReportPipelineRepository:
@@ -276,11 +472,15 @@ async def configure_report_pipeline_repo_from_environment() -> object | None:
 
 __all__ = [
     "AsyncpgReportPipelineRepository",
+    "InvalidReportCursorError",
     "InMemoryReportPipelineRepository",
+    "ReportPipelineConflictError",
     "ReportPipelineNotFoundError",
     "ReportPipelineRepository",
     "V2_REPORT_JOB_TYPE",
     "configure_report_pipeline_repo_from_environment",
+    "decode_report_cursor",
+    "encode_report_cursor",
     "get_report_pipeline_repo",
     "report_business_key",
     "set_report_pipeline_repo",

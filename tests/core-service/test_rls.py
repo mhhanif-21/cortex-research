@@ -4,6 +4,7 @@ import subprocess
 import psycopg2
 import pytest
 from psycopg2.extras import RealDictCursor
+from uuid import uuid4
 
 DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@cortex-test-db:5432/cortex")
 
@@ -144,4 +145,76 @@ def test_deleted_user_blocked(setup_data):
     
     cur.execute("SELECT * FROM papers")
     assert len(cur.fetchall()) == 0
+
+
+def test_v2_report_artifact_is_user_scoped(setup_data):
+    conn = psycopg2.connect(DB_URL)
+    conn.autocommit = True
+    cur = conn.cursor()
+    paper_id = str(uuid4())
+    job_id = str(uuid4())
+    report_id = str(uuid4())
+    cur.execute(
+        """
+        INSERT INTO papers
+            (id, tenant_id, user_id, arxiv_id, source_revision, title, status)
+        VALUES (%s, %s, %s, 'rls-v2', 'v1', 'RLS v2 paper', 'report_ready')
+        """,
+        (paper_id, setup_data["tenant_a"], setup_data["owner_a"]),
+    )
+    cur.execute(
+        """
+        INSERT INTO job_queue
+            (job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
+             contract_version, status)
+        VALUES (%s, %s, %s, 'report_generation_v2', 'rls-v2-business',
+                'rls-v2-idempotency', '2.0', 'succeeded')
+        """,
+        (job_id, setup_data["tenant_a"], setup_data["owner_a"]),
+    )
+    cur.execute(
+        """
+        INSERT INTO reports
+            (id, tenant_id, user_id, paper_id, job_id, pipeline_version,
+             content_markdown, status, generated_at)
+        VALUES (%s, %s, %s, %s, %s, 'html_single_paper_v2', '# RLS',
+                'report_ready', now())
+        """,
+        (report_id, setup_data["tenant_a"], setup_data["owner_a"], paper_id, job_id),
+    )
+    cur.execute(
+        """
+        INSERT INTO report_pipeline_artifacts
+            (id, report_id, tenant_id, user_id, job_id, run_id,
+             pipeline_version, graph_version, source_hash,
+             normalized_paper_json, content_plan_json, structure_plan_json,
+             section_bodies_json, quality_result_json, provider_summary_json,
+             signal_json, checkpoint_json, provenance_json,
+             rendered_html, rendered_html_hash)
+        VALUES (%s, %s, %s, %s, %s, %s, 'html_single_paper_v2', 'graph-v1',
+                'source-hash', '{}'::jsonb, '{}'::jsonb, '{}'::jsonb,
+                '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '{}'::jsonb,
+                '{}'::jsonb, '{}'::jsonb, '<article>RLS</article>',
+                'sha256:' || repeat('a', 64))
+        """,
+        (
+            str(uuid4()), report_id, setup_data["tenant_a"],
+            setup_data["owner_a"], job_id, str(uuid4()),
+        ),
+    )
+    conn.close()
+
+    conn = psycopg2.connect(DB_URL)
+    cur = as_user(conn, setup_data["owner_a"])
+    cur.execute("SELECT report_id FROM report_pipeline_artifacts")
+    assert [str(row["report_id"]) for row in cur.fetchall()] == [report_id]
+    conn.rollback()
+    conn.close()
+
+    conn = psycopg2.connect(DB_URL)
+    cur = as_user(conn, setup_data["owner_b"])
+    cur.execute("SELECT report_id FROM report_pipeline_artifacts")
+    assert cur.fetchall() == []
+    conn.rollback()
+    conn.close()
 

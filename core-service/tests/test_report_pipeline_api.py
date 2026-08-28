@@ -93,3 +93,53 @@ def test_status_and_report_read_are_tenant_scoped_and_do_not_expose_private_arti
     assert read.json()["html_content"] == "<article>safe</article>"
     assert "provider_summary" not in read.json()
     assert "checkpoint_json" not in read.json()
+
+
+def test_report_list_is_scoped_and_uses_cursor_pagination(client_and_repo):
+    client, repo = client_and_repo
+    paper_ids = [uuid4() for _ in range(3)]
+    generated = [
+        datetime(2026, 1, 3, tzinfo=timezone.utc),
+        datetime(2026, 1, 2, tzinfo=timezone.utc),
+        datetime(2026, 1, 1, tzinfo=timezone.utc),
+    ]
+    for paper_id, generated_at in zip(paper_ids, generated):
+        repo.publish_for_test(
+            tenant_id="tenant-1",
+            user_id="user-1",
+            report=ReportArtifactRead(
+                report_id=uuid4(),
+                paper_id=paper_id,
+                pipeline_version="html_single_paper_v2",
+                markdown_content=f"# {paper_id}",
+                html_content="<article>safe</article>",
+                rendered_html_hash="sha256:" + "b" * 64,
+                signal={},
+                generated_at=generated_at,
+            ),
+            job_id=uuid4(),
+        )
+
+    first = client.get(
+        "/v1/reports?page_size=2",
+        headers=_headers(),
+    )
+    assert first.status_code == 200
+    assert len(first.json()["items"]) == 2
+    assert first.json()["next_cursor"]
+
+    second = client.get(
+        "/v1/reports?page_size=2&cursor=" + first.json()["next_cursor"],
+        headers=_headers(),
+    )
+    assert second.status_code == 200
+    assert len(second.json()["items"]) == 1
+    assert second.json()["next_cursor"] is None
+
+
+def test_report_list_rejects_malformed_cursor(client_and_repo):
+    client, _ = client_and_repo
+    response = client.get("/v1/reports?cursor=not-a-valid-cursor", headers=_headers())
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"

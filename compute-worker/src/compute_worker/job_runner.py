@@ -64,13 +64,21 @@ async def run_once() -> int:
         raise RuntimeError("DATABASE_URL environment variable is not set")
 
     max_jobs = read_max_wake_jobs()
-    worker_id = os.getenv("WORKER_ID", f"worker-{uuid.uuid4()}")
+    worker_id = os.getenv("WORKER_ID", "").strip() or f"worker-{uuid.uuid4()}"
     pool = await asyncpg.create_pool(database_url)
 
     try:
         repository = WorkerJobRepository(pool)
-        router = get_job_router()
-        lease_manager = LeaseManager(repository, router, worker_id)
+        async def pool_provider():
+            return pool
+
+        router = get_job_router(pool_provider=pool_provider, worker_id=worker_id)
+        lease_manager = LeaseManager(
+            repository,
+            router,
+            worker_id,
+            report_notifier=getattr(router, "report_notifier", None),
+        )
         return await lease_manager.execute_bounded_loop(max_jobs=max_jobs)
     finally:
         await pool.close()

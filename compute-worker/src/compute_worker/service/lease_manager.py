@@ -110,7 +110,11 @@ class LeaseManager:
 
     async def _notify_report_failure(self, job) -> None:
         """Notify only report jobs and isolate notification failures after commit."""
-        if not self.report_notifier or job.type not in {"report_generation", "generate_report"}:
+        if not self.report_notifier or job.type not in {
+            "report_generation",
+            "generate_report",
+            "report_generation_v2",
+        }:
             return
         try:
             await self.report_notifier.notify_report_failed(job)

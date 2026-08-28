@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS base
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -6,25 +6,31 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Install system dependencies if any
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin core
 
-COPY requirements*.txt ./
-
+COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
+
+COPY --chown=core:core src ./src
+COPY --chown=core:core contracts ./contracts
+COPY --chown=core:core alembic ./alembic
+COPY --chown=core:core alembic.ini ./
+
+FROM base AS test
+
+COPY requirements-test.txt ./
 RUN pip install --no-cache-dir -r requirements-test.txt
+COPY --chown=core:core tests ./tests
+RUN mkdir -p /app/.pytest_cache && chown core:core /app/.pytest_cache
+USER core
 
-# Copy source code and tests
-COPY src ./src
-COPY tests ./tests
-COPY contracts ./contracts
-COPY alembic ./alembic
-COPY alembic.ini ./
+FROM base AS runtime
 
-# Expose port
+USER core
+
 EXPOSE 8000
 
-# Start command
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+
 CMD ["uvicorn", "core_service.app:create_app", "--host", "0.0.0.0", "--port", "8000", "--factory"]

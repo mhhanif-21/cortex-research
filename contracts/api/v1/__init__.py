@@ -3,6 +3,7 @@ from .settings import UserSettings, UserSettingsPatch
 from .papers import Paper, PaperPage, DailyList, TriageRequest, TriageResult
 from .sync import SyncMutation, SyncBatch, SyncResult, SyncBatchResult
 from .jobs import Job
+from .report_pipeline import ReportListItem, ReportPage
 
 __all__ = [
     "ErrorEnvelope",
@@ -18,5 +19,7 @@ __all__ = [
     "SyncBatch",
     "SyncResult",
     "SyncBatchResult",
-    "Job"
+    "Job",
+    "ReportListItem",
+    "ReportPage",
 ]

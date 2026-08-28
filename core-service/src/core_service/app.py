@@ -14,23 +14,23 @@ from .middleware.errors import (
     global_exception_handler,
 )
 from .api import health, settings, papers, sync, jobs, reports
-from .domain.report_pipeline_repository import (
-    configure_report_pipeline_repo_from_environment,
-    set_report_pipeline_repo,
+from .infrastructure.supabase_runtime import (
+    configure_core_runtime_from_environment,
+    reset_core_runtime,
 )
 
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
-    """Bind the versioned report API to Supabase when runtime DB config exists."""
+    """Bind auth, membership, and report persistence to Supabase when configured."""
 
-    pool = await configure_report_pipeline_repo_from_environment()
+    pool = await configure_core_runtime_from_environment()
     try:
         yield
     finally:
         if pool is not None:
             await pool.close()
-            set_report_pipeline_repo(None)
+            reset_core_runtime()
 
 
 def create_app() -> FastAPI:

@@ -96,6 +96,14 @@ async def _setup_job_and_paper(db_pool):
             job_id, tenant_id, user_id, f"report:html_single_paper_v2:{paper_id}",
             worker_id, now + timedelta(minutes=30), now, correlation_id,
         )
+        await conn.execute(
+            """
+            INSERT INTO job_attempts
+                (id, job_id, attempt_number, started_at, status, created_at, updated_at)
+            VALUES ($1, $2, 1, $3, 'running', $3, $3)
+            """,
+            uuid4(), job_id, now,
+        )
     return (
         Job(
             job_id=job_id, tenant_id=tenant_id, user_id=user_id,
@@ -200,6 +208,10 @@ async def test_v2_publication_commits_report_and_every_versioned_artifact_atomic
             """,
             job.id,
         )
+        attempt_status = await conn.fetchval(
+            "SELECT status FROM job_attempts WHERE job_id = $1 AND attempt_number = 1",
+            job.id,
+        )
     assert row["pipeline_version"] == "html_single_paper_v2"
     assert row["artifact_version"] == "html_single_paper_v2"
     assert row["content_hash"] == publication.markdown_hash
@@ -214,6 +226,26 @@ async def test_v2_publication_commits_report_and_every_versioned_artifact_atomic
     assert checkpoint["pipeline_version"] == "html_single_paper_v2"
     assert row["job_status"] == "succeeded"
     assert row["paper_status"] == "report_ready"
+    assert attempt_status == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_v2_publication_success_is_idempotent_across_lease_completion(db_pool):
+    job, paper_id, worker_id = await _setup_job_and_paper(db_pool)
+    publication = _publication(job, paper_id)
+    writer = V2ArtifactWriter(
+        AsyncpgV2ArtifactWriterRepository(db_pool), worker_id
+    )
+
+    assert await writer.persist_result(publication, job) is JobOutcome.SUCCEEDED
+    assert await writer.persist_result(publication, job) is JobOutcome.SUCCEEDED
+
+    async with db_pool.acquire() as conn:
+        event_count = await conn.fetchval(
+            "SELECT count(*) FROM job_events WHERE job_id = $1 AND event_type = 'job_succeeded'",
+            job.id,
+        )
+    assert event_count == 1
 
 
 @pytest.mark.asyncio
@@ -268,7 +300,11 @@ async def test_v2_execution_service_wires_graph_output_to_the_v2_artifact_writer
         source_loader=SourceLoader(), graph=Graph(), artifact_writer=Writer()
     ).handle(
         job,
-        JobContext(worker_id=worker_id, correlation_id=job.correlation_id, deadline=datetime.now(timezone.utc)),
+        JobContext(
+            worker_id=worker_id,
+            correlation_id=job.correlation_id,
+            deadline=datetime.now(timezone.utc) + timedelta(minutes=30),
+        ),
     )
 
     assert outcome is JobOutcome.SUCCEEDED

@@ -81,12 +81,33 @@ class ReportArtifactRead(_PublicApiContract):
     generated_at: datetime
 
 
+class ReportListItem(_PublicApiContract):
+    """Committed report summary returned by the persistent report library."""
+
+    id: UUID
+    paper_id: UUID
+    status: str
+    content_markdown: str = Field(min_length=1)
+    signal_refs: list[UUID] = Field(default_factory=list)
+    generated_at: datetime
+    version: int = Field(default=1, ge=1)
+
+
+class ReportPage(_PublicApiContract):
+    """Keyset-paginated report summaries scoped to the authenticated user."""
+
+    items: list[ReportListItem]
+    next_cursor: str | None = None
+
+
 __all__ = [
     "PIPELINE_VERSION_HTML_SINGLE_PAPER_V2",
     "PipelineVersion",
     "ReportArtifactRead",
     "ReportGenerateRequest",
     "ReportGenerationSubmission",
+    "ReportListItem",
+    "ReportPage",
     "ReportJobStatus",
     "ReportPipelineStatus",
 ]
