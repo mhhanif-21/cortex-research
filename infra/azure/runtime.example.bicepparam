@@ -33,6 +33,9 @@ param workerImageDigest = 'sha256:0000000000000000000000000000000000000000000000
 // and explicitly approves the live smoke gate.
 param enableLiveProviders = false
 param enableTranslator = false
+param enableRankingProvider = false
+param enableTranslationFallback = false
+param keyVaultPurgeProtection = false
 
 param translatorEndpoint = 'https://api.cognitive.microsofttranslator.com/'
 param translatorSourceLanguage = 'en'

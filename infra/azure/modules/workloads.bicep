@@ -59,6 +59,12 @@ param enableLiveProviders bool = false
 @description('Explicit Azure Translator switch.')
 param enableTranslator bool = false
 
+@description('Explicit live ranking provider switch. Keep false until the approved adapter and credential boundary exist.')
+param enableRankingProvider bool = false
+
+@description('Explicit bounded translation fallback switch. Keep false unless its provider and quota are approved.')
+param enableTranslationFallback bool = false
+
 @description('Azure Translator endpoint; the API key is a Key Vault reference.')
 param translatorEndpoint string
 
@@ -126,6 +132,8 @@ var providerMode = enableLiveProviders ? 'live' : 'mock'
 var liveProviderSmokeEnabled = enableLiveProviders ? 'true' : 'false'
 var liveGeminiApproved = enableLiveProviders ? 'yes' : 'no'
 var translatorEnabled = enableTranslator ? 'true' : 'false'
+var rankingProviderEnabled = enableRankingProvider ? 'true' : 'false'
+var translationFallbackEnabled = enableTranslationFallback ? 'true' : 'false'
 
 var coreSecrets = [
   {
@@ -335,11 +343,11 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
             }
             {
               name: 'RANKING_PROVIDER_ENABLED'
-              value: enableLiveProviders ? 'true' : 'false'
+              value: rankingProviderEnabled
             }
             {
               name: 'TRANSLATION_FALLBACK_ENABLED'
-              value: enableTranslator ? 'true' : 'false'
+              value: translationFallbackEnabled
             }
             {
               name: 'TRAINING_ENABLED'

@@ -37,6 +37,9 @@ param logRetentionDays int = 30
 @description('Daily Log Analytics ingestion cap in GB. Azure-side verification is still required.')
 param logDailyIngestionCapGb string = '0.1'
 
+@description('Enable Key Vault purge protection for production retention safety.')
+param enablePurgeProtection bool = false
+
 resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
   name: acrName
   location: location
@@ -85,6 +88,7 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
     enableRbacAuthorization: true
     enableSoftDelete: true
     softDeleteRetentionInDays: 7
+    enablePurgeProtection: enablePurgeProtection
     publicNetworkAccess: 'Enabled'
   }
 }

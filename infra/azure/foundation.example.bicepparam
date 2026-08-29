@@ -18,5 +18,9 @@ param budgetContactEmails = [
   'owner@example.com'
 ]
 
+// Keep false for validation environments. Production local parameters should
+// enable purge protection after the owner accepts the retention trade-off.
+param keyVaultPurgeProtection = false
+
 // Foundation only: create Azure resource and identity boundaries first.
 param deployWorkloads = false

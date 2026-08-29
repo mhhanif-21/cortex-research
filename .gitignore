@@ -9,4 +9,15 @@ AGENTS.md.env
 
 .env
 supabase/*
+*.local.bicepparam
+*.secret
+*.secrets
+*.secret.json
+*.secrets.json
+secrets.json
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
 apk-output/

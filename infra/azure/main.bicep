@@ -8,7 +8,7 @@ targetScope = 'subscription'
 @description('Resource group that owns the Cortex Research validation or production runtime.')
 param resourceGroupName string
 
-@description('Azure region for the runtime topology. Southeast Asia is the approved provisional region.')
+@description('Azure region for the runtime topology. The selected region must be allowed by the active subscription policy.')
 param location string = 'southeastasia'
 
 @description('Project tag used by cost and cleanup queries.')
@@ -73,6 +73,15 @@ param enableLiveProviders bool = false
 
 @description('Enables Azure Translator in the Worker after provider readiness is confirmed.')
 param enableTranslator bool = false
+
+@description('Enables a live ranking provider. Keep false until the approved Groq adapter and secret mapping exist.')
+param enableRankingProvider bool = false
+
+@description('Enables the bounded LLM translation fallback. Keep false unless its provider and quota are explicitly approved.')
+param enableTranslationFallback bool = false
+
+@description('Enables Key Vault purge protection for production retention safety.')
+param keyVaultPurgeProtection bool = false
 
 @description('Azure Translator endpoint. The key remains in Key Vault.')
 param translatorEndpoint string = 'https://api.cognitive.microsofttranslator.com/'
@@ -150,13 +159,13 @@ var tags = {
   cost_center: costCenterTag
   expires_on: expiresOnTag
 }
-var normalizedResourceGroupName = replace(resourceGroupName, '-', '')
-var deploymentNameSuffix = uniqueString(subscription().id, resourceGroupName)
+var normalizedResourceGroupName = toLower(replace(resourceGroupName, '-', ''))
+var deploymentNameSuffix = toLower(uniqueString(subscription().id, resourceGroupName))
 // Azure resource-name limits differ. Keep generated names deterministic,
 // globally unique where required, and within the strictest limits.
-var generatedAcrName = '${take(normalizedResourceGroupName, 42)}${take(deploymentNameSuffix, 8)}'
+var generatedAcrName = '${take(normalizedResourceGroupName, 40)}acr${take(deploymentNameSuffix, 7)}'
 var generatedLogAnalyticsName = '${take(normalizedResourceGroupName, 55)}-logs'
-var generatedKeyVaultName = '${take(normalizedResourceGroupName, 15)}${take(deploymentNameSuffix, 9)}'
+var generatedKeyVaultName = '${take(normalizedResourceGroupName, 14)}kv${take(deploymentNameSuffix, 8)}'
 var generatedContainerAppsEnvironmentName = '${take(normalizedResourceGroupName, 20)}aca'
 
 resource resourceGroup 'Microsoft.Resources/resourceGroups@2024-03-01' = {
@@ -191,11 +200,12 @@ module foundation 'modules/foundation.bicep' = {
     logAnalyticsWorkspaceName: generatedLogAnalyticsName
     keyVaultName: generatedKeyVaultName
     containerAppsEnvironmentName: generatedContainerAppsEnvironmentName
-    coreIdentityName: '${resourceGroupName}-core-mi'
-    workerIdentityName: '${resourceGroupName}-worker-mi'
-    acrPullIdentityName: '${resourceGroupName}-acr-mi'
+    coreIdentityName: '${toLower(resourceGroupName)}-core-mi'
+    workerIdentityName: '${toLower(resourceGroupName)}-worker-mi'
+    acrPullIdentityName: '${toLower(resourceGroupName)}-acr-mi'
     logRetentionDays: logRetentionDays
     logDailyIngestionCapGb: logDailyIngestionCapGb
+    enablePurgeProtection: keyVaultPurgeProtection
   }
 }
 
@@ -220,6 +230,8 @@ module workloads 'modules/workloads.bicep' = {
     keyVaultUri: foundation.outputs.keyVaultUri
     enableLiveProviders: enableLiveProviders
     enableTranslator: enableTranslator
+    enableRankingProvider: enableRankingProvider
+    enableTranslationFallback: enableTranslationFallback
     translatorEndpoint: translatorEndpoint
     translatorSourceLanguage: translatorSourceLanguage
     translatorTargetLanguage: translatorTargetLanguage
