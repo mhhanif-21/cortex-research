@@ -26,7 +26,7 @@ class UndoExpiredError(Exception):
 
 class TriageService(ABC):
     @abstractmethod
-    def triage_paper(
+    async def triage_paper(
         self, 
         tenant_id: str, 
         user_id: str, 
@@ -37,7 +37,7 @@ class TriageService(ABC):
         pass
 
     @abstractmethod
-    def undo_triage(
+    async def undo_triage(
         self, 
         tenant_id: str, 
         user_id: str, 
@@ -64,7 +64,7 @@ class DefaultTriageService(TriageService):
         msg = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()
         return hmac.new(UNDO_SECRET_KEY, msg, hashlib.sha256).hexdigest()
 
-    def triage_paper(
+    async def triage_paper(
         self, 
         tenant_id: str, 
         user_id: str, 
@@ -91,7 +91,7 @@ class DefaultTriageService(TriageService):
         )
 
         # Get user settings to check if training mode is enabled
-        settings = self.settings_repo.get_settings(tenant_id, user_id)
+        settings = await self.settings_repo.get_settings(tenant_id, user_id)
         training_enabled = False
         if settings and settings.personalization_config:
             training_enabled = settings.personalization_config.get("training_enabled", False)
@@ -126,7 +126,7 @@ class DefaultTriageService(TriageService):
             undo_token=undo_token
         )
 
-    def undo_triage(
+    async def undo_triage(
         self, 
         tenant_id: str, 
         user_id: str, 

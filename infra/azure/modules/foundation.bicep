@@ -47,7 +47,7 @@ resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
     log_ingestion_cap_gb: logDailyIngestionCapGb
   })
   sku: {
-    name: 'Basic'
+    name: 'Standard'
   }
   properties: {
     adminUserEnabled: false

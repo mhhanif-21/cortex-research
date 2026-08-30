@@ -1,0 +1,207 @@
+"""Async PostgreSQL adapter for user settings.
+
+The Core request boundary is asynchronous and the production pool is owned by
+``asyncpg``. Keeping this adapter async prevents the settings endpoint and
+triage path from blocking the event loop or returning an unawaited coroutine.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import time
+from typing import Any
+from uuid import UUID
+
+from contracts.api.v1 import UserSettings, UserSettingsPatch
+from core_service.domain.settings_repository import ConflictError, SettingsRepository
+
+
+DEFAULT_TIMEZONE = "Asia/Jakarta"
+DEFAULT_FETCH_TIME = "08:00"
+DEFAULT_NOTIFICATION_TIME = "09:00"
+DEFAULT_CATEGORY = "machine-learning"
+
+
+def _parse_uuid(value: str, field_name: str) -> UUID:
+    try:
+        return UUID(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} must be a UUID") from exc
+
+
+def _parse_hhmm(value: str, field_name: str) -> time:
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must use HH:MM")
+    normalized = value.strip()
+    try:
+        hour_text, minute_text = normalized.split(":", 1)
+        parsed = time(hour=int(hour_text), minute=int(minute_text))
+    except (AttributeError, ValueError) as exc:
+        raise ValueError(f"{field_name} must use HH:MM") from exc
+    if parsed.strftime("%H:%M") != normalized:
+        raise ValueError(f"{field_name} must use HH:MM")
+    return parsed
+
+
+def _format_time(value: Any) -> str:
+    if isinstance(value, time):
+        return value.strftime("%H:%M")
+    text = str(value).strip()
+    if len(text) >= 5 and text[2] == ":":
+        return text[:5]
+    return text
+
+
+def _json_object(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = json.loads(value)
+    if not isinstance(value, dict):
+        raise ValueError("settings JSON fields must be objects")
+    return dict(value)
+
+
+def _default_settings() -> UserSettings:
+    return UserSettings(
+        timezone=DEFAULT_TIMEZONE,
+        fetch_time=DEFAULT_FETCH_TIME,
+        notification_time=DEFAULT_NOTIFICATION_TIME,
+        generation_config={"category": DEFAULT_CATEGORY},
+        personalization_config={"training_help": True},
+        version=1,
+    )
+
+
+def _settings_from_row(row: Any) -> UserSettings:
+    return UserSettings(
+        timezone=str(row["timezone"]),
+        fetch_time=_format_time(row["fetch_time"]),
+        notification_time=_format_time(row["notification_time"]),
+        generation_config=_json_object(row["generation_config"]),
+        personalization_config=_json_object(row["personalization_config"]),
+        version=int(row["version"]),
+    )
+
+
+class AsyncpgSettingsRepository(SettingsRepository):
+    """Persist settings with tenant/user scope and optimistic concurrency."""
+
+    _SELECT = """
+        SELECT timezone, fetch_time, notification_time,
+               generation_config, personalization_config, version
+        FROM user_settings
+        WHERE tenant_id = $1 AND user_id = $2
+    """
+
+    def __init__(self, pool: Any) -> None:
+        self._pool = pool
+
+    async def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
+        row = await self._pool.fetchrow(
+            self._SELECT,
+            _parse_uuid(tenant_id, "tenant_id"),
+            _parse_uuid(user_id, "user_id"),
+        )
+        return _default_settings() if row is None else _settings_from_row(row)
+
+    async def update_settings(
+        self, tenant_id: str, user_id: str, patch: UserSettingsPatch
+    ) -> UserSettings:
+        tenant_uuid = _parse_uuid(tenant_id, "tenant_id")
+        user_uuid = _parse_uuid(user_id, "user_id")
+
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                # Materialize version-1 defaults before locking. The unique
+                # constraint makes the first write safe under a race.
+                await conn.execute(
+                    """
+                    INSERT INTO user_settings
+                        (id, tenant_id, user_id, timezone, fetch_time,
+                         notification_time, generation_config,
+                         personalization_config, version)
+                    VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, 1)
+                    ON CONFLICT (tenant_id, user_id) DO NOTHING
+                    """,
+                    tenant_uuid,
+                    user_uuid,
+                    DEFAULT_TIMEZONE,
+                    _parse_hhmm(DEFAULT_FETCH_TIME, "fetch_time"),
+                    _parse_hhmm(DEFAULT_NOTIFICATION_TIME, "notification_time"),
+                    json.dumps({"category": DEFAULT_CATEGORY}),
+                    json.dumps({"training_help": True}),
+                )
+                row = await conn.fetchrow(
+                    f"{self._SELECT} FOR UPDATE", tenant_uuid, user_uuid
+                )
+                if row is None:
+                    raise RuntimeError("user settings row could not be materialized")
+
+                current = _settings_from_row(row)
+                if (
+                    patch.base_version is not None
+                    and patch.base_version != current.version
+                ):
+                    raise ConflictError()
+
+                next_settings = UserSettings(
+                    timezone=patch.timezone or current.timezone,
+                    fetch_time=patch.fetch_time or current.fetch_time,
+                    notification_time=patch.notification_time
+                    or current.notification_time,
+                    generation_config=(
+                        patch.generation_config
+                        if patch.generation_config is not None
+                        else current.generation_config
+                    ),
+                    personalization_config=(
+                        patch.personalization_config
+                        if patch.personalization_config is not None
+                        else current.personalization_config
+                    ),
+                    version=current.version + 1,
+                )
+                fetch_time = _parse_hhmm(next_settings.fetch_time, "fetch_time")
+                notification_time = _parse_hhmm(
+                    next_settings.notification_time, "notification_time"
+                )
+                updated = await conn.fetchrow(
+                    """
+                    UPDATE user_settings
+                    SET timezone = $1,
+                        fetch_time = $2,
+                        notification_time = $3,
+                        generation_config = $4::jsonb,
+                        personalization_config = $5::jsonb,
+                        updated_at = now(),
+                        version = $6
+                    WHERE tenant_id = $7 AND user_id = $8
+                    RETURNING timezone, fetch_time, notification_time,
+                              generation_config, personalization_config, version
+                    """,
+                    next_settings.timezone,
+                    fetch_time,
+                    notification_time,
+                    json.dumps(next_settings.generation_config)
+                    if next_settings.generation_config is not None
+                    else None,
+                    json.dumps(next_settings.personalization_config)
+                    if next_settings.personalization_config is not None
+                    else None,
+                    next_settings.version,
+                    tenant_uuid,
+                    user_uuid,
+                )
+                if updated is None:
+                    raise RuntimeError("user settings update was not persisted")
+                return _settings_from_row(updated)
+
+
+__all__ = [
+    "AsyncpgSettingsRepository",
+    "DEFAULT_CATEGORY",
+    "DEFAULT_FETCH_TIME",
+    "DEFAULT_NOTIFICATION_TIME",
+    "DEFAULT_TIMEZONE",
+]

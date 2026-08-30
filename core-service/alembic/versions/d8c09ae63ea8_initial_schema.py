@@ -34,7 +34,8 @@ def upgrade() -> None:
             WHERE table_schema = 'auth' AND table_name = 'users'
         ) THEN
             CREATE TABLE auth.users (
-                id uuid PRIMARY KEY
+                id uuid PRIMARY KEY,
+                email citext UNIQUE
             );
         END IF;
     END $$;

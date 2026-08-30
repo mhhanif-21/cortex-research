@@ -33,10 +33,10 @@ class FakeSettingsRepo(SettingsRepository):
             version=1
         )
         
-    def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
+    async def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
         return self.settings
         
-    def update_settings(self, tenant_id: str, user_id: str, patch: UserSettingsPatch) -> UserSettings:
+    async def update_settings(self, tenant_id: str, user_id: str, patch: UserSettingsPatch) -> UserSettings:
         if patch.base_version and patch.base_version != self.settings.version:
             raise ConflictError()
             

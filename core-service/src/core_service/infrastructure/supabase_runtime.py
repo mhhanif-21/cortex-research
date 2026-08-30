@@ -24,6 +24,8 @@ from core_service.domain.report_pipeline_repository import (
     AsyncpgReportPipelineRepository,
     set_report_pipeline_repo,
 )
+from core_service.domain.settings_repository import set_settings_repo
+from core_service.infrastructure.settings_runtime import AsyncpgSettingsRepository
 
 
 class RuntimeConfigurationError(RuntimeError):
@@ -108,6 +110,7 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
 
     pool = await asyncpg.create_pool(database_url)
     set_report_pipeline_repo(AsyncpgReportPipelineRepository(pool))
+    set_settings_repo(AsyncpgSettingsRepository(pool))
     set_auth_deps(
         SupabaseTokenVerifier(
             jwt_secret=jwt_secret,
@@ -127,10 +130,12 @@ def reset_core_runtime() -> None:
 
     set_auth_deps(None, None)
     set_report_pipeline_repo(None)
+    set_settings_repo(None)
 
 
 __all__ = [
     "AsyncpgMembershipRepository",
+    "AsyncpgSettingsRepository",
     "RuntimeConfigurationError",
     "configure_core_runtime_from_environment",
     "reset_core_runtime",

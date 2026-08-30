@@ -8,18 +8,20 @@ class ConflictError(Exception):
 
 class SettingsRepository(ABC):
     @abstractmethod
-    def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
+    async def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
         """Fetch user settings. Return defaults if none exist."""
         pass
 
     @abstractmethod
-    def update_settings(self, tenant_id: str, user_id: str, patch: UserSettingsPatch) -> UserSettings:
+    async def update_settings(
+        self, tenant_id: str, user_id: str, patch: UserSettingsPatch
+    ) -> UserSettings:
         """Update settings and increment version. Raises ConflictError if base_version is stale."""
         pass
 
 _settings_repo: Optional[SettingsRepository] = None
 
-def set_settings_repo(repo: SettingsRepository):
+def set_settings_repo(repo: Optional[SettingsRepository]) -> None:
     global _settings_repo
     _settings_repo = repo
 

@@ -1,0 +1,114 @@
+"""Database-backed coverage for the owner profile bootstrap and settings adapter."""
+
+from __future__ import annotations
+
+import os
+from uuid import uuid4
+
+import asyncpg
+import pytest
+
+from contracts.api.v1 import UserSettingsPatch
+from core_service.domain.settings_repository import ConflictError
+from core_service.infrastructure.profile_bootstrap import (
+    PROFILE_CATEGORIES,
+    bootstrap_user_profile,
+)
+from core_service.infrastructure.settings_runtime import AsyncpgSettingsRepository
+
+
+@pytest.mark.asyncio
+async def test_profile_bootstrap_is_idempotent_and_reconciles_ranked_topics(empty_db):
+    del empty_db
+    user_id = uuid4()
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO auth.users (id, email) VALUES ($1, $2)",
+                user_id,
+                "test@gmail.com",
+            )
+
+        first = await bootstrap_user_profile(pool, "test@gmail.com")
+        assert first.user_id == user_id
+        assert first.category_count == len(PROFILE_CATEGORIES)
+        assert first.active_topic_count == 10
+        assert first.membership_created is True
+        assert first.settings_created is True
+        assert first.goal_created is True
+
+        second = await bootstrap_user_profile(pool, "test@gmail.com")
+        assert second.tenant_id == first.tenant_id
+        assert second.category_count == len(PROFILE_CATEGORIES)
+        assert second.active_topic_count == 10
+        assert second.membership_created is False
+        assert second.settings_created is False
+        assert second.goal_created is False
+
+        async with pool.acquire() as conn:
+            categories = await conn.fetch(
+                """
+                SELECT c.name, s.rank, s.is_active
+                FROM categories c
+                JOIN topic_slots s ON s.category_id = c.id
+                WHERE c.user_id = $1
+                ORDER BY s.rank
+                """,
+                user_id,
+            )
+            settings = await conn.fetchrow(
+                """
+                SELECT timezone, fetch_time, notification_time,
+                       generation_config->>'topic' AS topic
+                FROM user_settings
+                WHERE user_id = $1
+                """,
+                user_id,
+            )
+        assert [row["name"] for row in categories] == list(PROFILE_CATEGORIES)
+        assert sum(row["is_active"] for row in categories) == 10
+        assert settings["timezone"] == "Asia/Jakarta"
+        assert str(settings["fetch_time"]) == "08:00:00"
+        assert str(settings["notification_time"]) == "09:00:00"
+        assert settings["topic"] == "agentic AI"
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_asyncpg_settings_repository_supports_defaults_update_and_conflict(empty_db):
+    del empty_db
+    tenant_id, user_id = uuid4(), uuid4()
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        repository = AsyncpgSettingsRepository(pool)
+        defaults = await repository.get_settings(str(tenant_id), str(user_id))
+        assert defaults.timezone == "Asia/Jakarta"
+        assert defaults.version == 1
+
+        updated = await repository.update_settings(
+            str(tenant_id),
+            str(user_id),
+            UserSettingsPatch(
+                timezone="Asia/Jakarta",
+                fetch_time="07:30",
+                notification_time="08:30",
+                generation_config={"goal": "goal", "topic": "topic"},
+                personalization_config={"training_help": False},
+                base_version=1,
+            ),
+        )
+        assert updated.fetch_time == "07:30"
+        assert updated.notification_time == "08:30"
+        assert updated.version == 2
+        assert updated.personalization_config == {"training_help": False}
+
+        with pytest.raises(ConflictError):
+            await repository.update_settings(
+                str(tenant_id),
+                str(user_id),
+                UserSettingsPatch(timezone="UTC", base_version=1),
+            )
+    finally:
+        await pool.close()

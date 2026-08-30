@@ -57,7 +57,7 @@ def get_daily_list(
     return daily_list
 
 @router.post("/papers/{paper_id}/triage", response_model=TriageResult)
-def triage_paper(
+async def triage_paper(
     request: TriageRequest,
     paper_id: str = Path(...),
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
@@ -75,7 +75,7 @@ def triage_paper(
     
     # We pass idempotency_key explicitly or rely on ctx.idempotency_key
     # since we validated it via Header(...)
-    return service.triage_paper(
+    return await service.triage_paper(
         tenant_id=tenant_id,
         user_id=user_id,
         paper_id=paper_id,

@@ -8,7 +8,7 @@ from ..middleware.errors import ApplicationError
 router = APIRouter(prefix="/v1/settings", tags=["settings"])
 
 @router.get("", response_model=UserSettings)
-def get_settings(
+async def get_settings(
     ctx: RequestContext = Depends(get_request_context)
 ):
     if not ctx.principal:
@@ -25,10 +25,10 @@ def get_settings(
     user_id = ctx.principal.user_id
     
     repo = get_settings_repo()
-    return repo.get_settings(tenant_id, user_id)
+    return await repo.get_settings(tenant_id, user_id)
 
 @router.patch("", response_model=UserSettings)
-def update_settings(
+async def update_settings(
     patch: UserSettingsPatch,
     ctx: RequestContext = Depends(get_request_context)
 ):
@@ -43,7 +43,7 @@ def update_settings(
     
     repo = get_settings_repo()
     try:
-        return repo.update_settings(tenant_id, user_id, patch)
+        return await repo.update_settings(tenant_id, user_id, patch)
     except ConflictError as e:
         raise ApplicationError(
             code="conflict", 

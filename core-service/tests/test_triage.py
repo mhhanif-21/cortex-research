@@ -33,14 +33,14 @@ from core_service.domain.exclusion_repository import set_exclusion_repo, MockExc
 from contracts.api.v1 import UserSettings
 
 class MockSettingsRepo(SettingsRepository):
-    def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
+    async def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
         return UserSettings(
             timezone="UTC",
             fetch_time="08:00",
             notification_time="09:00",
             personalization_config={"training_enabled": False}
         )
-    def update_settings(self, tenant_id, user_id, patch):
+    async def update_settings(self, tenant_id, user_id, patch):
         pass
 
 @pytest.fixture(autouse=True)

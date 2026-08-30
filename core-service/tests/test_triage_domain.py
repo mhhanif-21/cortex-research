@@ -25,7 +25,7 @@ class MockSettingsRepo(SettingsRepository):
     def __init__(self, training_enabled: bool):
         self.training_enabled = training_enabled
 
-    def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
+    async def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
         return UserSettings(
             timezone="UTC",
             fetch_time="08:00",
@@ -33,7 +33,7 @@ class MockSettingsRepo(SettingsRepository):
             personalization_config={"training_enabled": self.training_enabled}
         )
 
-    def update_settings(self, tenant_id, user_id, patch):
+    async def update_settings(self, tenant_id, user_id, patch):
         pass
 
 def test_triage_accept_transition():
@@ -68,7 +68,8 @@ def test_tc003_reject_proxy_score():
     assert decision.interest_score == 3
     assert decision.score_source == ScoreSource.LLM_PROXY
 
-def test_tc004_accept_quota_exhausted_defers():
+@pytest.mark.asyncio
+async def test_tc004_accept_quota_exhausted_defers():
     # TC-004: accept quota exhausted defers
     paper = create_paper(PaperStatus.PENDING_TRIAGE)
     repo = MockPaperRepository()
@@ -79,7 +80,7 @@ def test_tc004_accept_quota_exhausted_defers():
     svc = DefaultTriageService(repo=repo, settings_repo=settings_repo, quota_service=quota_service)
     request = TriageRequest(action="accept", interest_score=None)
     
-    result = svc.triage_paper("t1", "u1", "p1", request, "key")
+    result = await svc.triage_paper("t1", "u1", "p1", request, "key")
     assert result.action == "defer"
     assert result.interest_score == 8
     assert result.score_source == "llm_proxy"
@@ -87,7 +88,8 @@ def test_tc004_accept_quota_exhausted_defers():
     saved_paper = repo.get_paper("t1", "p1")
     assert saved_paper.status == PaperStatus.DEFERRED
 
-def test_s4t03_tc001_undo_within_window_succeeds():
+@pytest.mark.asyncio
+async def test_s4t03_tc001_undo_within_window_succeeds():
     paper = create_paper(PaperStatus.PENDING_TRIAGE)
     repo = MockPaperRepository()
     repo.save(paper)
@@ -98,14 +100,15 @@ def test_s4t03_tc001_undo_within_window_succeeds():
     svc = DefaultTriageService(repo=repo, settings_repo=settings_repo, quota_service=quota_service, exclusion_repo=exclusion_repo)
     request = TriageRequest(action="accept", interest_score=8)
     
-    result = svc.triage_paper("t1", "u1", "p1", request, "key")
+    result = await svc.triage_paper("t1", "u1", "p1", request, "key")
     
-    svc.undo_triage("t1", "u1", "p1", result.undo_token)
+    await svc.undo_triage("t1", "u1", "p1", result.undo_token)
     
     saved_paper = repo.get_paper("t1", "p1")
     assert saved_paper.status == PaperStatus.PENDING_TRIAGE
 
-def test_s4t03_tc002_undo_expired():
+@pytest.mark.asyncio
+async def test_s4t03_tc002_undo_expired():
     paper = create_paper(PaperStatus.PENDING_TRIAGE)
     repo = MockPaperRepository()
     repo.save(paper)
@@ -117,7 +120,7 @@ def test_s4t03_tc002_undo_expired():
     undo_token = base64.urlsafe_b64encode(json.dumps(token_payload).encode()).decode()
 
     with pytest.raises(UndoExpiredError):
-        svc.undo_triage("t1", "u1", "p1", undo_token)
+        await svc.undo_triage("t1", "u1", "p1", undo_token)
 
 def test_s4t03_tc003_rejected_list_last_7_days():
     repo = MockPaperRepository()
@@ -131,32 +134,34 @@ def test_s4t03_tc003_rejected_list_last_7_days():
     assert len(rejected) == 1
     assert rejected[0].id == "p1"
 
-def test_s4t03_tc004_undo_reject_removes_exclusion():
+@pytest.mark.asyncio
+async def test_s4t03_tc004_undo_reject_removes_exclusion():
     paper = create_paper(PaperStatus.PENDING_TRIAGE)
     repo = MockPaperRepository()
     repo.save(paper)
     exclusion_repo = MockExclusionRepository()
     svc = DefaultTriageService(repo=repo, settings_repo=MockSettingsRepo(False), quota_service=MockQuotaService(True), exclusion_repo=exclusion_repo)
     
-    result = svc.triage_paper("t1", "u1", "p1", TriageRequest(action="reject", interest_score=3), "key")
+    result = await svc.triage_paper("t1", "u1", "p1", TriageRequest(action="reject", interest_score=3), "key")
     
     # Exclusion should exist
     assert ("t1", "u1", "p1") in exclusion_repo.exclusions
     
     # Undo
-    svc.undo_triage("t1", "u1", "p1", result.undo_token)
+    await svc.undo_triage("t1", "u1", "p1", result.undo_token)
     
     # Exclusion should be removed
     assert ("t1", "u1", "p1") not in exclusion_repo.exclusions
 
 
-def test_s4t03_undo_tamper_signature_fails():
+@pytest.mark.asyncio
+async def test_s4t03_undo_tamper_signature_fails():
     paper = create_paper(PaperStatus.PENDING_TRIAGE)
     repo = MockPaperRepository()
     repo.save(paper)
     svc = DefaultTriageService(repo=repo, settings_repo=MockSettingsRepo(False), quota_service=MockQuotaService(True), exclusion_repo=MockExclusionRepository())
     
-    result = svc.triage_paper("t1", "u1", "p1", TriageRequest(action="accept", interest_score=8), "key")
+    result = await svc.triage_paper("t1", "u1", "p1", TriageRequest(action="accept", interest_score=8), "key")
     
     # Decode and tamper payload
     import base64
@@ -172,16 +177,17 @@ def test_s4t03_undo_tamper_signature_fails():
     
     import pytest
     with pytest.raises(ValueError, match="Invalid signature"):
-        svc.undo_triage("t1", "u1", "p1", tampered_token)
+        await svc.undo_triage("t1", "u1", "p1", tampered_token)
 
-def test_s4t03_undo_wrong_user_fails():
+@pytest.mark.asyncio
+async def test_s4t03_undo_wrong_user_fails():
     paper = create_paper(PaperStatus.PENDING_TRIAGE)
     repo = MockPaperRepository()
     repo.save(paper)
     svc = DefaultTriageService(repo=repo, settings_repo=MockSettingsRepo(False), quota_service=MockQuotaService(True), exclusion_repo=MockExclusionRepository())
     
-    result = svc.triage_paper("t1", "u1", "p1", TriageRequest(action="accept", interest_score=8), "key")
+    result = await svc.triage_paper("t1", "u1", "p1", TriageRequest(action="accept", interest_score=8), "key")
     
     import pytest
     with pytest.raises(ValueError, match="Invalid token for this user"):
-        svc.undo_triage("t1", "u2", "p1", result.undo_token)
+        await svc.undo_triage("t1", "u2", "p1", result.undo_token)
