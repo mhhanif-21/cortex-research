@@ -1,8 +1,9 @@
-"""One-time, idempotent bootstrap for an existing Supabase Auth user.
+"""Idempotently seed the approved owner profile for an existing Auth UUID.
 
-This module deliberately does not create Auth credentials. Supabase Auth owns
-the user and password lifecycle; the command only provisions the Core domain
-rows after the Auth user already exists.
+This is an operator-only command. It never creates credentials and rejects a
+target that is not the explicitly configured owner UUID or that already has an
+unsafe membership shape. The database transaction is intentionally narrow so
+that a failed validation rolls back every domain-row change.
 """
 
 from __future__ import annotations
@@ -18,45 +19,27 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from contracts.api.v1.f134 import JAKARTA_TIMEZONE, OwnerProfileSeedManifest
 
-DEFAULT_RESEARCH_GOAL = (
-    "Memantau perkembangan AI untuk memperluas pengetahuan, menemukan ide baru, "
-    "dan mengidentifikasi metode yang dapat diterapkan pada proyek."
-)
-DEFAULT_TOPIC = "agentic AI"
-DEFAULT_GENERATION_CATEGORY = "machine-learning"
-DEFAULT_TIMEZONE = "Asia/Jakarta"
+
+# The F134 contract validates the owner-approved goal, category order, and
+# active ranks in one non-secret declaration. This module must not duplicate
+# that business data or contain an owner email/password.
+OWNER_PROFILE_SEED = OwnerProfileSeedManifest()
+DEFAULT_TIMEZONE = JAKARTA_TIMEZONE
 DEFAULT_FETCH_TIME = time(8, 0)
 DEFAULT_NOTIFICATION_TIME = time(9, 0)
-ACTIVE_TOPIC_LIMIT = 10
-
-# User-facing order is the ranking order. The first ten slots are active under
-# the current product contract; the remaining four stay persisted but inactive.
-PROFILE_CATEGORIES: tuple[str, ...] = (
-    "Agentic AI",
-    "NLP",
-    "Computer Vision",
-    "Explainable AI",
-    "AI Evaluation",
-    "RAG",
-    "Graph-RAG",
-    "Machine Learning",
-    "Knowledge Graphs",
-    "Federated Learning",
-    "Transfer Learning",
-    "Fine-tuning",
-    "System Design",
-    "AI Safety",
-)
+DEFAULT_PERSONALIZATION_CONFIG = {"training_help": True}
 
 
 class ProfileBootstrapError(RuntimeError):
-    """Raised when an existing Auth user cannot be provisioned safely."""
+    """Raised when the owner seed cannot be applied without broad mutation."""
 
 
 @dataclass(frozen=True)
 class ProfileBootstrapResult:
-    user_id: UUID
+    """Safe, non-identifying summary emitted by a successful bootstrap."""
+
     tenant_id: UUID
     category_count: int
     active_topic_count: int
@@ -65,319 +48,336 @@ class ProfileBootstrapResult:
     goal_created: bool
 
 
-async def bootstrap_user_profile(
-    pool: Any,
-    email: str,
-    *,
-    display_name: str | None = None,
-    goal: str = DEFAULT_RESEARCH_GOAL,
-    topic: str = DEFAULT_TOPIC,
-    overwrite_existing: bool = False,
-) -> ProfileBootstrapResult:
-    """Provision one existing Auth user without storing credentials in code.
+def _required_uuid(value: str, setting_name: str) -> UUID:
+    """Parse a required non-secret UUID configuration value without logging it."""
 
-    Re-running the command is safe. Existing settings and the active goal are
-    preserved unless ``overwrite_existing`` is explicitly requested. Category
-    labels are ensured as locked rows and topic slots are reconciled to the
-    requested ranking.
+    try:
+        return UUID(value.strip())
+    except (AttributeError, ValueError) as exc:
+        raise ProfileBootstrapError(f"{setting_name} must be a UUID") from exc
+
+
+async def _resolve_owner_membership(conn: Any, owner_user_id: UUID) -> tuple[UUID, bool]:
+    """Return one active owner membership or create it when no membership exists.
+
+    Existing guest, revoked, pending, or multiple memberships are deliberately
+    rejected rather than promoted. That prevents this one-time command from
+    changing another tenant relationship.
     """
 
-    normalized_email = email.strip()
-    if not normalized_email or "@" not in normalized_email:
-        raise ValueError("a valid Auth email is required")
-    normalized_goal = goal.strip()
-    if not normalized_goal:
-        raise ValueError("goal must not be blank")
-    normalized_topic = topic.strip()
-    if not normalized_topic:
-        raise ValueError("topic must not be blank")
+    memberships = await conn.fetch(
+        """
+        SELECT tenant_id, role, status
+        FROM memberships
+        WHERE user_id = $1
+        ORDER BY tenant_id
+        FOR UPDATE
+        """,
+        owner_user_id,
+    )
+    if not memberships:
+        tenant_id = uuid4()
+        await conn.execute(
+            """
+            INSERT INTO memberships
+                (id, tenant_id, user_id, role, status, joined_at,
+                 created_at, updated_at, version)
+            VALUES ($1, $2, $3, 'owner', 'active', now(), now(), now(), 1)
+            """,
+            uuid4(),
+            tenant_id,
+            owner_user_id,
+        )
+        return tenant_id, True
+
+    if len(memberships) != 1:
+        raise ProfileBootstrapError("owner bootstrap requires exactly one membership")
+    membership = memberships[0]
+    if str(membership["role"]) != "owner" or str(membership["status"]) != "active":
+        raise ProfileBootstrapError("owner bootstrap refuses to promote an existing membership")
+    return UUID(str(membership["tenant_id"])), False
+
+
+async def _ensure_profile(conn: Any, owner_user_id: UUID, display_name: str | None) -> None:
+    """Create the Auth-linked profile once without overwriting an existing name."""
+
+    await conn.execute(
+        """
+        INSERT INTO profiles (user_id, display_name)
+        VALUES ($1, $2)
+        ON CONFLICT (user_id) DO NOTHING
+        """,
+        owner_user_id,
+        display_name.strip() if display_name and display_name.strip() else None,
+    )
+
+
+async def _ensure_settings(conn: Any, tenant_id: UUID, owner_user_id: UUID) -> bool:
+    """Create Jakarta defaults once and reject a mismatched tenant/settings row."""
+
+    inserted = await conn.fetchval(
+        """
+        INSERT INTO user_settings
+            (id, tenant_id, user_id, timezone, fetch_time, notification_time,
+             generation_config, personalization_config, version)
+        VALUES ($1, $2, $3, $4, $5, $6, NULL, $7::jsonb, 1)
+        ON CONFLICT (tenant_id, user_id) DO NOTHING
+        RETURNING id
+        """,
+        uuid4(),
+        tenant_id,
+        owner_user_id,
+        DEFAULT_TIMEZONE,
+        DEFAULT_FETCH_TIME,
+        DEFAULT_NOTIFICATION_TIME,
+        json.dumps(DEFAULT_PERSONALIZATION_CONFIG),
+    )
+    settings_rows = await conn.fetch(
+        """
+        SELECT tenant_id, timezone, fetch_time, notification_time
+        FROM user_settings
+        WHERE user_id = $1
+        FOR UPDATE
+        """,
+        owner_user_id,
+    )
+    if len(settings_rows) != 1:
+        raise ProfileBootstrapError("owner bootstrap requires exactly one settings row")
+    settings = settings_rows[0]
+    if (
+        UUID(str(settings["tenant_id"])) != tenant_id
+        or str(settings["timezone"]) != DEFAULT_TIMEZONE
+        or settings["fetch_time"] != DEFAULT_FETCH_TIME
+        or settings["notification_time"] != DEFAULT_NOTIFICATION_TIME
+    ):
+        raise ProfileBootstrapError("existing settings do not match the approved owner seed")
+    return inserted is not None
+
+
+async def _ensure_goal(conn: Any, tenant_id: UUID, owner_user_id: UUID) -> bool:
+    """Create exactly one active approved goal and never rewrite a prior goal."""
+
+    goals = await conn.fetch(
+        """
+        SELECT id, tenant_id, goal_text
+        FROM research_goals
+        WHERE user_id = $1 AND effective_to IS NULL
+        ORDER BY effective_from DESC, id
+        FOR UPDATE
+        """,
+        owner_user_id,
+    )
+    if not goals:
+        await conn.execute(
+            """
+            INSERT INTO research_goals
+                (id, tenant_id, user_id, goal_text, effective_from,
+                 created_at, updated_at, version)
+            VALUES ($1, $2, $3, $4, now(), now(), now(), 1)
+            """,
+            uuid4(),
+            tenant_id,
+            owner_user_id,
+            OWNER_PROFILE_SEED.research_goal,
+        )
+        return True
+    if len(goals) != 1:
+        raise ProfileBootstrapError("owner bootstrap requires exactly one active goal")
+    goal = goals[0]
+    if (
+        UUID(str(goal["tenant_id"])) != tenant_id
+        or str(goal["goal_text"]) != OWNER_PROFILE_SEED.research_goal
+    ):
+        raise ProfileBootstrapError("existing active goal does not match the approved owner seed")
+    return False
+
+
+async def _ensure_categories(
+    conn: Any, tenant_id: UUID, owner_user_id: UUID
+) -> tuple[UUID, ...]:
+    """Return approved category IDs in manifest order, locking only owner rows."""
+
+    category_ids: list[UUID] = []
+    for category_name in OWNER_PROFILE_SEED.categories:
+        category = await conn.fetchrow(
+            """
+            SELECT id, tenant_id, is_locked
+            FROM categories
+            WHERE user_id = $1
+              AND lower(name) = lower($2)
+              AND archived_at IS NULL
+            ORDER BY id
+            LIMIT 1
+            FOR UPDATE
+            """,
+            owner_user_id,
+            category_name,
+        )
+        if category is None:
+            category_id = uuid4()
+            await conn.execute(
+                """
+                INSERT INTO categories
+                    (id, tenant_id, user_id, name, is_locked,
+                     created_at, updated_at, version)
+                VALUES ($1, $2, $3, $4, true, now(), now(), 1)
+                """,
+                category_id,
+                tenant_id,
+                owner_user_id,
+                category_name,
+            )
+        else:
+            category_id = UUID(str(category["id"]))
+            if UUID(str(category["tenant_id"])) != tenant_id:
+                raise ProfileBootstrapError("category tenant does not match owner membership")
+            if not bool(category["is_locked"]):
+                await conn.execute(
+                    """
+                    UPDATE categories
+                    SET is_locked = true, updated_at = now(), version = version + 1
+                    WHERE id = $1 AND tenant_id = $2 AND user_id = $3
+                    """,
+                    category_id,
+                    tenant_id,
+                    owner_user_id,
+                )
+        category_ids.append(category_id)
+    return tuple(category_ids)
+
+
+async def _ensure_topic_slots(
+    conn: Any,
+    tenant_id: UUID,
+    owner_user_id: UUID,
+    category_ids: tuple[UUID, ...],
+) -> None:
+    """Reconcile ranked seed slots without rank drift on a repeat execution."""
+
+    slots = await conn.fetch(
+        """
+        SELECT id, tenant_id, category_id, rank, is_active
+        FROM topic_slots
+        WHERE user_id = $1
+        ORDER BY id
+        FOR UPDATE
+        """,
+        owner_user_id,
+    )
+    slots_by_category: dict[UUID, list[Any]] = {}
+    for slot in slots:
+        if UUID(str(slot["tenant_id"])) != tenant_id:
+            raise ProfileBootstrapError("topic slot tenant does not match owner membership")
+        category_id = UUID(str(slot["category_id"]))
+        slots_by_category.setdefault(category_id, []).append(slot)
+
+    expected_active_ranks = set(OWNER_PROFILE_SEED.active_topic_slots)
+    seeded_category_ids = set(category_ids)
+    layout_matches = True
+    for rank, category_id in enumerate(category_ids, start=1):
+        category_slots = slots_by_category.get(category_id, [])
+        if len(category_slots) != 1:
+            layout_matches = False
+            continue
+        slot = category_slots[0]
+        if int(slot["rank"]) != rank or bool(slot["is_active"]) != (rank in expected_active_ranks):
+            layout_matches = False
+    if any(
+        bool(slot["is_active"]) and UUID(str(slot["category_id"])) not in seeded_category_ids
+        for slot in slots
+    ):
+        layout_matches = False
+    if layout_matches:
+        return
+
+    # Temporarily disable active ranks before moving rows, avoiding collisions
+    # with the partial unique active-rank index during a reorder.
+    await conn.execute(
+        """
+        UPDATE topic_slots
+        SET is_active = false, updated_at = now(), version = version + 1
+        WHERE user_id = $1 AND is_active = true
+        """,
+        owner_user_id,
+    )
+    for rank, category_id in enumerate(category_ids, start=1):
+        category_slots = slots_by_category.get(category_id, [])
+        if len(category_slots) > 1:
+            raise ProfileBootstrapError("owner bootstrap refuses duplicate category topic slots")
+        is_active = rank in expected_active_ranks
+        if not category_slots:
+            await conn.execute(
+                """
+                INSERT INTO topic_slots
+                    (id, tenant_id, user_id, category_id, rank,
+                     is_active, created_at, updated_at, version)
+                VALUES ($1, $2, $3, $4, $5, $6, now(), now(), 1)
+                """,
+                uuid4(),
+                tenant_id,
+                owner_user_id,
+                category_id,
+                rank,
+                is_active,
+            )
+        else:
+            await conn.execute(
+                """
+                UPDATE topic_slots
+                SET rank = $1, is_active = $2, updated_at = now(), version = version + 1
+                WHERE id = $3 AND tenant_id = $4 AND user_id = $5
+                """,
+                rank,
+                is_active,
+                category_slots[0]["id"],
+                tenant_id,
+                owner_user_id,
+            )
+
+
+async def bootstrap_owner_profile(
+    pool: Any,
+    owner_user_id: UUID,
+    *,
+    authorized_owner_user_id: UUID,
+    display_name: str | None = None,
+) -> ProfileBootstrapResult:
+    """Seed one authorized Auth user in a single idempotent database transaction.
+
+    Args:
+        pool: Production asyncpg pool backed by PostgreSQL/Supabase.
+        owner_user_id: Existing ``auth.users.id`` to seed.
+        authorized_owner_user_id: Independently configured allowed owner UUID.
+        display_name: Optional initial value, preserved after the first insert.
+
+    Raises:
+        ProfileBootstrapError: If authorization, Auth identity, membership shape,
+            tenant scope, or an existing seed row is unsafe.
+    """
+
+    if owner_user_id != authorized_owner_user_id:
+        raise ProfileBootstrapError("target user is not the configured bootstrap owner")
 
     async with pool.acquire() as conn:
         async with conn.transaction():
             auth_user = await conn.fetchrow(
-                """
-                SELECT id
-                FROM auth.users
-                WHERE lower(email) = lower($1)
-                ORDER BY id
-                LIMIT 1
-                FOR UPDATE
-                """,
-                normalized_email,
+                "SELECT id FROM auth.users WHERE id = $1 FOR UPDATE",
+                owner_user_id,
             )
             if auth_user is None:
-                raise ProfileBootstrapError("matching Auth user not found")
-            user_id = UUID(str(auth_user["id"]))
+                raise ProfileBootstrapError("configured Auth user was not found")
 
-            membership = await conn.fetchrow(
-                """
-                SELECT tenant_id, role, status
-                FROM memberships
-                WHERE user_id = $1
-                ORDER BY (status = 'active') DESC, created_at NULLS LAST, tenant_id
-                LIMIT 1
-                FOR UPDATE
-                """,
-                user_id,
-            )
-            membership_created = membership is None
-            if membership is None:
-                tenant_id = uuid4()
-                await conn.execute(
-                    """
-                    INSERT INTO memberships
-                        (id, tenant_id, user_id, role, status, joined_at,
-                         created_at, updated_at, version)
-                    VALUES ($1, $2, $3, 'owner', 'active', now(), now(), now(), 1)
-                    """,
-                    uuid4(),
-                    tenant_id,
-                    user_id,
-                )
-            else:
-                tenant_id = UUID(str(membership["tenant_id"]))
-                if (
-                    str(membership["role"]) != "owner"
-                    or str(membership["status"]) != "active"
-                ):
-                    await conn.execute(
-                        """
-                        UPDATE memberships
-                        SET role = 'owner', status = 'active', revoked_at = NULL,
-                            joined_at = COALESCE(joined_at, now()), updated_at = now(),
-                            version = version + 1
-                        WHERE tenant_id = $1 AND user_id = $2
-                        """,
-                        tenant_id,
-                        user_id,
-                    )
-
-            await conn.execute(
-                """
-                INSERT INTO profiles (user_id, display_name)
-                VALUES ($1, $2)
-                ON CONFLICT (user_id) DO UPDATE
-                SET display_name = COALESCE(profiles.display_name, EXCLUDED.display_name),
-                    updated_at = now()
-                """,
-                user_id,
-                display_name.strip() if display_name and display_name.strip() else None,
-            )
-
-            settings = await conn.fetchrow(
-                """
-                SELECT id
-                FROM user_settings
-                WHERE tenant_id = $1 AND user_id = $2
-                FOR UPDATE
-                """,
-                tenant_id,
-                user_id,
-            )
-            settings_created = settings is None
-            generation_config = {
-                "goal": normalized_goal,
-                "topic": normalized_topic,
-                # Keep the legacy execution key valid for the current Worker
-                # while the user-facing category taxonomy is stored below.
-                "category": DEFAULT_GENERATION_CATEGORY,
-                "training_help": True,
-            }
-            personalization_config = {"training_help": True}
-            if settings is None:
-                await conn.execute(
-                    """
-                    INSERT INTO user_settings
-                        (id, tenant_id, user_id, timezone, fetch_time,
-                         notification_time, generation_config,
-                         personalization_config, version)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, 1)
-                    """,
-                    uuid4(),
-                    tenant_id,
-                    user_id,
-                    DEFAULT_TIMEZONE,
-                    DEFAULT_FETCH_TIME,
-                    DEFAULT_NOTIFICATION_TIME,
-                    json.dumps(generation_config),
-                    json.dumps(personalization_config),
-                )
-            elif overwrite_existing:
-                await conn.execute(
-                    """
-                    UPDATE user_settings
-                    SET timezone = $1,
-                        fetch_time = $2,
-                        notification_time = $3,
-                        generation_config = $4::jsonb,
-                        personalization_config = $5::jsonb,
-                        updated_at = now(),
-                        version = version + 1
-                    WHERE tenant_id = $6 AND user_id = $7
-                    """,
-                    DEFAULT_TIMEZONE,
-                    DEFAULT_FETCH_TIME,
-                    DEFAULT_NOTIFICATION_TIME,
-                    json.dumps(generation_config),
-                    json.dumps(personalization_config),
-                    tenant_id,
-                    user_id,
-                )
-
-            active_goal = await conn.fetchrow(
-                """
-                SELECT id, goal_text
-                FROM research_goals
-                WHERE user_id = $1 AND effective_to IS NULL
-                ORDER BY effective_from DESC, id
-                LIMIT 1
-                FOR UPDATE
-                """,
-                user_id,
-            )
-            goal_created = active_goal is None
-            if active_goal is None:
-                await conn.execute(
-                    """
-                    INSERT INTO research_goals
-                        (id, tenant_id, user_id, goal_text, effective_from,
-                         created_at, updated_at, version)
-                    VALUES ($1, $2, $3, $4, now(), now(), now(), 1)
-                    """,
-                    uuid4(),
-                    tenant_id,
-                    user_id,
-                    normalized_goal,
-                )
-            elif overwrite_existing and str(active_goal["goal_text"]) != normalized_goal:
-                await conn.execute(
-                    """
-                    UPDATE research_goals
-                    SET effective_to = now(), updated_at = now(), version = version + 1
-                    WHERE id = $1
-                    """,
-                    active_goal["id"],
-                )
-                await conn.execute(
-                    """
-                    INSERT INTO research_goals
-                        (id, tenant_id, user_id, goal_text, effective_from,
-                         created_at, updated_at, version)
-                    VALUES ($1, $2, $3, $4, now(), now(), now(), 1)
-                    """,
-                    uuid4(),
-                    tenant_id,
-                    user_id,
-                    normalized_goal,
-                )
-                goal_created = True
-
-            category_ids: list[UUID] = []
-            categories_created = 0
-            for name in PROFILE_CATEGORIES:
-                category = await conn.fetchrow(
-                    """
-                    SELECT id
-                    FROM categories
-                    WHERE user_id = $1
-                      AND lower(name) = lower($2)
-                      AND archived_at IS NULL
-                    ORDER BY id
-                    LIMIT 1
-                    FOR UPDATE
-                    """,
-                    user_id,
-                    name,
-                )
-                if category is None:
-                    category_id = uuid4()
-                    await conn.execute(
-                        """
-                        INSERT INTO categories
-                            (id, tenant_id, user_id, name, is_locked,
-                             created_at, updated_at, version)
-                        VALUES ($1, $2, $3, $4, true, now(), now(), 1)
-                        """,
-                        category_id,
-                        tenant_id,
-                        user_id,
-                        name,
-                    )
-                    categories_created += 1
-                else:
-                    category_id = UUID(str(category["id"]))
-                    await conn.execute(
-                        """
-                        UPDATE categories
-                        SET tenant_id = $1, is_locked = true, archived_at = NULL,
-                            updated_at = now(), version = version + 1
-                        WHERE id = $2
-                        """,
-                        tenant_id,
-                        category_id,
-                    )
-                category_ids.append(category_id)
-
-            await conn.execute(
-                """
-                UPDATE topic_slots
-                SET is_active = false, updated_at = now(), version = version + 1
-                WHERE user_id = $1 AND is_active = true
-                """,
-                user_id,
-            )
-
-            active_topic_count = 0
-            for rank, category_id in enumerate(category_ids, start=1):
-                is_active = rank <= ACTIVE_TOPIC_LIMIT
-                slot = await conn.fetchrow(
-                    """
-                    SELECT id
-                    FROM topic_slots
-                    WHERE user_id = $1 AND category_id = $2
-                    ORDER BY created_at NULLS LAST, id
-                    LIMIT 1
-                    FOR UPDATE
-                    """,
-                    user_id,
-                    category_id,
-                )
-                if slot is None:
-                    await conn.execute(
-                        """
-                        INSERT INTO topic_slots
-                            (id, tenant_id, user_id, category_id, rank,
-                             is_active, created_at, updated_at, version)
-                        VALUES ($1, $2, $3, $4, $5, $6, now(), now(), 1)
-                        """,
-                        uuid4(),
-                        tenant_id,
-                        user_id,
-                        category_id,
-                        rank,
-                        is_active,
-                    )
-                else:
-                    await conn.execute(
-                        """
-                        UPDATE topic_slots
-                        SET tenant_id = $1, rank = $2, is_active = $3,
-                            updated_at = now(), version = version + 1
-                        WHERE id = $4
-                        """,
-                        tenant_id,
-                        rank,
-                        is_active,
-                        slot["id"],
-                    )
-                if is_active:
-                    active_topic_count += 1
+            tenant_id, membership_created = await _resolve_owner_membership(conn, owner_user_id)
+            await _ensure_profile(conn, owner_user_id, display_name)
+            settings_created = await _ensure_settings(conn, tenant_id, owner_user_id)
+            goal_created = await _ensure_goal(conn, tenant_id, owner_user_id)
+            category_ids = await _ensure_categories(conn, tenant_id, owner_user_id)
+            await _ensure_topic_slots(conn, tenant_id, owner_user_id, category_ids)
 
             return ProfileBootstrapResult(
-                user_id=user_id,
                 tenant_id=tenant_id,
                 category_count=len(category_ids),
-                active_topic_count=active_topic_count,
+                active_topic_count=len(OWNER_PROFILE_SEED.active_topic_slots),
                 membership_created=membership_created,
                 settings_created=settings_created,
                 goal_created=goal_created,
@@ -385,18 +385,21 @@ async def bootstrap_user_profile(
 
 
 async def _run_from_cli(args: argparse.Namespace) -> None:
+    """Run the one-time command without printing user identity or credentials."""
+
     database_url = os.getenv("DATABASE_URL", "").strip()
     if not database_url:
         raise ProfileBootstrapError("DATABASE_URL is required")
+    authorized_owner_user_id = _required_uuid(
+        os.getenv("OWNER_BOOTSTRAP_USER_ID", ""), "OWNER_BOOTSTRAP_USER_ID"
+    )
     pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
     try:
-        result = await bootstrap_user_profile(
+        result = await bootstrap_owner_profile(
             pool,
-            args.email,
+            _required_uuid(args.user_id, "user_id"),
+            authorized_owner_user_id=authorized_owner_user_id,
             display_name=args.display_name,
-            goal=args.goal,
-            topic=args.topic,
-            overwrite_existing=args.overwrite_existing,
         )
     finally:
         await pool.close()
@@ -412,18 +415,13 @@ async def _run_from_cli(args: argparse.Namespace) -> None:
 
 
 def _parse_args() -> argparse.Namespace:
+    """Parse non-secret operator input; the owner UUID is never echoed."""
+
     parser = argparse.ArgumentParser(
-        description="Bootstrap Core profile rows for an existing Supabase Auth user."
+        description="Seed one configured owner profile from an existing Auth UUID."
     )
-    parser.add_argument("--email", required=True, help="Existing Supabase Auth email")
+    parser.add_argument("--user-id", required=True, help="Existing Supabase Auth user UUID")
     parser.add_argument("--display-name")
-    parser.add_argument("--goal", default=DEFAULT_RESEARCH_GOAL)
-    parser.add_argument("--topic", default=DEFAULT_TOPIC)
-    parser.add_argument(
-        "--overwrite-existing",
-        action="store_true",
-        help="Replace existing settings and active goal; omitted by default for safety",
-    )
     return parser.parse_args()
 
 
@@ -435,10 +433,11 @@ if __name__ == "__main__":
 
 
 __all__ = [
-    "ACTIVE_TOPIC_LIMIT",
-    "DEFAULT_RESEARCH_GOAL",
-    "PROFILE_CATEGORIES",
+    "DEFAULT_FETCH_TIME",
+    "DEFAULT_NOTIFICATION_TIME",
+    "DEFAULT_TIMEZONE",
+    "OWNER_PROFILE_SEED",
     "ProfileBootstrapError",
     "ProfileBootstrapResult",
-    "bootstrap_user_profile",
+    "bootstrap_owner_profile",
 ]

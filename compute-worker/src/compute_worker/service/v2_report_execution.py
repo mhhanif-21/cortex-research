@@ -44,7 +44,10 @@ class V2ReportExecutionService:
         remaining_seconds = (context.deadline - datetime.now(timezone.utc)).total_seconds()
         if remaining_seconds <= 0:
             return JobOutcome.RETRYABLE
+        provider = getattr(self._graph, "_provider", None)
         try:
+            if hasattr(provider, "prepare_job"):
+                await provider.prepare_job(job)
             result = await asyncio.wait_for(
                 self._graph.execute(
                     paper=paper, controlled_asset_urls=dict(controlled_asset_urls)
@@ -55,6 +58,9 @@ class V2ReportExecutionService:
             # The queue records this as one retryable attempt; the graph has
             # no opportunity to publish a partial result.
             return JobOutcome.RETRYABLE
+        finally:
+            if hasattr(provider, "release_job"):
+                provider.release_job(job)
         if result.status != "SUCCEEDED":
             # LeaseManager owns the persisted same-day retry window.  A source
             # rejection is terminal for this job shape; provider, budget, and

@@ -8,6 +8,8 @@ class ClientRuntimeConfig {
     required this.supabaseUrl,
     required this.supabaseAnonKey,
     required this.androidApplicationId,
+    this.runtimeMode = 'production',
+    this.repositoryBinding = 'core-http',
   });
 
   factory ClientRuntimeConfig.fromEnvironment() {
@@ -16,6 +18,14 @@ class ClientRuntimeConfig {
       supabaseUrl: String.fromEnvironment('SUPABASE_URL'),
       supabaseAnonKey: String.fromEnvironment('SUPABASE_ANON_KEY'),
       androidApplicationId: String.fromEnvironment('ANDROID_APPLICATION_ID'),
+      runtimeMode: String.fromEnvironment(
+        'CLIENT_RUNTIME_MODE',
+        defaultValue: 'production',
+      ),
+      repositoryBinding: String.fromEnvironment(
+        'CLIENT_REPOSITORY_BINDING',
+        defaultValue: 'core-http',
+      ),
     );
   }
 
@@ -23,15 +33,25 @@ class ClientRuntimeConfig {
   final String supabaseUrl;
   final String supabaseAnonKey;
   final String androidApplicationId;
+  final String runtimeMode;
+  final String repositoryBinding;
 
   bool get hasAuthConfiguration =>
       _isConfiguredUrl(supabaseUrl) && supabaseAnonKey.trim().isNotEmpty;
 
   bool get hasCoreConfiguration => _isConfiguredUrl(coreApiBaseUrl);
 
-  bool get isProductionReady => hasAuthConfiguration && hasCoreConfiguration;
+  bool get isProductionReady =>
+      validationError == null && hasAuthConfiguration && hasCoreConfiguration;
 
   String? get validationError {
+    final mode = runtimeMode.trim().toLowerCase();
+    if (!const <String>{'local', 'test', 'production'}.contains(mode)) {
+      return 'CLIENT_RUNTIME_MODE tidak valid.';
+    }
+    if (mode == 'production' && _isForbiddenProductionBinding(repositoryBinding)) {
+      return 'CLIENT_REPOSITORY_BINDING tidak boleh memakai mock/fake/in-memory di production.';
+    }
     if (!hasCoreConfiguration) {
       return 'CORE_API_BASE_URL belum dikonfigurasi.';
     }
@@ -59,5 +79,19 @@ class ClientRuntimeConfig {
         uri.host == '127.0.0.1' ||
         uri.host == 'host.docker.internal';
     return scheme == 'https' || (scheme == 'http' && localDevelopmentHost);
+  }
+
+  static bool _isForbiddenProductionBinding(String value) {
+    final normalized = value.trim().toLowerCase();
+    if (normalized.isEmpty) return true;
+    return const <String>[
+      'mock',
+      'fake',
+      'inmemory',
+      'in_memory',
+      'demo',
+      'fixture',
+      'placeholder',
+    ].any(normalized.contains);
   }
 }

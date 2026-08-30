@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import os
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import asyncpg
 
 from contracts.auth import MembershipStatus, Principal, Role, TenantScope
+from contracts.runtime_guard import (
+    ProductionBindingConfigurationError,
+    validate_production_binding,
+)
 from core_service.api.dependencies import (
     MembershipRepository,
     SupabaseTokenVerifier,
@@ -25,11 +29,30 @@ from core_service.domain.report_pipeline_repository import (
     set_report_pipeline_repo,
 )
 from core_service.domain.settings_repository import set_settings_repo
+from core_service.domain.paper_repository import set_paper_read_repo
+from core_service.domain.triage_service import PersistentTriageService, set_triage_service
+from core_service.infrastructure.paper_runtime import AsyncpgPaperRepository
+from core_service.infrastructure.triage_runtime import AsyncpgTriageRepository
 from core_service.infrastructure.settings_runtime import AsyncpgSettingsRepository
+from core_service.infrastructure.configuration_runtime import (
+    AsyncpgConfigurationRepository,
+    set_configuration_repo,
+)
+from core_service.infrastructure.notification_runtime import AsyncpgNotificationRepository, set_notification_repo
+from core_service.infrastructure.model_route_runtime import AsyncpgModelRouteRepository, set_model_route_repo
 
 
 class RuntimeConfigurationError(RuntimeError):
     """Raised when a database-backed runtime is missing required settings."""
+
+
+_DURABLE_CAPABILITY_BINDINGS = {
+    "papers": "asyncpg-paper-daily",
+    "triage": "asyncpg-triage-audit",
+    "settings": "asyncpg-settings-configuration",
+    "library": "asyncpg-report-library-notifications",
+    "model-routes": "asyncpg-model-routes",
+}
 
 
 class AsyncpgMembershipRepository(MembershipRepository):
@@ -80,6 +103,65 @@ def _runtime_mode() -> str:
     return mode
 
 
+def core_runtime_mode() -> str:
+    """Expose the validated runtime mode to the application composition root."""
+    return _runtime_mode()
+
+
+def enabled_core_capabilities() -> frozenset[str]:
+    """Return explicitly configured production capabilities without a permissive default."""
+    raw = os.getenv("CORE_ENABLED_CAPABILITIES", "")
+    return frozenset(part.strip().lower() for part in raw.split(",") if part.strip())
+
+
+def validate_core_runtime_configuration() -> None:
+    """Reject non-production Core adapter selection before startup opens resources.
+
+    ``CORE_REPOSITORY_BINDING`` is an adapter identifier, never a connection
+    string or credential.  Later F134 repository tasks will bind the concrete
+    Supabase/PostgreSQL adapters behind this fail-closed boundary.
+    """
+
+    mode = _runtime_mode()
+    try:
+        validate_production_binding(
+            runtime_mode=mode,
+            binding_name="CORE_REPOSITORY_BINDING",
+            binding_value=os.getenv("CORE_REPOSITORY_BINDING", ""),
+        )
+        validate_production_binding(
+            runtime_mode=mode,
+            binding_name="CORE_PROVIDER_MODE",
+            binding_value=os.getenv("CORE_PROVIDER_MODE", ""),
+        )
+    except ProductionBindingConfigurationError as exc:
+        raise RuntimeConfigurationError(str(exc)) from exc
+    if mode != "production":
+        return
+
+    capabilities = enabled_core_capabilities()
+    if not capabilities:
+        raise RuntimeConfigurationError("CORE_ENABLED_CAPABILITIES must explicitly enable durable capabilities")
+    unknown = capabilities.difference(_DURABLE_CAPABILITY_BINDINGS)
+    if unknown:
+        raise RuntimeConfigurationError(
+            f"active Core capability has no durable adapter binding: {', '.join(sorted(unknown))}"
+        )
+    repository_bindings = {
+        value.strip().casefold()
+        for value in os.getenv("CORE_REPOSITORY_BINDING", "").split(",")
+        if value.strip()
+    }
+    for capability in capabilities:
+        expected_binding = _DURABLE_CAPABILITY_BINDINGS[capability]
+        if expected_binding not in repository_bindings:
+            raise RuntimeConfigurationError(
+                f"active Core capability '{capability}' requires {expected_binding}"
+            )
+    if os.getenv("CORE_PROVIDER_MODE", "").strip().casefold() != "disabled":
+        raise RuntimeConfigurationError("CORE_PROVIDER_MODE must be disabled when no provider capability is enabled")
+
+
 async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
     """Bind Core auth and report persistence when DATABASE_URL is configured.
 
@@ -89,11 +171,12 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
     token expiry.
     """
 
+    mode = _runtime_mode()
+    validate_core_runtime_configuration()
     if auth_deps_configured():
         return None
 
     database_url = os.getenv("DATABASE_URL", "").strip()
-    mode = _runtime_mode()
     if not database_url:
         if mode == "production":
             raise RuntimeConfigurationError("DATABASE_URL is required in production runtime")
@@ -109,8 +192,19 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
         issuer = f"{supabase_url.rstrip('/')}/auth/v1"
 
     pool = await asyncpg.create_pool(database_url)
-    set_report_pipeline_repo(AsyncpgReportPipelineRepository(pool))
-    set_settings_repo(AsyncpgSettingsRepository(pool))
+    if "papers" in enabled_core_capabilities():
+        set_paper_read_repo(AsyncpgPaperRepository(pool))
+    if "triage" in enabled_core_capabilities():
+        triage_repository = AsyncpgTriageRepository(pool, _required_setting("UNDO_SECRET_KEY"))
+        set_triage_service(PersistentTriageService(triage_repository, uuid4))
+    if "library" in enabled_core_capabilities():
+        set_report_pipeline_repo(AsyncpgReportPipelineRepository(pool))
+        set_notification_repo(AsyncpgNotificationRepository(pool))
+    if "settings" in enabled_core_capabilities():
+        set_settings_repo(AsyncpgSettingsRepository(pool))
+        set_configuration_repo(AsyncpgConfigurationRepository(pool))
+    if "model-routes" in enabled_core_capabilities():
+        set_model_route_repo(AsyncpgModelRouteRepository(pool))
     set_auth_deps(
         SupabaseTokenVerifier(
             jwt_secret=jwt_secret,
@@ -129,14 +223,24 @@ def reset_core_runtime() -> None:
     """Restore dependency-injection defaults after a managed app lifespan."""
 
     set_auth_deps(None, None)
+    set_paper_read_repo(None)
+    set_triage_service(None)
     set_report_pipeline_repo(None)
+    set_notification_repo(None)
     set_settings_repo(None)
+    set_configuration_repo(None)
+    set_model_route_repo(None)
 
 
 __all__ = [
     "AsyncpgMembershipRepository",
+    "AsyncpgPaperRepository",
     "AsyncpgSettingsRepository",
+    "AsyncpgConfigurationRepository",
     "RuntimeConfigurationError",
     "configure_core_runtime_from_environment",
+    "core_runtime_mode",
+    "enabled_core_capabilities",
     "reset_core_runtime",
+    "validate_core_runtime_configuration",
 ]

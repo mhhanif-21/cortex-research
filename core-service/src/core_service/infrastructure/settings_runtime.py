@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from datetime import time
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from contracts.api.v1 import UserSettings, UserSettingsPatch
 from core_service.domain.settings_repository import ConflictError, SettingsRepository
@@ -19,6 +19,7 @@ from core_service.domain.settings_repository import ConflictError, SettingsRepos
 DEFAULT_TIMEZONE = "Asia/Jakarta"
 DEFAULT_FETCH_TIME = "08:00"
 DEFAULT_NOTIFICATION_TIME = "09:00"
+DEFAULT_REMINDER_TIME = "10:00"
 DEFAULT_CATEGORY = "machine-learning"
 
 
@@ -67,7 +68,8 @@ def _default_settings() -> UserSettings:
         timezone=DEFAULT_TIMEZONE,
         fetch_time=DEFAULT_FETCH_TIME,
         notification_time=DEFAULT_NOTIFICATION_TIME,
-        generation_config={"category": DEFAULT_CATEGORY},
+        reminder_time=DEFAULT_REMINDER_TIME,
+        generation_config={"category": DEFAULT_CATEGORY, "min_reports": 1, "max_reports": 4},
         personalization_config={"training_help": True},
         version=1,
     )
@@ -78,6 +80,7 @@ def _settings_from_row(row: Any) -> UserSettings:
         timezone=str(row["timezone"]),
         fetch_time=_format_time(row["fetch_time"]),
         notification_time=_format_time(row["notification_time"]),
+        reminder_time=_format_time(row["reminder_time"]),
         generation_config=_json_object(row["generation_config"]),
         personalization_config=_json_object(row["personalization_config"]),
         version=int(row["version"]),
@@ -89,7 +92,7 @@ class AsyncpgSettingsRepository(SettingsRepository):
 
     _SELECT = """
         SELECT timezone, fetch_time, notification_time,
-               generation_config, personalization_config, version
+               reminder_time, generation_config, personalization_config, version
         FROM user_settings
         WHERE tenant_id = $1 AND user_id = $2
     """
@@ -119,9 +122,9 @@ class AsyncpgSettingsRepository(SettingsRepository):
                     """
                     INSERT INTO user_settings
                         (id, tenant_id, user_id, timezone, fetch_time,
-                         notification_time, generation_config,
+                         notification_time, reminder_time, generation_config,
                          personalization_config, version)
-                    VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, 1)
+                    VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, 1)
                     ON CONFLICT (tenant_id, user_id) DO NOTHING
                     """,
                     tenant_uuid,
@@ -129,7 +132,8 @@ class AsyncpgSettingsRepository(SettingsRepository):
                     DEFAULT_TIMEZONE,
                     _parse_hhmm(DEFAULT_FETCH_TIME, "fetch_time"),
                     _parse_hhmm(DEFAULT_NOTIFICATION_TIME, "notification_time"),
-                    json.dumps({"category": DEFAULT_CATEGORY}),
+                    _parse_hhmm(DEFAULT_REMINDER_TIME, "reminder_time"),
+                    json.dumps({"category": DEFAULT_CATEGORY, "min_reports": 1, "max_reports": 4}),
                     json.dumps({"training_help": True}),
                 )
                 row = await conn.fetchrow(
@@ -150,6 +154,7 @@ class AsyncpgSettingsRepository(SettingsRepository):
                     fetch_time=patch.fetch_time or current.fetch_time,
                     notification_time=patch.notification_time
                     or current.notification_time,
+                    reminder_time=patch.reminder_time or current.reminder_time,
                     generation_config=(
                         patch.generation_config
                         if patch.generation_config is not None
@@ -162,27 +167,32 @@ class AsyncpgSettingsRepository(SettingsRepository):
                     ),
                     version=current.version + 1,
                 )
+                if next_settings.model_dump(exclude={"version"}) == current.model_dump(exclude={"version"}):
+                    return current
                 fetch_time = _parse_hhmm(next_settings.fetch_time, "fetch_time")
                 notification_time = _parse_hhmm(
                     next_settings.notification_time, "notification_time"
                 )
+                reminder_time = _parse_hhmm(next_settings.reminder_time, "reminder_time")
                 updated = await conn.fetchrow(
                     """
                     UPDATE user_settings
                     SET timezone = $1,
                         fetch_time = $2,
                         notification_time = $3,
-                        generation_config = $4::jsonb,
-                        personalization_config = $5::jsonb,
+                        reminder_time = $4,
+                        generation_config = $5::jsonb,
+                        personalization_config = $6::jsonb,
                         updated_at = now(),
-                        version = $6
-                    WHERE tenant_id = $7 AND user_id = $8
-                    RETURNING timezone, fetch_time, notification_time,
+                        version = $7
+                    WHERE tenant_id = $8 AND user_id = $9
+                    RETURNING timezone, fetch_time, notification_time, reminder_time,
                               generation_config, personalization_config, version
                     """,
                     next_settings.timezone,
                     fetch_time,
                     notification_time,
+                    reminder_time,
                     json.dumps(next_settings.generation_config)
                     if next_settings.generation_config is not None
                     else None,
@@ -195,6 +205,17 @@ class AsyncpgSettingsRepository(SettingsRepository):
                 )
                 if updated is None:
                     raise RuntimeError("user settings update was not persisted")
+                for schedule_name in ("fetch", "notification", "reminder"):
+                    await conn.execute(
+                        "INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,"
+                        "contract_version,status,next_attempt_at) VALUES($1,$2,$3,'settings.reschedule',$4,$5,'1.0',"
+                        "'queued',now()) ON CONFLICT (user_id,job_type,business_key,idempotency_key) DO NOTHING",
+                        uuid4(),
+                        tenant_uuid,
+                        user_uuid,
+                        schedule_name,
+                        f"settings-v{next_settings.version}-{schedule_name}",
+                    )
                 return _settings_from_row(updated)
 
 

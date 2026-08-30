@@ -56,11 +56,20 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    # Pydantic may place the original ValueError object in ``ctx.error``.
+    # Error envelopes must remain JSON-safe and never expose implementation
+    # objects while returning the validation result to the route client.
+    errors = []
+    for item in exc.errors():
+        safe_item = dict(item)
+        # ``ctx`` can retain a Python exception object (not JSON serializable).
+        safe_item.pop("ctx", None)
+        errors.append(safe_item)
     return ApiErrorMapper.to_response(
         error_code="VALIDATION_ERROR",
         message="Request validation failed",
         status_code=422,
-        details={"errors": exc.errors()}
+        details={"errors": errors}
     )
 
 

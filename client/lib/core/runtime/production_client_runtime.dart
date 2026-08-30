@@ -113,7 +113,7 @@ class ProductionClientRuntime {
         client: authenticatedClient,
         metadataFactory: metadata,
       ),
-      readerPreferencesRepository: InMemoryReaderPreferencesRepository(),
+      readerPreferencesRepository: UnavailableReaderPreferencesRepository(),
     );
   }
 
@@ -146,18 +146,18 @@ class ProductionClientRuntime {
   );
 }
 
-/// T03 keeps reader controls process-local until the encrypted offline store
-/// is implemented in the later client synchronization task.
-class InMemoryReaderPreferencesRepository
+/// F134 must not silently persist production preferences in process memory.
+/// A later client synchronization task replaces this fail-closed port with an
+/// encrypted durable implementation.
+class UnavailableReaderPreferencesRepository
     implements ReaderPreferencesRepository {
-  ReaderPreferences _saved = const ReaderPreferences();
+  @override
+  Future<ReaderPreferences> load() {
+    throw StateError('Reader preferences durable storage is not configured.');
+  }
 
   @override
-  Future<ReaderPreferences> load() async => _saved;
-
-  @override
-  Future<ReaderPreferences> save(ReaderPreferences preferences) async {
-    _saved = preferences;
-    return _saved;
+  Future<ReaderPreferences> save(ReaderPreferences preferences) {
+    throw StateError('Reader preferences durable storage is not configured.');
   }
 }

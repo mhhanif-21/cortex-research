@@ -1,15 +1,31 @@
 from .error_envelope import ErrorEnvelope, ErrorDetail
-from .settings import UserSettings, UserSettingsPatch
+from .settings import (
+    CategoryStatePatch,
+    GoalReplace,
+    TopicPlanCreate,
+    TopicReplace,
+    UserSettings,
+    UserSettingsPatch,
+)
 from .papers import Paper, PaperPage, DailyList, TriageRequest, TriageResult
 from .sync import SyncMutation, SyncBatch, SyncResult, SyncBatchResult
 from .jobs import Job
 from .report_pipeline import ReportListItem, ReportPage
+from .f134 import (
+    InactivityDecision, ManualArxivSubmission, ModelRoute, ModelRoutePatch, ModelRouteFallbackDecision, ModelRouteSet,
+    OnnxModelActivationCommand, OnnxModelManifest, OnnxModelUploadCommand,
+    OwnerProfileSeedManifest, PrivateVisualAssetMetadata,
+)
 
 __all__ = [
     "ErrorEnvelope",
     "ErrorDetail",
     "UserSettings",
     "UserSettingsPatch",
+    "GoalReplace",
+    "CategoryStatePatch",
+    "TopicReplace",
+    "TopicPlanCreate",
     "Paper",
     "PaperPage",
     "DailyList",
@@ -22,4 +38,7 @@ __all__ = [
     "Job",
     "ReportListItem",
     "ReportPage",
+    "InactivityDecision", "ManualArxivSubmission", "ModelRoute", "ModelRoutePatch", "ModelRouteFallbackDecision", "ModelRouteSet",
+    "OnnxModelActivationCommand", "OnnxModelManifest", "OnnxModelUploadCommand",
+    "OwnerProfileSeedManifest", "PrivateVisualAssetMetadata",
 ]

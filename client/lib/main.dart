@@ -1,6 +1,6 @@
 // Purpose: restore the production session before composing the Flutter app.
 // Boundary: incomplete build configuration starts signed out; it never falls
-// back to a fake session or embeds provider credentials in the client.
+// back to a non-production session or embeds provider credentials in the client.
 
 import 'package:flutter/material.dart';
 

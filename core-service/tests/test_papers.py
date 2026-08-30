@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core_service.app import create_app
-from core_service.domain.paper_repository import PaperRepository, set_paper_repo
+from core_service.domain.paper_repository import AsyncPaperReadRepository, set_paper_read_repo
 from contracts.api.v1 import Paper, PaperPage, DailyList
 from contracts.auth import Principal, TenantScope, Role, MembershipStatus
 from core_service.api.dependencies import set_auth_deps, TokenVerifier, MembershipRepository, InvalidTokenError
@@ -25,7 +25,7 @@ class FakeMembershipRepo(MembershipRepository):
             )
         return None
 
-class FakePaperRepo(PaperRepository):
+class FakePaperRepo(AsyncPaperReadRepository):
     def __init__(self):
         self.p1 = Paper(
             id="123e4567-e89b-12d3-a456-426614174000",
@@ -45,38 +45,32 @@ class FakePaperRepo(PaperRepository):
             items=[self.p1]
         )
 
-    def list_papers(self, tenant_id: str, cursor: str | None, page_size: int) -> PaperPage:
+    async def list_papers(self, tenant_id: str, user_id: str, cursor: str | None, page_size: int) -> PaperPage:
         return PaperPage(items=[self.p1], next_cursor=None)
         
-    def get_paper(self, tenant_id: str, paper_id: str) -> Paper | None:
+    async def get_paper(self, tenant_id: str, user_id: str, paper_id: str) -> Paper | None:
         if paper_id == self.p1.id:
             return self.p1
         return None
 
-    def get_daily_list(self, tenant_id: str, local_date: date) -> DailyList | None:
+    async def get_daily_list(self, tenant_id: str, user_id: str, local_date: date) -> DailyList | None:
         if local_date == self.dl1.local_date:
             return self.dl1
         return None
 
-    def save(self, paper):
-        pass
+    async def get_recent_rejected_papers(self, tenant_id: str, user_id: str, cursor: str | None, page_size: int):
+        return PaperPage(items=[], next_cursor=None)
 
-    def get_recent_rejected_papers(self, tenant_id: str, user_id: str, days: int = 7):
-        return []
-
-    def get_pending_papers(self, tenant_id: str, user_id: str):
-        return []
-
-    def get_paper_by_arxiv_id(self, tenant_id: str, arxiv_id: str):
-        return None
+    async def get_pending_papers(self, tenant_id: str, user_id: str, cursor: str | None, page_size: int):
+        return PaperPage(items=[], next_cursor=None)
 
 @pytest.fixture(autouse=True)
 def setup_deps():
     set_auth_deps(FakeTokenVerifier(), FakeMembershipRepo())
-    set_paper_repo(FakePaperRepo())
+    set_paper_read_repo(FakePaperRepo())
     yield
     set_auth_deps(None, None)
-    set_paper_repo(None)
+    set_paper_read_repo(None)
 
 client = TestClient(app)
 

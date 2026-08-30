@@ -1,0 +1,240 @@
+"""Versioned F134 contracts mirrored into the Core image build context."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+import re
+from typing import Literal
+from uuid import UUID
+
+from pydantic import ConfigDict, Field, field_validator, model_validator
+
+from ...validation import ContractBaseModel
+
+
+F134_CONTRACT_VERSION = "f134.v1"
+JAKARTA_TIMEZONE = "Asia/Jakarta"
+GEMINI_MODEL_IDS = (
+    "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash",
+)
+MODEL_ROUTE_KEYS = (
+    "daily.ranking", "inactivity.final_selection", "triage.proxy_interest_score",
+    "translation.fallback_batch", "category.description_suggestion", "category.similarity_warning",
+    "report.content_plan", "report.structure_plan", "report.write", "report.evaluate",
+    "report.repair", "report.signal",
+)
+OWNER_RESEARCH_GOAL = (
+    "Memantau perkembangan AI untuk memperluas pengetahuan, menemukan ide baru, "
+    "dan mengidentifikasi metode yang dapat diterapkan pada proyek."
+)
+OWNER_CATEGORY_NAMES = (
+    "RAG", "Graph-RAG", "Machine Learning", "NLP", "Computer Vision", "Agentic AI",
+    "Knowledge Graphs", "Explainable AI", "Federated Learning", "Transfer Learning",
+    "Fine-tuning", "System Design", "AI Safety", "AI Evaluation",
+)
+
+RouteKey = Literal[
+    "daily.ranking", "inactivity.final_selection", "triage.proxy_interest_score",
+    "translation.fallback_batch", "category.description_suggestion", "category.similarity_warning",
+    "report.content_plan", "report.structure_plan", "report.write", "report.evaluate",
+    "report.repair", "report.signal",
+]
+GeminiModelId = Literal[
+    "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash",
+]
+
+
+class F134ContractModel(ContractBaseModel):
+    """Base model for additive F134 HTTP JSON contracts."""
+
+    model_config = ConfigDict(extra="forbid", strict=False, populate_by_name=True)
+
+
+class ModelRoute(F134ContractModel):
+    """Ordered four-model capability route."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    route_key: RouteKey
+    model_order: tuple[GeminiModelId, GeminiModelId, GeminiModelId, GeminiModelId]
+    version: int = Field(default=1, ge=1)
+
+    @field_validator("model_order")
+    @classmethod
+    def require_distinct_allowlisted_models(cls, value):
+        if len(set(value)) != 4 or set(value) != set(GEMINI_MODEL_IDS):
+            raise ValueError("model_order must contain each allowlisted model exactly once")
+        return value
+
+
+class ModelRoutePatch(F134ContractModel):
+    """Owner mutation guarded by the version read from the persisted route."""
+
+    expected_version: int = Field(ge=1)
+    model_order: tuple[GeminiModelId, GeminiModelId, GeminiModelId, GeminiModelId]
+
+    @field_validator("model_order")
+    @classmethod
+    def require_distinct_allowlisted_models(cls, value):
+        if len(set(value)) != 4 or set(value) != set(GEMINI_MODEL_IDS):
+            raise ValueError("model_order must contain each allowlisted model exactly once")
+        return value
+
+
+class ModelRouteSet(F134ContractModel):
+    """Complete F134 route table."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    routes: tuple[ModelRoute, ...]
+
+    @field_validator("routes")
+    @classmethod
+    def require_exact_route_keys(cls, value):
+        route_keys = tuple(route.route_key for route in value)
+        if len(route_keys) != len(MODEL_ROUTE_KEYS) or set(route_keys) != set(MODEL_ROUTE_KEYS):
+            raise ValueError("routes must contain every F134 route key exactly once")
+        return value
+
+
+class ModelRouteFallbackDecision(F134ContractModel):
+    """Typed fallback eligibility for one failed model-route attempt."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    route_key: RouteKey
+    failure_kind: Literal[
+        "timeout", "http_408", "http_429", "http_5xx", "truncated_output",
+        "invalid_json", "schema_invalid", "credential", "permission",
+        "invalid_configuration", "cost_cap", "http_4xx",
+    ]
+    fallback_permitted: bool
+
+    @model_validator(mode="after")
+    def require_typed_fallback_policy(self):
+        retryable = {
+            "timeout", "http_408", "http_429", "http_5xx",
+            "truncated_output", "invalid_json", "schema_invalid",
+        }
+        if self.fallback_permitted != (self.failure_kind in retryable):
+            raise ValueError("fallback_permitted must match the F134 typed failure policy")
+        return self
+
+
+class InactivityDecision(F134ContractModel):
+    """Outcome for one Jakarta local day."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    tenant_id: UUID
+    user_id: UUID
+    local_date: date
+    timezone: Literal["Asia/Jakarta"] = JAKARTA_TIMEZONE
+    triage_decision_count: int = Field(ge=0)
+    is_inactive: bool
+
+    @model_validator(mode="after")
+    def require_consistent_inactivity_result(self):
+        if self.is_inactive != (self.triage_decision_count == 0):
+            raise ValueError("is_inactive must equal triage_decision_count == 0")
+        return self
+
+
+class ManualArxivSubmission(F134ContractModel):
+    """Manual Arxiv submission command before queueing."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    tenant_id: UUID
+    user_id: UUID
+    arxiv_input: str = Field(min_length=5, max_length=256)
+    withdrawn_confirmation: bool = False
+    idempotency_key: str = Field(min_length=16, max_length=128)
+
+    @field_validator("arxiv_input")
+    @classmethod
+    def require_arxiv_identifier_or_url(cls, value):
+        normalized = value.strip()
+        is_identifier = re.fullmatch(r"\d{4}\.\d{4,5}(?:v\d+)?", normalized) is not None
+        is_url = re.fullmatch(
+            r"https://arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?",
+            normalized,
+        ) is not None
+        if not normalized or not (is_identifier or is_url):
+            raise ValueError("arxiv_input must be an Arxiv identifier or https://arxiv.org URL")
+        return normalized
+
+
+class OwnerProfileSeedManifest(F134ContractModel):
+    """Immutable F134 owner bootstrap declaration."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    research_goal: str = OWNER_RESEARCH_GOAL
+    categories: tuple[str, ...] = OWNER_CATEGORY_NAMES
+    active_topic_slots: tuple[int, ...] = tuple(range(1, 11))
+
+    @model_validator(mode="after")
+    def require_owner_seed_shape(self):
+        if self.research_goal != OWNER_RESEARCH_GOAL or self.categories != OWNER_CATEGORY_NAMES:
+            raise ValueError("owner seed must match the approved F134 profile")
+        if self.active_topic_slots != tuple(range(1, 11)):
+            raise ValueError("only the first ten topic slots may be active")
+        return self
+
+
+class PrivateVisualAssetMetadata(F134ContractModel):
+    """Tenant-scoped private original-PDF visual metadata."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    asset_id: UUID
+    tenant_id: UUID
+    user_id: UUID
+    report_id: UUID
+    source_pdf_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    object_key: str = Field(min_length=12, max_length=512, pattern=r"^tenants/[0-9a-f-]+/")
+    content_type: Literal["image/png", "image/jpeg"]
+    visibility: Literal["private"] = "private"
+    created_at: datetime
+
+
+class OnnxModelManifest(F134ContractModel):
+    """Versioned ONNX metadata without model payload bytes."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    artifact_id: str = Field(min_length=1, max_length=128)
+    artifact_version: str = Field(min_length=1, max_length=64)
+    tenant_id: UUID
+    user_id: UUID
+    format: Literal["onnx"] = "onnx"
+    onnx_opset: int = Field(ge=1, le=22)
+    runtime: str = Field(pattern=r"^onnxruntime-1\.[0-9]+$")
+    input_schema_version: Literal["paper-interest-features.v1"]
+    embedding_model_version: str = Field(min_length=1, max_length=128)
+    output_schema_version: Literal["personalization-output.v1"]
+    sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    metrics_ref: str = Field(pattern=r"^private://")
+    created_at: datetime
+
+
+class OnnxModelUploadCommand(F134ContractModel):
+    """Quarantined ONNX upload plus mandatory manifest."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    tenant_id: UUID
+    user_id: UUID
+    upload_id: UUID
+    content_type: Literal["application/onnx"]
+    byte_size: int = Field(gt=0, le=256 * 1024 * 1024)
+    manifest: OnnxModelManifest
+
+    @model_validator(mode="after")
+    def require_matching_manifest_scope(self):
+        if (self.tenant_id, self.user_id) != (self.manifest.tenant_id, self.manifest.user_id):
+            raise ValueError("manifest tenant_id and user_id must match the upload scope")
+        return self
+
+
+class OnnxModelActivationCommand(F134ContractModel):
+    """Atomic per-user activation of a validated model artifact."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    tenant_id: UUID
+    user_id: UUID
+    artifact_id: str = Field(min_length=1, max_length=128)
+    artifact_version: str = Field(min_length=1, max_length=64)
+    expected_previous_assignment_version: int = Field(ge=0)

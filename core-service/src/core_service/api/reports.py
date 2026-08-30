@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Header, Path, Query
 from typing import Optional
+from datetime import datetime
 from uuid import UUID
 from contracts.api.v1.report_pipeline import (
     ReportArtifactRead,
@@ -12,8 +13,6 @@ from contracts.auth import MembershipStatus
 from contracts.context import RequestContext
 from core_service.api.dependencies import get_request_context
 from core_service.middleware.errors import ApplicationError
-from core_service.domain.library_service import LibraryService
-from core_service.domain.library import MockReportLibraryRepository
 from core_service.domain.report_pipeline_repository import (
     InvalidReportCursorError,
     ReportPipelineConflictError,
@@ -22,10 +21,6 @@ from core_service.domain.report_pipeline_repository import (
 )
 
 router = APIRouter(prefix="/v1/reports", tags=["reports"])
-
-# Dependency setup for router
-repo = MockReportLibraryRepository()
-service = LibraryService(repo)
 
 def get_tenant_id(ctx: RequestContext) -> str:
     if not ctx.principal:
@@ -42,6 +37,12 @@ def get_tenant_id(ctx: RequestContext) -> str:
 async def list_reports(
     cursor: Optional[str] = Query(None, max_length=512),
     page_size: int = Query(25, ge=1, le=100),
+    keyword: Optional[str] = Query(None, max_length=200),
+    contribution_type: Optional[str] = Query(None, max_length=100),
+    min_rating: Optional[int] = Query(None, ge=1, le=10),
+    category: Optional[str] = Query(None, max_length=100),
+    generated_from: Optional[datetime] = None,
+    generated_to: Optional[datetime] = None,
     ctx: RequestContext = Depends(get_request_context),
 ):
     """List committed v2 reports in the caller's tenant/user scope."""
@@ -53,6 +54,12 @@ async def list_reports(
             user_id=ctx.principal.user_id,
             cursor=cursor,
             page_size=page_size,
+            keyword=keyword,
+            contribution_type=contribution_type,
+            min_rating=min_rating,
+            category=category,
+            generated_from=generated_from,
+            generated_to=generated_to,
         )
     except InvalidReportCursorError as exc:
         raise ApplicationError(status_code=422, code="validation_error", message=str(exc)) from exc
@@ -121,19 +128,20 @@ async def get_report(
         raise ApplicationError(status_code=404, code="not_found", message=str(exc))
 
 @router.delete("/{report_id}", status_code=204)
-def delete_report(
-    report_id: str,
-    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
-    ctx: RequestContext = Depends(get_request_context)
-):
+async def delete_report(report_id: UUID, ctx: RequestContext = Depends(get_request_context)):
     try:
         tenant_id = get_tenant_id(ctx)
         user_id = ctx.principal.user_id
-        service.delete_report(
-            tenant_id=tenant_id,
-            user_id=user_id,
-            report_id=report_id
-        )
-    except ValueError as e:
+        await get_report_pipeline_repo().delete_report(tenant_id=tenant_id, user_id=user_id, report_id=report_id)
+    except ReportPipelineNotFoundError as e:
         raise ApplicationError(status_code=404, code="not_found", message=str(e))
-    # 204 No Content is returned on success
+
+
+@router.put("/{report_id}/rating")
+async def rate_report(report_id: UUID, score: int = Query(..., ge=1, le=10), ctx: RequestContext = Depends(get_request_context)):
+    tenant_id = get_tenant_id(ctx)
+    try:
+        saved = await get_report_pipeline_repo().rate_report(tenant_id=tenant_id, user_id=ctx.principal.user_id, report_id=report_id, score=score)
+    except ReportPipelineNotFoundError as exc:
+        raise ApplicationError(status_code=404, code="not_found", message=str(exc)) from exc
+    return {"report_id": str(report_id), "score": saved}

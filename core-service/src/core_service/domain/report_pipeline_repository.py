@@ -70,10 +70,22 @@ class ReportPipelineRepository(ABC):
 
     @abstractmethod
     async def list_reports(
-        self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int
+        self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int,
+        keyword: str | None = None, contribution_type: str | None = None,
+        min_rating: int | None = None, category: str | None = None,
+        generated_from: datetime | None = None, generated_to: datetime | None = None,
     ) -> ReportPage:
         pass
 
+    @abstractmethod
+    async def delete_report(self, *, tenant_id: str, user_id: str, report_id: UUID) -> None:
+        """Delete one scoped report and its database dependents."""
+        pass
+
+    @abstractmethod
+    async def rate_report(self, *, tenant_id: str, user_id: str, report_id: UUID, score: int) -> int:
+        """Persist an idempotent score in the inclusive 1..10 range."""
+        pass
 
 class InMemoryReportPipelineRepository(ReportPipelineRepository):
     """Deterministic local/test adapter; production is bound to Asyncpg at startup."""
@@ -131,7 +143,9 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
         return result
 
     async def list_reports(
-        self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int
+        self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int,
+        keyword: str | None = None, contribution_type: str | None = None, min_rating: int | None = None,
+        category: str | None = None, generated_from: datetime | None = None, generated_to: datetime | None = None,
     ) -> ReportPage:
         cursor_value = decode_report_cursor(cursor)
         reports = [
@@ -139,6 +153,9 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
             for (report_tenant, report_user, _), report in self._reports.items()
             if report_tenant == tenant_id and report_user == user_id
         ]
+        if keyword:
+            needle = keyword.casefold()
+            reports = [report for report in reports if needle in report.markdown_content.casefold()]
         reports.sort(key=lambda item: (item.generated_at, item.report_id), reverse=True)
         if cursor_value is not None:
             reports = [
@@ -180,6 +197,17 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
             report_id=report.report_id,
             updated_at=report.generated_at,
         )
+
+    async def delete_report(self, *, tenant_id: str, user_id: str, report_id: UUID) -> None:
+        if self._reports.pop((tenant_id, user_id, report_id), None) is None:
+            raise ReportPipelineNotFoundError("report not found")
+
+    async def rate_report(self, *, tenant_id: str, user_id: str, report_id: UUID, score: int) -> int:
+        if not 1 <= score <= 10:
+            raise ValueError("rating must be between 1 and 10")
+        if (tenant_id, user_id, report_id) not in self._reports:
+            raise ReportPipelineNotFoundError("report not found")
+        return score
 
 
 class AsyncpgReportPipelineRepository(ReportPipelineRepository):
@@ -329,7 +357,8 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
         )
 
     async def list_reports(
-        self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int
+        self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int,
+        keyword: str | None = None, contribution_type: str | None = None, min_rating: int | None = None,
     ) -> ReportPage:
         cursor_value = decode_report_cursor(cursor)
         tenant_uuid = UUID(tenant_id)
@@ -353,8 +382,20 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
               AND r.content_markdown IS NOT NULL
         """
         args: list[object] = [tenant_uuid, user_uuid, PIPELINE_VERSION_HTML_SINGLE_PAPER_V2]
+        if keyword:
+            query += f" AND r.content_markdown ILIKE ${len(args)+1}\n"; args.append(f"%{keyword.strip()}%")
+        if contribution_type:
+            query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='contribution_type' AND ct.tag_code=${len(args)+1})\n"; args.append(contribution_type)
+        if category:
+            query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='category' AND ct.tag_code=${len(args)+1})\n"; args.append(category)
+        if min_rating is not None:
+            query += f" AND EXISTS (SELECT 1 FROM ratings rt WHERE rt.report_id=r.id AND rt.user_id=$2 AND rt.score >= ${len(args)+1})\n"; args.append(min_rating)
+        if generated_from is not None:
+            query += f" AND r.generated_at >= ${len(args)+1}\n"; args.append(generated_from)
+        if generated_to is not None:
+            query += f" AND r.generated_at <= ${len(args)+1}\n"; args.append(generated_to)
         if cursor_value is not None:
-            query += " AND (r.generated_at, r.id) < ($4, $5)\n"
+            query += f" AND (r.generated_at, r.id) < (${len(args)+1}, ${len(args)+2})\n"
             args.extend([cursor_value[0], cursor_value[1]])
         limit_position = len(args) + 1
         query += f" GROUP BY r.id ORDER BY r.generated_at DESC, r.id DESC LIMIT ${limit_position}"
@@ -382,6 +423,31 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
             last = selected[-1]
             next_cursor = encode_report_cursor(last["generated_at"], last["id"])
         return ReportPage(items=items, next_cursor=next_cursor)
+
+    async def delete_report(self, *, tenant_id: str, user_id: str, report_id: UUID) -> None:
+        """Reconcile existing PostgreSQL dependents before marking the report deleted."""
+        tenant, user = UUID(tenant_id), UUID(user_id)
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                found = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM reports WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND deleted_at IS NULL FOR UPDATE)", report_id, tenant, user)
+                if not found:
+                    raise ReportPipelineNotFoundError("report not found")
+                for table in ("ratings", "report_contribution_tags", "compressed_signals", "report_signals", "report_pipeline_artifacts"):
+                    await conn.execute(f"DELETE FROM {table} WHERE report_id=$1", report_id)
+                await conn.execute("UPDATE reports SET deleted_at=now(), updated_at=now(), version=version+1 WHERE id=$1 AND tenant_id=$2 AND user_id=$3", report_id, tenant, user)
+
+    async def rate_report(self, *, tenant_id: str, user_id: str, report_id: UUID, score: int) -> int:
+        """Upsert the sole rating row; a repeated score is idempotent."""
+        if not 1 <= score <= 10:
+            raise ValueError("rating must be between 1 and 10")
+        tenant, user = UUID(tenant_id), UUID(user_id)
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                found = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM reports WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND deleted_at IS NULL)", report_id, tenant, user)
+                if not found:
+                    raise ReportPipelineNotFoundError("report not found")
+                row = await conn.fetchrow("INSERT INTO ratings(id,tenant_id,user_id,report_id,score) VALUES($1,$2,$3,$4,$5) ON CONFLICT (user_id,report_id) DO UPDATE SET score=EXCLUDED.score,updated_at=now(),version=ratings.version+1 RETURNING score", uuid4(), tenant, user, report_id, score)
+                return int(row["score"])
 
 
 def _public_job_status(status: str) -> str:

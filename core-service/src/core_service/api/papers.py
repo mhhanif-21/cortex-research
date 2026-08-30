@@ -1,14 +1,19 @@
-from fastapi import APIRouter, Depends, Query, Path, Header
-from typing import Optional
-from datetime import date
-from contracts.api.v1 import Paper, PaperPage, DailyList, TriageRequest, TriageResult
+"""Legacy paper mutation routes, intentionally excluded from production in F134-T04."""
+
+from fastapi import APIRouter, Depends, Header, Path
+from uuid import UUID
+
+from contracts.api.v1 import TriageRequest, TriageResult
+from contracts.api.v1.papers import AuditEntry, TriageUndoRequest
 from contracts.context import RequestContext
-from .dependencies import get_request_context
-from ..domain.paper_repository import get_paper_repo
-from ..domain.triage_service import get_triage_service
-from ..middleware.errors import ApplicationError
+from core_service.api.dependencies import get_request_context
+from core_service.domain.triage_service import get_triage_service
+from core_service.infrastructure.triage_runtime import TriageConflictError, TriageNotFoundError, TriageUndoError
+from core_service.middleware.errors import ApplicationError
+
 
 router = APIRouter(prefix="/v1", tags=["papers"])
+
 
 def get_tenant_id(ctx: RequestContext) -> str:
     if not ctx.principal:
@@ -17,44 +22,6 @@ def get_tenant_id(ctx: RequestContext) -> str:
         raise ApplicationError(code="forbidden", message="No active tenant scope", status_code=403)
     return ctx.principal.scopes[0].tenant_id
 
-@router.get("/papers", response_model=PaperPage)
-def list_papers(
-    cursor: Optional[str] = Query(None),
-    page_size: int = Query(25, ge=1, le=100),
-    ctx: RequestContext = Depends(get_request_context)
-):
-    """
-    List papers for the active tenant.
-    Note: Paper ingestion is handled asynchronously via the worker service
-    and is out of scope for these read-only shell APIs.
-    """
-    tenant_id = get_tenant_id(ctx)
-    repo = get_paper_repo()
-    return repo.list_papers(tenant_id, cursor, page_size)
-
-@router.get("/papers/{paper_id}", response_model=Paper)
-def get_paper(
-    paper_id: str = Path(...),
-    ctx: RequestContext = Depends(get_request_context)
-):
-    tenant_id = get_tenant_id(ctx)
-    repo = get_paper_repo()
-    paper = repo.get_paper(tenant_id, paper_id)
-    if not paper:
-        raise ApplicationError(code="not_found", message="Paper not found", status_code=404)
-    return paper
-
-@router.get("/daily-lists/{local_date}", response_model=DailyList)
-def get_daily_list(
-    local_date: date = Path(...),
-    ctx: RequestContext = Depends(get_request_context)
-):
-    tenant_id = get_tenant_id(ctx)
-    repo = get_paper_repo()
-    daily_list = repo.get_daily_list(tenant_id, local_date)
-    if not daily_list:
-        raise ApplicationError(code="not_found", message="Daily list not found", status_code=404)
-    return daily_list
 
 @router.post("/papers/{paper_id}/triage", response_model=TriageResult)
 async def triage_paper(
@@ -62,23 +29,36 @@ async def triage_paper(
     paper_id: str = Path(...),
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
     x_correlation_id: str = Header(..., alias="X-Correlation-ID"),
-    ctx: RequestContext = Depends(get_request_context)
+    ctx: RequestContext = Depends(get_request_context),
 ):
-    """
-    Apply a triage decision to a paper.
-    Validations for idempotency and correlation headers are enforced.
-    Actual paper state transitions will be implemented in the domain service in Sprint 4.
-    """
+    """Apply a triage decision through the legacy capability during local/test runs."""
     tenant_id = get_tenant_id(ctx)
-    user_id = ctx.principal.user_id
-    service = get_triage_service()
-    
-    # We pass idempotency_key explicitly or rely on ctx.idempotency_key
-    # since we validated it via Header(...)
-    return await service.triage_paper(
-        tenant_id=tenant_id,
-        user_id=user_id,
-        paper_id=paper_id,
-        request=request,
-        idempotency_key=idempotency_key
-    )
+    try:
+        return await get_triage_service().triage_paper(tenant_id=tenant_id, user_id=ctx.principal.user_id, paper_id=paper_id, request=request, idempotency_key=idempotency_key)
+    except TriageNotFoundError as exc:
+        raise ApplicationError(code="not_found", message="Paper not found", status_code=404) from exc
+    except TriageConflictError as exc:
+        raise ApplicationError(code="conflict", message=str(exc), status_code=409) from exc
+    except ValueError as exc:
+        raise ApplicationError(code="validation_error", message=str(exc), status_code=422) from exc
+
+
+@router.post("/papers/{paper_id}/triage/undo", status_code=204)
+async def undo_triage_paper(request: TriageUndoRequest, paper_id: str, ctx: RequestContext = Depends(get_request_context)):
+    """Undo a signed decision only within its bounded server-side window."""
+    try:
+        await get_triage_service().undo_triage(get_tenant_id(ctx), ctx.principal.user_id, paper_id, request.undo_token)
+    except TriageUndoError as exc:
+        raise ApplicationError(code="conflict", message=str(exc), status_code=409) from exc
+    except TriageConflictError as exc:
+        raise ApplicationError(code="conflict", message=str(exc), status_code=409) from exc
+
+
+@router.get("/audit/triage", response_model=list[AuditEntry])
+async def list_triage_audit(ctx: RequestContext = Depends(get_request_context)):
+    """Return the active caller's redacted, retained 30-day triage audit events."""
+    repository = getattr(get_triage_service(), "_repository", None)
+    if repository is None:
+        raise ApplicationError(code="unavailable", message="Triage audit is not configured", status_code=503)
+    rows = await repository.list_audit(tenant_id=get_tenant_id(ctx), user_id=ctx.principal.user_id)
+    return [AuditEntry(id=str(row["id"]), event_type=str(row["event_type"]), entity_type=row["entity_type"], entity_id=row["entity_id"], reason=row["reason"], metadata=row["metadata"] or {}, created_at=row["created_at"]) for row in rows]

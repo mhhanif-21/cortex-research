@@ -89,7 +89,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
           widget.productionRuntime?.readerPreferencesRepository ??
           (widget.enableLocalFallback
               ? FakeReaderPreferencesRepository()
-              : InMemoryReaderPreferencesRepository()),
+              : UnavailableReaderPreferencesRepository()),
     );
     _legacyReaderRepository =
         widget.legacyReaderRepository ??

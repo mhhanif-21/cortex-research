@@ -39,3 +39,15 @@ class TriageResult(BaseModel):
     score_source: Optional[str] = None
     version: int
     undo_token: Optional[str] = None
+
+class TriageUndoRequest(BaseModel):
+    undo_token: str = Field(min_length=16, max_length=1024)
+
+class AuditEntry(BaseModel):
+    id: str
+    event_type: str
+    entity_type: Optional[str] = None
+    entity_id: Optional[str] = None
+    reason: Optional[str] = None
+    metadata: dict = Field(default_factory=dict)
+    created_at: datetime

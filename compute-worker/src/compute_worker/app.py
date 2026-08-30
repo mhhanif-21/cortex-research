@@ -49,6 +49,17 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
     """
 
     router = JobRouter()
+    if os.getenv("WORKER_RUNTIME_MODE", "local").strip().casefold() == "production":
+        from compute_worker.service.daily_discovery_handler import DailyDiscoveryJobHandler
+
+        if pool_provider is None:
+            async def pool_provider():
+                return await get_db_pool()
+        daily_handler = DailyDiscoveryJobHandler(pool_provider)
+        router.register("daily_fetch", daily_handler)
+        router.register("rank_candidates", daily_handler)
+        return router
+
     lineage_repository = FilesystemLlmCallLogRepository.from_environment()
     lineage_logger = LlmCallLogger(lineage_repository)
     provider = LoggedReportGenerationPort(

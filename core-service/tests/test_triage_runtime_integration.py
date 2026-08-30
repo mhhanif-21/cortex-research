@@ -1,0 +1,67 @@
+"""PostgreSQL integration tests for F134-T05 durable triage transactions."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+import asyncpg
+import pytest
+import pytest_asyncio
+
+from contracts.api.v1.papers import TriageRequest
+from core_service.infrastructure.triage_runtime import AsyncpgTriageRepository, TriageConflictError, TriageUndoError
+
+
+@pytest_asyncio.fixture
+async def pool():
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=4)
+    try:
+        await pool.execute("TRUNCATE TABLE job_queue, audit_log, training_examples, exclusions, triage_decisions, papers RESTART IDENTITY CASCADE")
+        yield pool
+    finally:
+        await pool.close()
+
+
+async def _paper(pool, tenant, user):
+    paper = uuid4()
+    await pool.execute("INSERT INTO papers (id,tenant_id,user_id,arxiv_id,source_revision,title,authors,abstract_en,published_at,status) VALUES ($1,$2,$3,'2608.00001','v1','paper','[]'::jsonb,'abstract',now(),'pending_triage')", paper, tenant, user)
+    return paper
+
+
+@pytest.mark.asyncio
+async def test_first_write_wins_append_only_and_proxy_job(pool):
+    tenant, user = uuid4(), uuid4()
+    paper = await _paper(pool, tenant, user)
+    now = datetime(2026, 8, 30, tzinfo=timezone.utc)
+    repo = AsyncpgTriageRepository(pool, str(uuid4()), now=lambda: now)
+    first, second = await asyncio.gather(
+        repo.apply(tenant_id=str(tenant), user_id=str(user), paper_id=str(paper), request=TriageRequest(action="reject"), idempotency_key="first", correlation_id=uuid4()),
+        repo.apply(tenant_id=str(tenant), user_id=str(user), paper_id=str(paper), request=TriageRequest(action="defer"), idempotency_key="second", correlation_id=uuid4()),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(value, TriageConflictError) for value in (first, second)) == 1
+    assert await pool.fetchval("SELECT count(*) FROM triage_decisions") == 1
+    assert await pool.fetchval("SELECT count(*) FROM exclusions") == 1
+    assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='triage.proxy_interest_score'") == 1
+
+
+@pytest.mark.asyncio
+async def test_manual_score_undo_and_retained_audit_use_injected_clock(pool):
+    tenant, user = uuid4(), uuid4()
+    paper = await _paper(pool, tenant, user)
+    await pool.execute("INSERT INTO user_settings (id,tenant_id,user_id,timezone,fetch_time,notification_time,personalization_config) VALUES ($1,$2,$3,'Asia/Jakarta','08:00','09:00','{\"training_help\": true}'::jsonb)", uuid4(), tenant, user)
+    current = datetime(2026, 8, 30, tzinfo=timezone.utc)
+    repo = AsyncpgTriageRepository(pool, str(uuid4()), now=lambda: current)
+    result = await repo.apply(tenant_id=str(tenant), user_id=str(user), paper_id=str(paper), request=TriageRequest(action="defer", interest_score=8), idempotency_key="manual", correlation_id=uuid4())
+    assert result.score_source == "manual" and result.interest_score == 8
+    await repo.undo(tenant_id=str(tenant), user_id=str(user), paper_id=str(paper), undo_token=result.undo_token, correlation_id=uuid4())
+    assert await pool.fetchval("SELECT status::text FROM papers WHERE id=$1", paper) == "pending_triage"
+    await pool.execute("INSERT INTO audit_log (id,tenant_id,user_id,event_type,created_at,updated_at) VALUES ($1,$2,$3,'old',$4,$4)", uuid4(), tenant, user, current - timedelta(days=31))
+    await repo.apply(tenant_id=str(tenant), user_id=str(user), paper_id=str(paper), request=TriageRequest(action="defer", interest_score=9), idempotency_key="again", correlation_id=uuid4())
+    assert all(row["event_type"] != "old" for row in await repo.list_audit(tenant_id=str(tenant), user_id=str(user)))
+    expired = AsyncpgTriageRepository(pool, str(uuid4()), now=lambda: current + timedelta(seconds=61))
+    with pytest.raises(TriageUndoError):
+        await expired.undo(tenant_id=str(tenant), user_id=str(user), paper_id=str(paper), undo_token=result.undo_token, correlation_id=uuid4())

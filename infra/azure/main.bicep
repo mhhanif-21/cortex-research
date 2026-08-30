@@ -52,6 +52,12 @@ param coreAppName string = 'cortex-core'
 @description('Worker Container Apps Job name.')
 param workerJobName string = 'cortex-worker'
 
+@description('One-time owner profile bootstrap Job name.')
+param ownerBootstrapJobName string = 'cortex-owner-bootstrap'
+
+@description('Creates the bounded owner bootstrap Job. Keep false except during the F134-T03 production bootstrap.')
+param deployOwnerBootstrapJob bool = false
+
 @description('Core repository name inside the provisioned ACR.')
 param coreImageRepository string = 'core-service'
 
@@ -59,6 +65,11 @@ param coreImageRepository string = 'core-service'
 @minLength(71)
 @maxLength(71)
 param coreImageDigest string = 'sha256:0000000000000000000000000000000000000000000000000000000000000000'
+
+@description('One-time owner bootstrap image digest. Must be the verified F134-T03 Core image when the Job is enabled.')
+@minLength(71)
+@maxLength(71)
+param ownerBootstrapImageDigest string = 'sha256:0000000000000000000000000000000000000000000000000000000000000000'
 
 @description('Worker repository name inside the provisioned ACR.')
 param workerImageRepository string = 'compute-worker'
@@ -218,8 +229,11 @@ module workloads 'modules/workloads.bicep' = {
     deployWorkloads: deployWorkloads
     coreAppName: coreAppName
     workerJobName: workerJobName
+    ownerBootstrapJobName: ownerBootstrapJobName
+    deployOwnerBootstrapJob: deployOwnerBootstrapJob
     coreImageRepository: coreImageRepository
     coreImageDigest: coreImageDigest
+    ownerBootstrapImageDigest: ownerBootstrapImageDigest
     workerImageRepository: workerImageRepository
     workerImageDigest: workerImageDigest
     containerAppsEnvironmentId: foundation.outputs.containerAppsEnvironmentId

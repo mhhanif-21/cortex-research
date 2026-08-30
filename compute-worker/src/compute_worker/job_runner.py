@@ -15,6 +15,10 @@ import uuid
 
 import asyncpg
 
+from contracts.runtime_guard import (
+    ProductionBindingConfigurationError,
+    validate_production_binding,
+)
 from compute_worker.app import get_job_router
 from compute_worker.repository.job_repository import WorkerJobRepository
 from compute_worker.service.lease_manager import LeaseManager
@@ -22,6 +26,50 @@ from compute_worker.service.lease_manager import LeaseManager
 LOGGER = logging.getLogger(__name__)
 DEFAULT_MAX_WAKE_JOBS = 5
 MAX_ALLOWED_WAKE_JOBS = 100
+
+
+def validate_worker_runtime_configuration() -> None:
+    """Fail closed when production selects a test provider or repository.
+
+    The Worker keeps test doubles injectable through the router in test mode.
+    Production requires explicit non-test identifiers before opening its pool.
+    """
+
+    mode = os.getenv("WORKER_RUNTIME_MODE", "local")
+    try:
+        validate_production_binding(
+            runtime_mode=mode,
+            binding_name="WORKER_REPOSITORY_BINDING",
+            binding_value=os.getenv("WORKER_REPOSITORY_BINDING", ""),
+        )
+        validate_production_binding(
+            runtime_mode=mode,
+            binding_name="PROVIDER_MODE",
+            binding_value=os.getenv("PROVIDER_MODE", ""),
+        )
+    except ProductionBindingConfigurationError as exc:
+        raise RuntimeError(str(exc)) from exc
+    if mode.strip().casefold() == "production":
+        bindings = {
+            value.strip().casefold()
+            for value in os.getenv("WORKER_REPOSITORY_BINDING", "").split(",")
+            if value.strip()
+        }
+        if "asyncpg-job-queue-daily-discovery" not in bindings:
+            raise RuntimeError(
+                "production daily discovery requires asyncpg-job-queue-daily-discovery"
+            )
+        if os.getenv("PROVIDER_MODE", "").strip().casefold() != "gemini":
+            raise RuntimeError("production daily discovery requires PROVIDER_MODE=gemini")
+        capabilities = {
+            value.strip().casefold()
+            for value in os.getenv("WORKER_ENABLED_CAPABILITIES", "").split(",")
+            if value.strip()
+        }
+        if capabilities != {"daily-discovery"}:
+            raise RuntimeError(
+                "production worker must explicitly enable only daily-discovery"
+            )
 
 
 def read_max_wake_jobs() -> int:
@@ -59,6 +107,7 @@ async def run_once() -> int:
         ValueError: If the configured batch size is outside the safety bound.
     """
 
+    validate_worker_runtime_configuration()
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
         raise RuntimeError("DATABASE_URL environment variable is not set")

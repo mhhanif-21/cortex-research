@@ -180,11 +180,30 @@ class DefaultTriageService(TriageService):
 _triage_service: Optional[TriageService] = None
 
 def get_triage_service() -> TriageService:
-    global _triage_service
-    if not _triage_service:
-        _triage_service = DefaultTriageService()
+    if _triage_service is None:
+        raise RuntimeError("TriageService is not configured")
     return _triage_service
 
 def set_triage_service(service: Optional[TriageService]):
     global _triage_service
     _triage_service = service
+
+
+class PersistentTriageService(TriageService):
+    """Production facade over the Asyncpg T05 transaction repository."""
+
+    def __init__(self, repository, correlation_id) -> None:
+        self._repository = repository
+        self._correlation_id = correlation_id
+
+    async def triage_paper(self, tenant_id: str, user_id: str, paper_id: str, request: TriageRequest, idempotency_key: str) -> TriageResult:
+        return await self._repository.apply(
+            tenant_id=tenant_id, user_id=user_id, paper_id=paper_id, request=request,
+            idempotency_key=idempotency_key, correlation_id=self._correlation_id(),
+        )
+
+    async def undo_triage(self, tenant_id: str, user_id: str, paper_id: str, undo_token: str) -> None:
+        await self._repository.undo(
+            tenant_id=tenant_id, user_id=user_id, paper_id=paper_id, undo_token=undo_token,
+            correlation_id=self._correlation_id(),
+        )

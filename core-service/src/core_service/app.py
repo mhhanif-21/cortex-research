@@ -13,9 +13,11 @@ from .middleware.errors import (
     validation_exception_handler,
     global_exception_handler,
 )
-from .api import health, settings, papers, sync, jobs, reports
+from .api import health, paper_reads
 from .infrastructure.supabase_runtime import (
+    core_runtime_mode,
     configure_core_runtime_from_environment,
+    enabled_core_capabilities,
     reset_core_runtime,
 )
 
@@ -56,10 +58,37 @@ def create_app() -> FastAPI:
 
     # Routers
     app.include_router(health.router, tags=["public"])
-    app.include_router(settings.router)
-    app.include_router(papers.router)
-    app.include_router(sync.router)
-    app.include_router(jobs.router)
-    app.include_router(reports.router)
+    if core_runtime_mode() == "production":
+        # Production mounts only capabilities with an explicit durable binding.
+        # Incomplete legacy capability routers remain unavailable until their
+        # own F134 task binds a PostgreSQL adapter and enables them explicitly.
+        if "papers" in enabled_core_capabilities():
+            app.include_router(paper_reads.router)
+        if "triage" in enabled_core_capabilities():
+            from .api import papers
+
+            app.include_router(papers.router)
+        if "settings" in enabled_core_capabilities():
+            from .api import settings
+
+            app.include_router(settings.router)
+        if "model-routes" in enabled_core_capabilities():
+            from .api import model_routes
+
+            app.include_router(model_routes.router)
+        if "library" in enabled_core_capabilities():
+            from .api import reports, notifications
+            app.include_router(reports.router)
+            app.include_router(notifications.router)
+    else:
+        from .api import settings, papers, sync, jobs, reports, model_routes
+
+        app.include_router(settings.router)
+        app.include_router(paper_reads.router)
+        app.include_router(papers.router)
+        app.include_router(sync.router)
+        app.include_router(jobs.router)
+        app.include_router(reports.router)
+        app.include_router(model_routes.router)
 
     return app

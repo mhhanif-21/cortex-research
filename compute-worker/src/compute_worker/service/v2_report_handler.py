@@ -9,7 +9,6 @@ from collections.abc import Awaitable, Callable
 from compute_worker.domain.job import Job, JobOutcome
 from compute_worker.domain.router import JobContext, JobHandler
 from compute_worker.integration.gemini_stage_transport import (
-    configured_gemini_models,
     configured_gemini_stage_transport,
 )
 from compute_worker.integration.v2_report_source import (
@@ -20,8 +19,12 @@ from compute_worker.integration.arxiv_html_acquirer import FullTextHtmlUnavailab
 from compute_worker.service.gemini_stage_fallback import (
     DEFAULT_MAX_INPUT_CHARACTERS,
     DEFAULT_PROVIDER_REQUEST_CAP,
-    GeminiStageFallbackClient,
     ProviderRequestBudget,
+)
+from compute_worker.service.gemini_route_router import (
+    AsyncpgLlmRouteLedger,
+    AsyncpgModelRouteResolver,
+    GeminiRouteRouter,
 )
 from compute_worker.service.html_report_pipeline import HtmlSinglePaperReportGraph
 from compute_worker.service.html_paper_normalizer import HtmlNormalizationError
@@ -101,14 +104,15 @@ class V2ReportJobHandler(JobHandler):
         if self._service is None:
             pool = await self._pool_provider()
             self._notification_adapter = AsyncpgV2ReportNotificationAdapter(pool)
-            provider = GeminiStageFallbackClient(
+            provider = GeminiRouteRouter(
+                resolver=AsyncpgModelRouteResolver(pool),
+                ledger=AsyncpgLlmRouteLedger(pool),
                 transport=configured_gemini_stage_transport(),
                 api_key=os.getenv("GEMINI_API_KEY", ""),
                 live_approved=_live_provider_approved(),
                 budget=ProviderRequestBudget(_read_positive_int(
                     "LLM_MAX_CALLS_PER_RUN", DEFAULT_PROVIDER_REQUEST_CAP
                 )),
-                models=configured_gemini_models(),
                 max_input_characters=_read_positive_int(
                     "LLM_MAX_INPUT_CHARACTERS", DEFAULT_MAX_INPUT_CHARACTERS
                 ),

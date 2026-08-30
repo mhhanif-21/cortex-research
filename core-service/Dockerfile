@@ -1,5 +1,9 @@
 FROM python:3.12-slim AS base
 
+ARG VCS_REF=unknown
+
+LABEL org.opencontainers.image.revision="${VCS_REF}"
+
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src

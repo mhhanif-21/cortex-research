@@ -19,6 +19,12 @@ param coreAppName string
 @description('Worker Container Apps Job name.')
 param workerJobName string
 
+@description('One-time owner profile bootstrap Job name.')
+param ownerBootstrapJobName string
+
+@description('Creates the bounded owner bootstrap Job. Keep false except during the F134-T03 production bootstrap.')
+param deployOwnerBootstrapJob bool = false
+
 @description('Core repository name inside the provisioned ACR.')
 param coreImageRepository string
 
@@ -26,6 +32,11 @@ param coreImageRepository string
 @minLength(71)
 @maxLength(71)
 param coreImageDigest string
+
+@description('One-time owner bootstrap image digest.')
+@minLength(71)
+@maxLength(71)
+param ownerBootstrapImageDigest string
 
 @description('Worker repository name inside the provisioned ACR.')
 param workerImageRepository string
@@ -156,6 +167,28 @@ var coreSecrets = [
     keyVaultUrl: '${keyVaultUri}secrets/undo-secret-key'
     identity: coreIdentityId
   }
+  {
+    // The owner UUID is kept in Key Vault so the one-time bootstrap command
+    // can reject an arbitrary target without embedding identity data in Bicep.
+    // Container Apps limits internal secret names to 20 characters.  This
+    // name is distinct from the Key Vault secret name below.
+    name: 'owner-bootstrap-id'
+    keyVaultUrl: '${keyVaultUri}secrets/owner-bootstrap-user-id'
+    identity: coreIdentityId
+  }
+]
+
+var ownerBootstrapSecrets = [
+  {
+    name: 'database-url'
+    keyVaultUrl: '${keyVaultUri}secrets/database-url'
+    identity: coreIdentityId
+  }
+  {
+    name: 'owner-bootstrap-id'
+    keyVaultUrl: '${keyVaultUri}secrets/owner-bootstrap-user-id'
+    identity: coreIdentityId
+  }
 ]
 
 var workerSecrets = [
@@ -230,6 +263,18 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
               value: 'production'
             }
             {
+              name: 'CORE_ENABLED_CAPABILITIES'
+              value: 'papers,triage,settings,library'
+            }
+            {
+              name: 'CORE_REPOSITORY_BINDING'
+              value: 'asyncpg-paper-daily,asyncpg-triage-audit,asyncpg-settings-configuration,asyncpg-report-library-notifications'
+            }
+            {
+              name: 'CORE_PROVIDER_MODE'
+              value: 'disabled'
+            }
+            {
               name: 'DATABASE_URL'
               secretRef: 'database-url'
             }
@@ -244,6 +289,10 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
             {
               name: 'UNDO_SECRET_KEY'
               secretRef: 'undo-secret-key'
+            }
+            {
+              name: 'OWNER_BOOTSTRAP_USER_ID'
+              secretRef: 'owner-bootstrap-id'
             }
             {
               name: 'LOG_LEVEL'
@@ -456,6 +505,69 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
             {
               name: 'LOG_LEVEL'
               value: 'INFO'
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+
+// This manual Job uses the Core image but does not start the Core HTTP app.
+// It has least-privilege database and owner-identity secret references only.
+resource ownerBootstrapJob 'Microsoft.App/jobs@2024-03-01' = if (deployOwnerBootstrapJob) {
+  name: ownerBootstrapJobName
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${coreIdentityId}': {}
+      '${acrPullIdentityId}': {}
+    }
+  }
+  properties: {
+    environmentId: containerAppsEnvironmentId
+    configuration: {
+      triggerType: 'Manual'
+      replicaTimeout: 300
+      replicaRetryLimit: 0
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      registries: [
+        {
+          server: acrLoginServer
+          identity: acrPullIdentityId
+        }
+      ]
+      secrets: ownerBootstrapSecrets
+    }
+    template: {
+      containers: [
+        {
+          name: 'owner-bootstrap'
+          image: '${acrLoginServer}/${coreImageRepository}@${ownerBootstrapImageDigest}'
+          command: [
+            'sh'
+          ]
+          args: [
+            '-lc'
+            'python -m core_service.infrastructure.profile_bootstrap --user-id "$OWNER_BOOTSTRAP_USER_ID"'
+          ]
+          resources: {
+            cpu: json(coreCpu)
+            memory: coreMemory
+          }
+          env: [
+            {
+              name: 'DATABASE_URL'
+              secretRef: 'database-url'
+            }
+            {
+              name: 'OWNER_BOOTSTRAP_USER_ID'
+              secretRef: 'owner-bootstrap-id'
             }
           ]
         }

@@ -4,6 +4,44 @@ from datetime import date
 from contracts.api.v1.papers import PaperPage, DailyList
 from core_service.domain.paper import Paper, PaperStatus
 
+
+class PaperRepositoryNotConfiguredError(RuntimeError):
+    """Raised when an enabled paper capability has no explicit adapter."""
+
+
+class PaperConflictError(RuntimeError):
+    """Raised when a canonical paper revision already exists in the scope."""
+
+
+class AsyncPaperReadRepository(ABC):
+    """Durable async port used by the production paper/daily read capability."""
+
+    @abstractmethod
+    async def list_papers(
+        self, tenant_id: str, user_id: str, cursor: Optional[str], page_size: int
+    ) -> PaperPage:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_paper(self, tenant_id: str, user_id: str, paper_id: str):
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_daily_list(self, tenant_id: str, user_id: str, local_date: date) -> Optional[DailyList]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_pending_papers(
+        self, tenant_id: str, user_id: str, cursor: Optional[str], page_size: int
+    ) -> PaperPage:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_recent_rejected_papers(
+        self, tenant_id: str, user_id: str, cursor: Optional[str], page_size: int
+    ) -> PaperPage:
+        raise NotImplementedError
+
 class PaperRepository(ABC):
     @abstractmethod
     def list_papers(self, tenant_id: str, cursor: Optional[str], page_size: int) -> PaperPage:
@@ -74,11 +112,28 @@ class MockPaperRepository(PaperRepository):
                 return paper
         return None
 
-_repo = MockPaperRepository()
+_repo: Optional[PaperRepository] = None
+_paper_read_repo: Optional[AsyncPaperReadRepository] = None
 
 def get_paper_repo() -> PaperRepository:
+    if _repo is None:
+        raise PaperRepositoryNotConfiguredError("Legacy paper repository is not configured")
     return _repo
 
-def set_paper_repo(repo: Optional[PaperRepository]):
+def set_paper_repo(repo: Optional[PaperRepository]) -> None:
+    """Inject the legacy repository explicitly for local/test-only capabilities."""
     global _repo
-    _repo = repo if repo is not None else MockPaperRepository()
+    _repo = repo
+
+
+def get_paper_read_repo() -> AsyncPaperReadRepository:
+    """Return the explicitly bound durable paper/daily adapter."""
+    if _paper_read_repo is None:
+        raise PaperRepositoryNotConfiguredError("Paper/daily read repository is not configured")
+    return _paper_read_repo
+
+
+def set_paper_read_repo(repo: Optional[AsyncPaperReadRepository]) -> None:
+    """Bind or clear the durable paper/daily adapter at the composition root."""
+    global _paper_read_repo
+    _paper_read_repo = repo

@@ -17,6 +17,7 @@ from .validation import ContractBaseModel
 
 
 PipelineStage = Literal[
+    "daily_ranking",
     "1a_content_plan",
     "1b_structure_plan",
     "3_write",
