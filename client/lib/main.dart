@@ -22,6 +22,7 @@ Future<void> main() async {
       productionRuntime: runtime,
       enableLocalFallback: false,
       runtimeConfigurationError: config.validationError,
+      loginGateMessage: runtime?.loginGateMessage,
     ),
   );
 }

@@ -48,22 +48,47 @@ class CoreLibraryRepository implements LibraryRepository {
     required String reportId,
     required int rating,
   }) async {
-    // Core v2 currently exposes read/list/delete for the report library. The
-    // client must not claim a rating was saved until its command endpoint is
-    // available, so this path fails safely instead of using a fake success.
-    return RatingOutcome.failed();
+    final result = await _api.rateReport(
+      reportId: reportId,
+      rating: rating,
+      metadata: _metadataFactory(),
+    );
+    if (result.isSuccess) return RatingOutcome.saved();
+    return result.error?.statusCode == 409
+        ? RatingOutcome.conflict()
+        : RatingOutcome.failed();
+  }
+
+  @override
+  Future<LibraryDeleteOutcome> deleteReport({required String reportId}) async {
+    final result = await _api.deleteReport(
+      reportId: reportId,
+      metadata: _metadataFactory(),
+    );
+    if (result.isSuccess) {
+      _cache = _cache.where((report) => report.id != reportId).toList(
+        growable: false,
+      );
+      return LibraryDeleteOutcome.deleted();
+    }
+    return result.error?.statusCode == 409
+        ? LibraryDeleteOutcome.conflict()
+        : LibraryDeleteOutcome.failed();
   }
 
   static LibraryReport _toLibraryReport(ReportLibraryItem item) {
     return LibraryReport(
       id: item.reportId,
-      title: _titleFromMarkdown(item.markdownContent),
-      authors: 'Report sumber tunggal · ${item.paperId}',
+      title: item.title ?? _titleFromMarkdown(item.markdownContent),
+      authors: item.authors.join(', '),
       summary: _summaryFromMarkdown(item.markdownContent),
-      category: 'research',
-      relevanceTags: const <String>{},
-      contributionType: 'report',
+      category: item.categories.isEmpty ? '' : item.categories.first,
+      relevanceTags: item.relevanceTags.toSet(),
+      contributionType: item.contributionTypes.isEmpty
+          ? ''
+          : item.contributionTypes.first,
       publishedAtUtc: item.generatedAt,
+      rating: item.rating,
     );
   }
 
@@ -75,7 +100,7 @@ class CoreLibraryRepository implements LibraryRepository {
         if (title.isNotEmpty) return title;
       }
     }
-    return 'Report research';
+    return '';
   }
 
   static String _summaryFromMarkdown(String markdown) {
@@ -92,6 +117,6 @@ class CoreLibraryRepository implements LibraryRepository {
       if (summary.isEmpty) continue;
       return summary.length > 240 ? '${summary.substring(0, 240)}…' : summary;
     }
-    return 'Laporan paper tersedia untuk dibaca.';
+    return '';
   }
 }

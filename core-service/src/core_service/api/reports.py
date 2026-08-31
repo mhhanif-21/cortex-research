@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Header, Path, Query
+from fastapi.responses import RedirectResponse
 from typing import Optional
 from datetime import datetime
 from uuid import UUID
@@ -126,6 +127,26 @@ async def get_report(
         )
     except ReportPipelineNotFoundError as exc:
         raise ApplicationError(status_code=404, code="not_found", message=str(exc))
+
+
+@router.get("/{report_id}/assets/{asset_id}", status_code=307)
+async def get_report_asset(
+    report_id: UUID = Path(...),
+    asset_id: UUID = Path(...),
+    ctx: RequestContext = Depends(get_request_context),
+):
+    """Authorize the report manifest first, then redirect to a bounded private URL."""
+
+    tenant_id = get_tenant_id(ctx)
+    try:
+        signed_url = await get_report_pipeline_repo().get_asset_redirect(
+            tenant_id=tenant_id, user_id=ctx.principal.user_id,
+            report_id=report_id, asset_id=asset_id,
+        )
+    except ReportPipelineNotFoundError as exc:
+        # Deliberately indistinguishable for missing and cross-tenant assets.
+        raise ApplicationError(status_code=404, code="not_found", message="report asset not found") from exc
+    return RedirectResponse(url=signed_url, status_code=307)
 
 @router.delete("/{report_id}", status_code=204)
 async def delete_report(report_id: UUID, ctx: RequestContext = Depends(get_request_context)):

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Literal
 from urllib.parse import urljoin, urlsplit
@@ -115,6 +115,15 @@ class VisualRecord:
     table_rows: tuple[tuple[str, ...], ...]
     has_inline_svg: bool
     source_position: SourcePosition
+    page_number: int | None = None
+    source_hash: str | None = None
+    asset_hash: str | None = None
+    mime_type: str | None = None
+    asset_status: Literal["available", "pending_durable_delivery"] = "available"
+    asset_id: str | None = None
+    # Bytes exist only for the active Worker invocation.  Persistence removes
+    # this field from the canonical JSON artifact after Storage accepts it.
+    asset_payload: bytes | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -152,6 +161,8 @@ class NormalizedPaper:
     formulas: tuple[FormulaRecord, ...]
     excluded_section_ids: tuple[str, ...]
     source_text: str
+    pdf_visual_extraction_status: Literal["not_requested", "complete", "partial", "empty", "failed"] = "not_requested"
+    pdf_visual_limitations: tuple[str, ...] = ()
 
 
 @dataclass

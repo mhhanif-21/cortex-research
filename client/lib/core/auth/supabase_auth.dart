@@ -53,6 +53,8 @@ abstract interface class AuthSessionStore {
   Future<void> clear();
 }
 
+enum AuthSignInFailure { invalidCredentials, rateLimited, unavailable }
+
 /// Android/iOS secure storage backed by OS keystore/keychain facilities.
 class FlutterSecureAuthSessionStore implements AuthSessionStore {
   FlutterSecureAuthSessionStore({FlutterSecureStorage? storage})
@@ -153,12 +155,14 @@ class SupabaseAuthSessionManager {
   final AuthSessionStore _store;
   final Duration _requestTimeout;
   AuthSession? _session;
+  AuthSignInFailure? _lastSignInFailure;
 
   AuthSession? get session => _session;
   String? get accessToken =>
       _session?.isUsable == true ? _session!.accessToken : null;
   String? get userId => _session?.userId;
   bool get isSignedIn => accessToken != null;
+  AuthSignInFailure? get lastSignInFailure => _lastSignInFailure;
 
   Future<bool> restore() async {
     try {
@@ -176,6 +180,7 @@ class SupabaseAuthSessionManager {
   }
 
   Future<bool> signIn({required String email, required String password}) async {
+    _lastSignInFailure = null;
     try {
       final next = await _authenticate(
         path: '/auth/v1/token?grant_type=password',
@@ -183,9 +188,15 @@ class SupabaseAuthSessionManager {
       );
       await _replace(next);
       return true;
-    } on AuthFailure {
+    } on AuthFailure catch (error) {
+      _lastSignInFailure = switch (error.statusCode) {
+        400 || 401 => AuthSignInFailure.invalidCredentials,
+        429 => AuthSignInFailure.rateLimited,
+        _ => AuthSignInFailure.unavailable,
+      };
       return false;
     } on Object {
+      _lastSignInFailure = AuthSignInFailure.unavailable;
       return false;
     }
   }

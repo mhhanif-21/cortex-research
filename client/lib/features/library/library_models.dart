@@ -136,6 +136,8 @@ enum LibrarySyncState { loading, stale, synced, offline, failure, empty }
 
 enum RatingOutcomeState { saved, conflict, failed }
 
+enum LibraryDeleteOutcomeState { deleted, conflict, failed }
+
 class LibraryRefreshResult {
   const LibraryRefreshResult._({
     required this.reports,
@@ -201,6 +203,28 @@ class RatingOutcome {
   );
 }
 
+class LibraryDeleteOutcome {
+  const LibraryDeleteOutcome({required this.state, required this.message});
+
+  final LibraryDeleteOutcomeState state;
+  final String message;
+
+  factory LibraryDeleteOutcome.deleted() => const LibraryDeleteOutcome(
+    state: LibraryDeleteOutcomeState.deleted,
+    message: 'Report dihapus.',
+  );
+
+  factory LibraryDeleteOutcome.conflict() => const LibraryDeleteOutcome(
+    state: LibraryDeleteOutcomeState.conflict,
+    message: 'Report berubah sebelum dihapus.',
+  );
+
+  factory LibraryDeleteOutcome.failed() => const LibraryDeleteOutcome(
+    state: LibraryDeleteOutcomeState.failed,
+    message: 'Report belum dapat dihapus.',
+  );
+}
+
 abstract interface class LibraryRepository {
   Future<List<LibraryReport>> loadCached();
 
@@ -210,17 +234,23 @@ abstract interface class LibraryRepository {
     required String reportId,
     required int rating,
   });
+
+  Future<LibraryDeleteOutcome> deleteReport({required String reportId});
 }
 
 typedef LibraryRefreshHandler = Future<LibraryRefreshResult> Function();
 typedef LibraryRatingHandler =
     Future<RatingOutcome> Function(String reportId, int rating);
+typedef LibraryDeleteHandler = Future<LibraryDeleteOutcome> Function(
+  String reportId,
+);
 
 class FakeLibraryRepository implements LibraryRepository {
   FakeLibraryRepository({
     List<LibraryReport>? cachedReports,
     this.refreshHandler,
     this.ratingHandler,
+    this.deleteHandler,
   }) : cachedReports = List<LibraryReport>.unmodifiable(
          cachedReports ?? LibraryFixtures.reports(),
        );
@@ -228,6 +258,7 @@ class FakeLibraryRepository implements LibraryRepository {
   final List<LibraryReport> cachedReports;
   final LibraryRefreshHandler? refreshHandler;
   final LibraryRatingHandler? ratingHandler;
+  final LibraryDeleteHandler? deleteHandler;
   final List<String> ratedReportIds = <String>[];
 
   @override
@@ -247,6 +278,12 @@ class FakeLibraryRepository implements LibraryRepository {
     ratedReportIds.add(reportId);
     if (ratingHandler != null) return ratingHandler!(reportId, rating);
     return RatingOutcome.saved();
+  }
+
+  @override
+  Future<LibraryDeleteOutcome> deleteReport({required String reportId}) async {
+    if (deleteHandler != null) return deleteHandler!(reportId);
+    return LibraryDeleteOutcome.deleted();
   }
 }
 

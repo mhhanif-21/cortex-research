@@ -73,6 +73,11 @@ class HtmlReportMaterializer:
             )
 
         lines: list[str] = [f"# {paper.title}"]
+        if paper.pdf_visual_extraction_status in {"partial", "failed"}:
+            lines.extend((
+                "",
+                "Keterbatasan visual: sebagian visual dari PDF asli tidak dapat diekstrak; laporan tetap menggunakan teks dan tabel yang tervalidasi.",
+            ))
         emitted_visual_ids: list[str] = []
         for planned_section in structure_plan.report_sections:
             source_section = reportable_by_id[planned_section.source_section_id]

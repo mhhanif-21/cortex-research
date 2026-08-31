@@ -11,29 +11,31 @@ import '../auth/supabase_auth.dart';
 import '../navigation/app_routes.dart';
 import 'client_runtime_config.dart';
 import '../../features/library/core_library_repository.dart';
+import '../../features/core_workflows/core_workflow_repository.dart';
 import '../../features/notifications/core_notification_repository.dart';
 import '../../features/notifications/notification_repository.dart';
 import '../../features/onboarding/core_onboarding_repository.dart';
+import '../../features/onboarding/onboarding_controller.dart';
 import '../../features/pending/core_pending_repository.dart';
 import '../../features/reader/core_reader_repository.dart';
 import '../../features/reader/reader_preferences.dart';
 import '../../features/report_pipeline/report_pipeline_api.dart';
 import '../../features/settings/core_settings_repository.dart';
 import '../../features/today/core_today_repository.dart';
-import '../../features/triage/core_triage_outbox.dart';
 
 class ProductionClientRuntime {
   ProductionClientRuntime._({
     required this.config,
     required this.auth,
+    required this.sessionBootstrap,
     required this.reportPipelineApi,
     required this.todayRepository,
+    required this.workflowRepository,
     required this.pendingRepository,
     required this.libraryRepository,
     required this.onboardingRepository,
     required this.settingsRepository,
     required this.readerRepository,
-    required this.triageOutbox,
     required this.notificationRepository,
     required this.readerPreferencesRepository,
   });
@@ -79,13 +81,24 @@ class ProductionClientRuntime {
       client: authenticatedClient,
       metadataFactory: metadata,
     );
+    final onboardingRepository = CoreOnboardingRepository(
+      auth: auth,
+      client: authenticatedClient,
+      metadataFactory: metadata,
+    );
+    final sessionBootstrap = await onboardingRepository.restoreSession();
     return ProductionClientRuntime._(
       config: config,
       auth: auth,
+      sessionBootstrap: sessionBootstrap,
       reportPipelineApi: reportPipelineApi,
       todayRepository: todayRepository,
+      workflowRepository: CoreWorkflowRepository(
+        client: authenticatedClient,
+        metadataFactory: metadata,
+      ),
       pendingRepository: CorePendingRepository(
-        today: todayRepository,
+        client: authenticatedClient,
         reportApi: reportPipelineApi,
         metadataFactory: metadata,
       ),
@@ -93,21 +106,13 @@ class ProductionClientRuntime {
         api: reportPipelineApi,
         metadataFactory: metadata,
       ),
-      onboardingRepository: CoreOnboardingRepository(
-        auth: auth,
-        client: authenticatedClient,
-        metadataFactory: metadata,
-      ),
+      onboardingRepository: onboardingRepository,
       settingsRepository: settingsRepository,
       readerRepository: CoreReaderRepository(
         api: reportPipelineApi,
         client: authenticatedClient,
         metadataFactory: metadata,
         assetBaseUri: config.coreApiUri,
-      ),
-      triageOutbox: CoreTriageOutbox(
-        client: authenticatedClient,
-        metadataFactory: metadata,
       ),
       notificationRepository: CoreNotificationRepository(
         client: authenticatedClient,
@@ -119,14 +124,15 @@ class ProductionClientRuntime {
 
   final ClientRuntimeConfig config;
   final SupabaseAuthSessionManager auth;
+  final LoginResult sessionBootstrap;
   final CoreReportPipelineApi reportPipelineApi;
   final CoreTodayRepository todayRepository;
+  final CoreWorkflowRepository workflowRepository;
   final CorePendingRepository pendingRepository;
   final CoreLibraryRepository libraryRepository;
   final CoreOnboardingRepository onboardingRepository;
   final CoreSettingsRepository settingsRepository;
   final CoreReaderRepository readerRepository;
-  final CoreTriageOutbox triageOutbox;
   final NotificationRepository notificationRepository;
   final ReaderPreferencesRepository readerPreferencesRepository;
 
@@ -139,11 +145,19 @@ class ProductionClientRuntime {
     );
   }
 
+  /// An authenticated session is not application-ready until Core confirms the
+  /// pre-provisioned owner profile. This prevents the former setup wizard from
+  /// becoming a client-side profile creation path.
   SessionState get sessionState => SessionState(
     isActive: isSignedIn,
-    isSetupComplete: isSignedIn,
-    allowServerScopedResources: isSignedIn,
+    isSetupComplete: isSignedIn && sessionBootstrap.isReady,
+    allowServerScopedResources: isSignedIn && sessionBootstrap.isReady,
   );
+
+  String? get loginGateMessage {
+    if (!isSignedIn || sessionBootstrap.isReady) return null;
+    return sessionBootstrap.safeMessage;
+  }
 }
 
 /// F134 must not silently persist production preferences in process memory.

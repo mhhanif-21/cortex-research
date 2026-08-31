@@ -75,6 +75,12 @@ class ReportLibraryItem {
     required this.signalRefs,
     required this.generatedAt,
     required this.version,
+    this.title,
+    this.authors = const <String>[],
+    this.categories = const <String>[],
+    this.relevanceTags = const <String>[],
+    this.contributionTypes = const <String>[],
+    this.rating,
   });
 
   final String reportId;
@@ -84,6 +90,12 @@ class ReportLibraryItem {
   final List<String> signalRefs;
   final DateTime generatedAt;
   final int version;
+  final String? title;
+  final List<String> authors;
+  final List<String> categories;
+  final List<String> relevanceTags;
+  final List<String> contributionTypes;
+  final int? rating;
 }
 
 class ReportLibraryPage {

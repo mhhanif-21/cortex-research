@@ -66,10 +66,19 @@ def validate_worker_runtime_configuration() -> None:
             for value in os.getenv("WORKER_ENABLED_CAPABILITIES", "").split(",")
             if value.strip()
         }
-        if capabilities != {"daily-discovery"}:
+        if "asyncpg-v2-report-private-assets" not in bindings:
+            raise RuntimeError("production v2 reports require asyncpg-v2-report-private-assets")
+        if "asyncpg-personalization-inference" not in bindings:
+            raise RuntimeError("production personalization requires asyncpg-personalization-inference")
+        if capabilities != {
+            "daily-discovery", "inactivity-autonomous-generation", "personalization-inference",
+            "report-v2-private-assets",
+        }:
             raise RuntimeError(
-                "production worker must explicitly enable only daily-discovery"
+                "production worker must explicitly enable durable daily, inactivity, personalization, and v2 asset capabilities"
             )
+        if not os.getenv("SUPABASE_URL", "").strip() or not os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip():
+            raise RuntimeError("production v2 reports require private Supabase Storage credentials")
 
 
 def read_max_wake_jobs() -> int:

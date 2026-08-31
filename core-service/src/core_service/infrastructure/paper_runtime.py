@@ -66,6 +66,7 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
             published_at=published_at,
             status=str(row["status"]).upper(),
             version=int(row["version"]),
+            updated_at=row["updated_at"] if "updated_at" in row else None,
         )
 
     async def _page(
@@ -112,7 +113,7 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
         row = await self._pool.fetchrow(
             """
             SELECT id, arxiv_id, source_revision, title, authors, abstract_en, abstract_id,
-                   translation_status, published_at, status, version
+                   translation_status, published_at, status, version, updated_at
             FROM papers
             WHERE id = $1 AND tenant_id = $2 AND user_id = $3
             """,
@@ -134,7 +135,7 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
         rows = await self._pool.fetch(
             """
             SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en,
-                   p.abstract_id, p.translation_status, p.published_at, p.status, p.version
+                   p.abstract_id, p.translation_status, p.published_at, p.status, p.version, p.updated_at
             FROM daily_list_items item
             JOIN papers p ON p.id = item.paper_id
             WHERE item.daily_list_id = $1 AND item.tenant_id = $2 AND item.user_id = $3

@@ -1,0 +1,8 @@
+services:
+  test:
+    build:
+      context: .
+      dockerfile: compute-worker/Dockerfile
+      target: test
+    command:
+      ["sh", "-c", "python -m compileall -q src && pytest --noconftest -q tests/test_f134_t12_pdf_visual_extraction.py tests/test_s5a_t08_report_state_graph.py"]

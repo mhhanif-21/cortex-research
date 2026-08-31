@@ -98,6 +98,16 @@ class LibraryViewModel extends ChangeNotifier {
     _publish(message: outcome.message, clearRatingReport: true);
   }
 
+  Future<void> deleteReport(String reportId) async {
+    final outcome = await repository.deleteReport(reportId: reportId);
+    if (outcome.state == LibraryDeleteOutcomeState.deleted) {
+      _allReports = _allReports
+          .where((report) => report.id != reportId)
+          .toList(growable: false);
+    }
+    _publish(message: outcome.message);
+  }
+
   void _publish({
     LibrarySyncState? syncState,
     LibraryFilters? filters,

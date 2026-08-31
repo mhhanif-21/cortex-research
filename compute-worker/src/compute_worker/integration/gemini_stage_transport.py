@@ -29,6 +29,7 @@ from compute_worker.service.gemini_stage_fallback import (
     GeminiStageResponse,
 )
 from compute_worker.domain.daily_discovery import DailyRankingOutput
+from compute_worker.domain.inactivity_generation import InactivitySelectionOutput
 
 
 GEMINI_HOST = "generativelanguage.googleapis.com"
@@ -37,6 +38,7 @@ _MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._:-]+$")
 
 _V2_OUTPUT_MODELS: dict[str, type[Any]] = {
     "daily-ranking@1.0": DailyRankingOutput,
+    "inactivity-final-selection@1.0": InactivitySelectionOutput,
     "research-content-plan@2.0": ContentPlanOutput,
     "research-structure-plan@2.0": StructurePlanOutput,
     "report-section-bodies@2.0": SectionBodiesOutput,

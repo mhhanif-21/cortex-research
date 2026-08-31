@@ -1,0 +1,21 @@
+services:
+  f134-t16-client-test:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    command:
+      - sh
+      - -c
+      - >-
+        flutter test test/navigation_test.dart test/onboarding_settings_test.dart
+        test/f134_t16_login_runtime_test.dart &&
+        flutter analyze lib/app.dart lib/main.dart
+        lib/core/auth/supabase_auth.dart lib/core/navigation/app_routes.dart
+        lib/core/runtime/production_client_runtime.dart
+        lib/core/widgets/primary_navigation_shell.dart
+        lib/features/onboarding/core_onboarding_repository.dart
+        lib/features/onboarding/onboarding_controller.dart
+        lib/features/onboarding/onboarding_screen.dart
+        lib/features/settings/core_settings_repository.dart
+        test/navigation_test.dart test/onboarding_settings_test.dart
+        test/f134_t16_login_runtime_test.dart

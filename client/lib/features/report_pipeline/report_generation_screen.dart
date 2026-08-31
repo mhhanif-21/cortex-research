@@ -10,9 +10,14 @@ import '../../core/navigation/app_routes.dart';
 import 'report_generation_view_model.dart';
 
 class ReportGenerationScreen extends StatefulWidget {
-  const ReportGenerationScreen({super.key, required this.viewModel});
+  const ReportGenerationScreen({
+    super.key,
+    required this.viewModel,
+    this.autoStart = false,
+  });
 
   final ReportGenerationViewModel viewModel;
+  final bool autoStart;
 
   @override
   State<ReportGenerationScreen> createState() => _ReportGenerationScreenState();
@@ -29,6 +34,8 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
     viewModel.addListener(_onStateChanged);
     if (viewModel.state.job != null) {
       unawaited(viewModel.refreshStatus());
+    } else if (widget.autoStart) {
+      unawaited(viewModel.submit());
     }
   }
 

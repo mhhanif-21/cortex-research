@@ -139,3 +139,18 @@ def test_production_composition_does_not_import_legacy_paper_router(monkeypatch)
     __import__("core_service.app", fromlist=["create_app"]).create_app()
 
     assert "core_service.api.papers" not in sys.modules
+
+
+def test_production_manual_arxiv_uses_durable_binding_and_live_adapter(monkeypatch) -> None:
+    monkeypatch.setenv("CORE_RUNTIME_MODE", "production")
+    monkeypatch.setenv("CORE_ENABLED_CAPABILITIES", "manual-arxiv")
+    monkeypatch.setenv("CORE_REPOSITORY_BINDING", "asyncpg-manual-arxiv")
+    monkeypatch.setenv("CORE_PROVIDER_MODE", "arxiv")
+
+    validate_core_runtime_configuration()
+    app = __import__("core_service.app", fromlist=["create_app"]).create_app()
+    runtime = Path(__file__).parents[1] / "src" / "core_service" / "infrastructure" / "manual_arxiv_runtime.py"
+
+    assert "/v1/papers/manual" in app.openapi()["paths"]
+    assert "ArxivLiveMetadataAdapter" in runtime.read_text(encoding="utf-8")
+    assert "MockArxivAdapter" not in runtime.read_text(encoding="utf-8")

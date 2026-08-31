@@ -9,8 +9,6 @@ from compute_worker.repository.job_repository import WorkerJobRepository
 from compute_worker.domain.router import JobRouter
 from compute_worker.service.lease_manager import LeaseManager
 from compute_worker.adapters.gemini_provider import GeminiAdapter
-from compute_worker.domain.llm_lineage import FilesystemLlmCallLogRepository
-from compute_worker.integration.private_artifact_store import FilesystemPrivateArtifactStore
 from compute_worker.service.llm_call_logging import LlmCallLogger, LoggedReportGenerationPort
 from compute_worker.service.report_state_graph import RealReportJobHandler, ReportStateGraph
 from compute_worker.service.report_source_resolver import PrivateReportSourceResolver
@@ -51,14 +49,32 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
     router = JobRouter()
     if os.getenv("WORKER_RUNTIME_MODE", "local").strip().casefold() == "production":
         from compute_worker.service.daily_discovery_handler import DailyDiscoveryJobHandler
+        from compute_worker.service.inactivity_generation_handler import InactivityGenerationJobHandler
 
         if pool_provider is None:
             async def pool_provider():
                 return await get_db_pool()
+        inactivity_handler = InactivityGenerationJobHandler(pool_provider)
         daily_handler = DailyDiscoveryJobHandler(pool_provider)
+        router.register("inactivity_autonomous_generation", inactivity_handler)
+        router.register("inactivity_summary", inactivity_handler)
         router.register("daily_fetch", daily_handler)
         router.register("rank_candidates", daily_handler)
+        from compute_worker.service.v2_report_handler import (
+            V2ReportFailureNotifier,
+            V2ReportJobHandler,
+        )
+
+        v2_handler = V2ReportJobHandler(
+            pool_provider,
+            worker_id=(worker_id or os.getenv("WORKER_ID", "").strip() or "worker-runtime"),
+        )
+        router.register("report_generation_v2", v2_handler)
+        router.report_notifier = V2ReportFailureNotifier(v2_handler)
         return router
+
+    from compute_worker.domain.llm_lineage import FilesystemLlmCallLogRepository
+    from compute_worker.integration.private_artifact_store import FilesystemPrivateArtifactStore
 
     lineage_repository = FilesystemLlmCallLogRepository.from_environment()
     lineage_logger = LlmCallLogger(lineage_repository)

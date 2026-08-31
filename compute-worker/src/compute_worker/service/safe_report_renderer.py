@@ -147,6 +147,13 @@ class SafeReportHtmlRenderer:
             )
 
         asset_url = controlled_asset_urls.get(visual.visual_id)
+        if asset_url is None and visual.asset_status == "pending_durable_delivery":
+            return (
+                f'<figure class="report-visual" data-visual-id="{visual_id}" '
+                'data-asset-status="pending-durable-delivery">'
+                f"<figcaption>{caption or 'Figure dari PDF asli'} — asset akan tersedia setelah delivery privat selesai.</figcaption>"
+                "</figure>"
+            )
         if asset_url is None or not _is_controlled_asset_url(asset_url):
             raise ReportRenderError("figure requires a controlled local asset URL")
         return (
@@ -186,7 +193,9 @@ def _is_controlled_asset_url(value: str) -> bool:
     return (
         not parsed.scheme
         and not parsed.netloc
-        and parsed.path.startswith("/assets/")
+        and re.fullmatch(
+            r"/v1/reports/[0-9a-f-]{36}/assets/[0-9a-f-]{36}", parsed.path
+        ) is not None
         and "/../" not in parsed.path
         and not parsed.path.endswith("/..")
         and "\\" not in parsed.path

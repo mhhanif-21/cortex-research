@@ -1,142 +1,100 @@
-// Purpose: hold deterministic onboarding/auth state for the local mobile MVP.
-// Boundary: this controller is API-backed by an injectable fake repository;
-// Supabase Auth and native permission adapters remain later integration work.
+// Purpose: hold the owner login state without exposing credentials, tokens, or
+// profile-setup controls to the presentation layer.
+// Boundary: a successful Supabase session is usable only after Core confirms
+// the owner profile/settings provisioned by F134-T03.
 
 import 'package:flutter/foundation.dart';
 
-import '../settings/settings_models.dart';
+enum AuthStatus { signedOut, loading, signedIn, profileNotProvisioned, error }
 
-enum AuthStatus { signedOut, loading, signedIn, error }
-
-enum NotificationPermissionState { unknown, granted, denied }
-
-abstract interface class OnboardingRepository {
-  Future<bool> signIn({required String email, required String password});
-
-  Future<SettingsSnapshot> saveSettings(SettingsSnapshot settings);
-
-  Future<NotificationPermissionState> requestNotificationPermission({required bool allow});
+enum LoginResultKind {
+  ready,
+  invalidCredentials,
+  rateLimited,
+  unavailable,
+  profileNotProvisioned,
+  sessionExpired,
 }
 
-class FakeOnboardingRepository implements OnboardingRepository {
-  FakeOnboardingRepository({this.initialSettings});
+/// Safe result returned by the authentication/profile boundary.
+///
+/// It deliberately contains no provider response, token, or user identity.
+class LoginResult {
+  const LoginResult(this.kind);
 
-  final SettingsSnapshot? initialSettings;
-  SettingsSnapshot? savedSettings;
-  NotificationPermissionState permissionState = NotificationPermissionState.unknown;
+  const LoginResult.ready() : kind = LoginResultKind.ready;
+  const LoginResult.invalidCredentials()
+    : kind = LoginResultKind.invalidCredentials;
+  const LoginResult.rateLimited() : kind = LoginResultKind.rateLimited;
+  const LoginResult.unavailable() : kind = LoginResultKind.unavailable;
+  const LoginResult.profileNotProvisioned()
+    : kind = LoginResultKind.profileNotProvisioned;
+  const LoginResult.sessionExpired() : kind = LoginResultKind.sessionExpired;
+
+  final LoginResultKind kind;
+
+  bool get isReady => kind == LoginResultKind.ready;
+
+  String get safeMessage {
+    return switch (kind) {
+      LoginResultKind.ready => '',
+      LoginResultKind.invalidCredentials =>
+        'Email atau kata sandi tidak valid.',
+      LoginResultKind.rateLimited =>
+        'Terlalu banyak percobaan masuk. Coba lagi nanti.',
+      LoginResultKind.unavailable =>
+        'Layanan masuk atau profil belum tersedia. Coba lagi.',
+      LoginResultKind.profileNotProvisioned =>
+        'Profil pemilik belum diprovisioning. Hubungi operator aplikasi.',
+      LoginResultKind.sessionExpired =>
+        'Sesi telah berakhir. Silakan masuk kembali.',
+    };
+  }
+}
+
+/// Production login boundary. Test doubles belong under `client/test/` only.
+abstract interface class OnboardingRepository {
+  Future<LoginResult> signIn({required String email, required String password});
+
+  Future<LoginResult> restoreSession();
+}
+
+/// Fail-closed adapter used only when a non-production test host omits a login
+/// repository. It cannot authenticate a user or fabricate a profile.
+class UnavailableOnboardingRepository implements OnboardingRepository {
+  @override
+  Future<LoginResult> signIn({
+    required String email,
+    required String password,
+  }) async => const LoginResult.unavailable();
 
   @override
-  Future<bool> signIn({required String email, required String password}) async {
-    return email.trim() == 'owner@example.com' && password == 'password123';
-  }
-
-  @override
-  Future<SettingsSnapshot> saveSettings(SettingsSnapshot settings) async {
-    savedSettings = settings.copyWith(version: (savedSettings?.version ?? 0) + 1);
-    return savedSettings!;
-  }
-
-  @override
-  Future<NotificationPermissionState> requestNotificationPermission({required bool allow}) async {
-    permissionState = allow ? NotificationPermissionState.granted : NotificationPermissionState.denied;
-    return permissionState;
-  }
+  Future<LoginResult> restoreSession() async =>
+      const LoginResult.sessionExpired();
 }
 
 class OnboardingController extends ChangeNotifier {
-  OnboardingController({required this.repository, SettingsSnapshot? initialSettings})
-      : fetchTime = initialSettings?.fetchTime ?? '08:00',
-        notificationTime = initialSettings?.notificationTime ?? '09:00',
-        goal = initialSettings?.goal ?? '',
-        topic = initialSettings?.topic ?? '',
-        category = initialSettings?.category ?? 'machine-learning',
-        trainingHelp = initialSettings?.trainingHelp ?? true;
+  OnboardingController({required this.repository});
 
   final OnboardingRepository repository;
 
   AuthStatus authStatus = AuthStatus.signedOut;
-  NotificationPermissionState permissionState = NotificationPermissionState.unknown;
-  String fetchTime;
-  String notificationTime;
-  String goal;
-  String topic;
-  String category;
-  bool trainingHelp;
   String? authError;
-  String? saveError;
-  Map<String, String> fieldErrors = <String, String>{};
-  bool isSaving = false;
-
-  bool get canConfigure => authStatus == AuthStatus.signedIn;
-
-  void updateSchedule({String? fetch, String? notification}) {
-    if (fetch != null) fetchTime = fetch;
-    if (notification != null) notificationTime = notification;
-    notifyListeners();
-  }
-
-  void updateContext({String? newGoal, String? newTopic, String? newCategory}) {
-    if (newGoal != null) goal = newGoal;
-    if (newTopic != null) topic = newTopic;
-    if (newCategory != null) category = newCategory;
-    notifyListeners();
-  }
-
-  void setTrainingHelp(bool value) {
-    trainingHelp = value;
-    notifyListeners();
-  }
 
   Future<bool> signIn({required String email, required String password}) async {
     authStatus = AuthStatus.loading;
     authError = null;
     notifyListeners();
-    final valid = await repository.signIn(email: email, password: password);
-    authStatus = valid ? AuthStatus.signedIn : AuthStatus.error;
-    if (!valid) authError = 'Email atau kata sandi tidak valid.';
-    notifyListeners();
-    return valid;
-  }
 
-  Future<void> requestNotificationPermission({required bool allow}) async {
-    permissionState = await repository.requestNotificationPermission(allow: allow);
+    final result = await repository.signIn(email: email, password: password);
+    authStatus = switch (result.kind) {
+      LoginResultKind.ready => AuthStatus.signedIn,
+      LoginResultKind.profileNotProvisioned =>
+        AuthStatus.profileNotProvisioned,
+      _ => AuthStatus.error,
+    };
+    authError = result.isReady ? null : result.safeMessage;
     notifyListeners();
-  }
-
-  Future<bool> saveSetup() async {
-    fieldErrors = SettingsValidation.validate(
-      fetchTime: fetchTime,
-      notificationTime: notificationTime,
-      goal: goal,
-      topic: topic,
-      category: category,
-    );
-    saveError = null;
-    if (fieldErrors.isNotEmpty) {
-      notifyListeners();
-      return false;
-    }
-    isSaving = true;
-    notifyListeners();
-    try {
-      await repository.saveSettings(
-        SettingsSnapshot(
-          timezone: 'Asia/Jakarta',
-          fetchTime: fetchTime,
-          notificationTime: notificationTime,
-          goal: goal.trim(),
-          topic: topic.trim(),
-          category: category,
-          trainingHelp: trainingHelp,
-        ),
-      );
-      return true;
-    } catch (_) {
-      saveError = 'Pengaturan belum tersimpan. Coba lagi.';
-      return false;
-    } finally {
-      isSaving = false;
-      notifyListeners();
-    }
+    return result.isReady;
   }
 }

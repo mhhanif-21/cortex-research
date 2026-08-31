@@ -31,7 +31,37 @@ abstract interface class ReportLibraryApi {
     required ApiRequestMetadata metadata,
     String? cursor,
     int pageSize = 25,
+    ReportLibraryQuery query = const ReportLibraryQuery(),
   });
+
+  Future<ApiResult<int>> rateReport({
+    required String reportId,
+    required int rating,
+    required ApiRequestMetadata metadata,
+  });
+
+  Future<ApiResult<void>> deleteReport({
+    required String reportId,
+    required ApiRequestMetadata metadata,
+  });
+}
+
+class ReportLibraryQuery {
+  const ReportLibraryQuery({
+    this.keyword,
+    this.category,
+    this.contributionType,
+    this.minimumRating,
+    this.generatedFrom,
+    this.generatedTo,
+  });
+
+  final String? keyword;
+  final String? category;
+  final String? contributionType;
+  final int? minimumRating;
+  final DateTime? generatedFrom;
+  final DateTime? generatedTo;
 }
 
 class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
@@ -92,19 +122,76 @@ class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     required ApiRequestMetadata metadata,
     String? cursor,
     int pageSize = 25,
+    ReportLibraryQuery query = const ReportLibraryQuery(),
   }) async {
     if (pageSize < 1 || pageSize > 100) {
       return _validationFailure<ReportLibraryPage>();
     }
-    final query = <String, String>{'page_size': '$pageSize'};
+    final queryParameters = <String, String>{'page_size': '$pageSize'};
     if (cursor != null && cursor.trim().isNotEmpty) {
-      query['cursor'] = cursor.trim();
+      queryParameters['cursor'] = cursor.trim();
     }
-    final queryString = Uri(queryParameters: query).query;
+    _putText(queryParameters, 'keyword', query.keyword);
+    _putText(queryParameters, 'category', query.category);
+    _putText(queryParameters, 'contribution_type', query.contributionType);
+    if (query.minimumRating != null) {
+      if (query.minimumRating! < 1 || query.minimumRating! > 10) {
+        return _validationFailure<ReportLibraryPage>();
+      }
+      queryParameters['min_rating'] = '${query.minimumRating}';
+    }
+    _putTimestamp(queryParameters, 'generated_from', query.generatedFrom);
+    _putTimestamp(queryParameters, 'generated_to', query.generatedTo);
+    final queryString = Uri(queryParameters: queryParameters).query;
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(path: '/v1/reports?$queryString', metadata: metadata),
     );
     return _decode(result, _libraryPageFromJson);
+  }
+
+  @override
+  Future<ApiResult<int>> rateReport({
+    required String reportId,
+    required int rating,
+    required ApiRequestMetadata metadata,
+  }) async {
+    if (!_isUuid(reportId) || rating < 1 || rating > 10) {
+      return _validationFailure<int>();
+    }
+    final result = await _client.send<Object?>(
+      ApiCommand<Object?>(
+        method: 'PUT',
+        path: '/v1/reports/$reportId/rating?score=$rating',
+        metadata: metadata,
+      ),
+    );
+    if (!result.isSuccess) return ApiResult<int>.failure(result.error!);
+    try {
+      final value = _objectMap(result.value);
+      final score = value['score'];
+      if (score is! int || score != rating) throw const FormatException();
+      return ApiResult<int>.success(score);
+    } on FormatException {
+      return _validationFailure<int>();
+    }
+  }
+
+  @override
+  Future<ApiResult<void>> deleteReport({
+    required String reportId,
+    required ApiRequestMetadata metadata,
+  }) async {
+    if (!_isUuid(reportId)) return _validationFailure<void>();
+    final result = await _client.send<Object?>(
+      ApiCommand<Object?>(
+        method: 'DELETE',
+        path: '/v1/reports/$reportId',
+        metadata: metadata,
+      ),
+    );
+    return result.isSuccess
+        ? ApiResult<void>.success(null)
+        : ApiResult<void>.failure(result.error!);
   }
 
   ApiResult<T> _decode<T>(
@@ -194,6 +281,7 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     required ApiRequestMetadata metadata,
     String? cursor,
     int pageSize = 25,
+    ReportLibraryQuery query = const ReportLibraryQuery(),
   }) async {
     listedCursors.add(cursor);
     if (libraryHandler != null) {
@@ -201,6 +289,19 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     }
     return ApiResult<ReportLibraryPage>.failure(ApiError.fromStatusCode(503));
   }
+
+  @override
+  Future<ApiResult<int>> rateReport({
+    required String reportId,
+    required int rating,
+    required ApiRequestMetadata metadata,
+  }) async => ApiResult<int>.failure(ApiError.fromStatusCode(503));
+
+  @override
+  Future<ApiResult<void>> deleteReport({
+    required String reportId,
+    required ApiRequestMetadata metadata,
+  }) async => ApiResult<void>.failure(ApiError.fromStatusCode(503));
 }
 
 ApiResult<T> _validationFailure<T>() =>
@@ -282,7 +383,37 @@ ReportLibraryItem _libraryItemFromJson(Map<String, Object?> value) {
     signalRefs: rawSignalRefs.cast<String>(),
     generatedAt: _timestamp(value, 'generated_at'),
     version: version,
+    title: _optionalString(value, 'title'),
+    authors: _optionalStringList(value, 'authors'),
+    categories: _optionalStringList(value, 'categories'),
+    relevanceTags: _optionalStringList(value, 'relevance_tags'),
+    contributionTypes: _optionalStringList(value, 'contribution_types'),
+    rating: _optionalRating(value['rating']),
   );
+}
+
+void _putText(Map<String, String> values, String key, String? value) {
+  final normalized = value?.trim();
+  if (normalized != null && normalized.isNotEmpty) values[key] = normalized;
+}
+
+void _putTimestamp(Map<String, String> values, String key, DateTime? value) {
+  if (value != null) values[key] = value.toUtc().toIso8601String();
+}
+
+List<String> _optionalStringList(Map<String, Object?> value, String key) {
+  final raw = value[key];
+  if (raw == null) return const <String>[];
+  if (raw is! List || raw.any((item) => item is! String || item.trim().isEmpty)) {
+    throw const FormatException();
+  }
+  return List<String>.unmodifiable(raw.cast<String>());
+}
+
+int? _optionalRating(Object? value) {
+  if (value == null) return null;
+  if (value is! int || value < 1 || value > 10) throw const FormatException();
+  return value;
 }
 
 Map<String, Object?> _objectMap(Object? value) {

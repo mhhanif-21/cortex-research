@@ -163,6 +163,11 @@ var coreSecrets = [
     identity: coreIdentityId
   }
   {
+    name: 'supabase-service-role-key'
+    keyVaultUrl: '${keyVaultUri}secrets/supabase-service-role-key'
+    identity: coreIdentityId
+  }
+  {
     name: 'undo-secret-key'
     keyVaultUrl: '${keyVaultUri}secrets/undo-secret-key'
     identity: coreIdentityId
@@ -200,6 +205,16 @@ var workerSecrets = [
   {
     name: 'gemini-api-key'
     keyVaultUrl: '${keyVaultUri}secrets/gemini-api-key'
+    identity: workerIdentityId
+  }
+  {
+    name: 'supabase-url'
+    keyVaultUrl: '${keyVaultUri}secrets/supabase-url'
+    identity: workerIdentityId
+  }
+  {
+    name: 'supabase-service-role-key'
+    keyVaultUrl: '${keyVaultUri}secrets/supabase-service-role-key'
     identity: workerIdentityId
   }
   {
@@ -287,6 +302,14 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
               secretRef: 'supabase-jwt-secret'
             }
             {
+              name: 'SUPABASE_SERVICE_ROLE_KEY'
+              secretRef: 'supabase-service-role-key'
+            }
+            {
+              name: 'SUPABASE_REPORT_ASSET_BUCKET'
+              value: 'private-report-assets'
+            }
+            {
               name: 'UNDO_SECRET_KEY'
               secretRef: 'undo-secret-key'
             }
@@ -363,8 +386,32 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
           }
           env: [
             {
+              name: 'WORKER_RUNTIME_MODE'
+              value: 'production'
+            }
+            {
+              name: 'WORKER_ENABLED_CAPABILITIES'
+              value: 'daily-discovery,inactivity-autonomous-generation,report-v2-private-assets'
+            }
+            {
+              name: 'WORKER_REPOSITORY_BINDING'
+              value: 'asyncpg-job-queue-daily-discovery,asyncpg-v2-report-private-assets'
+            }
+            {
               name: 'DATABASE_URL'
               secretRef: 'database-url'
+            }
+            {
+              name: 'SUPABASE_URL'
+              secretRef: 'supabase-url'
+            }
+            {
+              name: 'SUPABASE_SERVICE_ROLE_KEY'
+              secretRef: 'supabase-service-role-key'
+            }
+            {
+              name: 'SUPABASE_REPORT_ASSET_BUCKET'
+              value: 'private-report-assets'
             }
             {
               name: 'WORKER_ID'

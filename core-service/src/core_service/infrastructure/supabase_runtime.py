@@ -40,6 +40,9 @@ from core_service.infrastructure.configuration_runtime import (
 )
 from core_service.infrastructure.notification_runtime import AsyncpgNotificationRepository, set_notification_repo
 from core_service.infrastructure.model_route_runtime import AsyncpgModelRouteRepository, set_model_route_repo
+from core_service.infrastructure.manual_arxiv_runtime import AsyncpgManualArxivRepository, ArxivLiveMetadataAdapter, ManualArxivService
+from core_service.infrastructure.private_asset_storage import SupabasePrivateAssetGateway
+from core_service.api.manual_arxiv import set_manual_arxiv_service
 
 
 class RuntimeConfigurationError(RuntimeError):
@@ -52,6 +55,8 @@ _DURABLE_CAPABILITY_BINDINGS = {
     "settings": "asyncpg-settings-configuration",
     "library": "asyncpg-report-library-notifications",
     "model-routes": "asyncpg-model-routes",
+    "personalization-models": "asyncpg-personalization-models-private-storage",
+    "manual-arxiv": "asyncpg-manual-arxiv",
 }
 
 
@@ -158,7 +163,10 @@ def validate_core_runtime_configuration() -> None:
             raise RuntimeConfigurationError(
                 f"active Core capability '{capability}' requires {expected_binding}"
             )
-    if os.getenv("CORE_PROVIDER_MODE", "").strip().casefold() != "disabled":
+    provider_mode = os.getenv("CORE_PROVIDER_MODE", "").strip().casefold()
+    if "manual-arxiv" in capabilities and provider_mode != "arxiv":
+        raise RuntimeConfigurationError("manual-arxiv requires CORE_PROVIDER_MODE=arxiv")
+    if "manual-arxiv" not in capabilities and provider_mode != "disabled":
         raise RuntimeConfigurationError("CORE_PROVIDER_MODE must be disabled when no provider capability is enabled")
 
 
@@ -198,13 +206,37 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
         triage_repository = AsyncpgTriageRepository(pool, _required_setting("UNDO_SECRET_KEY"))
         set_triage_service(PersistentTriageService(triage_repository, uuid4))
     if "library" in enabled_core_capabilities():
-        set_report_pipeline_repo(AsyncpgReportPipelineRepository(pool))
+        asset_gateway = SupabasePrivateAssetGateway.from_environment() if mode == "production" else None
+        set_report_pipeline_repo(AsyncpgReportPipelineRepository(pool, asset_gateway=asset_gateway))
         set_notification_repo(AsyncpgNotificationRepository(pool))
     if "settings" in enabled_core_capabilities():
         set_settings_repo(AsyncpgSettingsRepository(pool))
         set_configuration_repo(AsyncpgConfigurationRepository(pool))
     if "model-routes" in enabled_core_capabilities():
         set_model_route_repo(AsyncpgModelRouteRepository(pool))
+    if "personalization-models" in enabled_core_capabilities():
+        from core_service.infrastructure.onnx_model_runtime import (
+            AsyncpgModelArtifactRepository,
+            PersonalizationModelService,
+            SupabasePrivateModelStorage,
+            set_personalization_model_service,
+        )
+
+        if mode != "production":
+            raise RuntimeConfigurationError("personalization models require production private Storage configuration")
+        set_personalization_model_service(
+            PersonalizationModelService(AsyncpgModelArtifactRepository(pool), SupabasePrivateModelStorage.from_environment())
+        )
+    if "manual-arxiv" in enabled_core_capabilities():
+        raw_limit = os.getenv("MANUAL_REPORT_DAILY_QUOTA", "").strip()
+        if not raw_limit:
+            raise RuntimeConfigurationError("MANUAL_REPORT_DAILY_QUOTA is required for manual-arxiv")
+        try:
+            daily_limit = int(raw_limit)
+            repository = AsyncpgManualArxivRepository(pool, daily_limit)
+        except ValueError as exc:
+            raise RuntimeConfigurationError("MANUAL_REPORT_DAILY_QUOTA must be an integer from 1 to 100") from exc
+        set_manual_arxiv_service(ManualArxivService(repository, ArxivLiveMetadataAdapter()))
     set_auth_deps(
         SupabaseTokenVerifier(
             jwt_secret=jwt_secret,
@@ -230,6 +262,9 @@ def reset_core_runtime() -> None:
     set_settings_repo(None)
     set_configuration_repo(None)
     set_model_route_repo(None)
+    from core_service.infrastructure.onnx_model_runtime import set_personalization_model_service
+    set_personalization_model_service(None)
+    set_manual_arxiv_service(None)
 
 
 __all__ = [

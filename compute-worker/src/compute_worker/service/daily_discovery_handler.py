@@ -25,6 +25,8 @@ from compute_worker.service.gemini_stage_fallback import (
     DEFAULT_PROVIDER_REQUEST_CAP,
     ProviderRequestBudget,
 )
+from compute_worker.service.personalization_reranking import PersonalizedDailyRanker
+from compute_worker.service.personalization_scoring import PersonalizationScoringService
 
 
 class DailyDiscoveryJobHandler(JobHandler):
@@ -70,9 +72,13 @@ class DailyDiscoveryJobHandler(JobHandler):
                 budget=ProviderRequestBudget(_read_positive_int("LLM_MAX_CALLS_PER_RUN", DEFAULT_PROVIDER_REQUEST_CAP)),
             )
             self._router = router
+            scorer = PersonalizationScoringService.production(pool)
             self._service = DailyDiscoveryService(
                 repository=AsyncpgDailyDiscoveryRepository(pool), arxiv=ArxivLiveAdapter(),
-                ranker=GeminiDailyRanker(router),
+                ranker=PersonalizedDailyRanker(
+                    scorer=scorer,
+                    fallback=GeminiDailyRanker(router),
+                ),
             )
         return self._service, self._router
 

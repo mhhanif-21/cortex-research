@@ -18,6 +18,7 @@ from compute_worker.integration.arxiv_adapter import ArxivLiveAdapter
 from compute_worker.job_runner import validate_worker_runtime_configuration
 from compute_worker.service.daily_discovery import AsyncpgDailyDiscoveryRepository, DailyDiscoveryService
 from compute_worker.service.daily_discovery_handler import DailyDiscoveryJobHandler
+from compute_worker.service.inactivity_generation_handler import InactivityGenerationJobHandler
 
 
 FIXED_NOW = datetime(2026, 8, 30, 8, 0, tzinfo=timezone.utc)
@@ -130,17 +131,23 @@ async def test_daily_fetch_and_rank_are_idempotent_reallocate_quota_and_use_engl
 
 def test_production_daily_router_has_only_durable_adapters(monkeypatch):
     monkeypatch.setenv("WORKER_RUNTIME_MODE", "production")
-    monkeypatch.setenv("WORKER_REPOSITORY_BINDING", "asyncpg-job-queue-daily-discovery")
-    monkeypatch.setenv("WORKER_ENABLED_CAPABILITIES", "daily-discovery")
+    monkeypatch.setenv("WORKER_REPOSITORY_BINDING", "asyncpg-job-queue-daily-discovery,asyncpg-personalization-inference,asyncpg-v2-report-private-assets")
+    monkeypatch.setenv("WORKER_ENABLED_CAPABILITIES", "daily-discovery,inactivity-autonomous-generation,personalization-inference,report-v2-private-assets")
     monkeypatch.setenv("PROVIDER_MODE", "gemini")
+    monkeypatch.setenv("SUPABASE_URL", "https://project.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key")
     validate_worker_runtime_configuration()
 
     async def pool_provider():
         raise AssertionError("composition must not open a pool")
 
     router = get_job_router(pool_provider=pool_provider)
-    assert set(router._handlers) == {"daily_fetch", "rank_candidates"}
+    assert set(router._handlers) == {
+        "inactivity_autonomous_generation", "inactivity_summary", "daily_fetch", "rank_candidates",
+        "report_generation_v2",
+    }
     assert isinstance(router._handlers["daily_fetch"], DailyDiscoveryJobHandler)
+    assert isinstance(router._handlers["inactivity_autonomous_generation"], InactivityGenerationJobHandler)
     source = (Path(__file__).parents[1] / "src" / "compute_worker" / "service" / "daily_discovery_handler.py").read_text(encoding="utf-8")
     assert "ArxivLiveAdapter()" in source and "GeminiDailyRanker(" in source
     assert not any(token in source for token in ("Fake", "Mock", "InMemory"))

@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 from contracts.api.v1.report_pipeline import PIPELINE_VERSION_HTML_SINGLE_PAPER_V2
 from compute_worker.domain.job import Job, JobOutcome
+from compute_worker.domain.report_asset_identity import report_id_for_job, storage_object_key
 from compute_worker.domain.v2_report_checkpoint import (
     V2_GRAPH_VERSION,
     V2ReportCheckpoint,
@@ -33,6 +34,48 @@ class V2ArtifactStateError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class PrivateReportAsset:
+    """One validated PDF figure retained only until durable publication."""
+
+    asset_id: UUID
+    report_id: UUID
+    tenant_id: UUID
+    user_id: UUID
+    visual_id: str
+    source_hash: str
+    content_hash: str
+    content_type: str
+    payload: bytes
+
+    @property
+    def object_key(self) -> str:
+        return storage_object_key(
+            tenant_id=self.tenant_id, user_id=self.user_id, report_id=self.report_id,
+            asset_id=self.asset_id, asset_hash=self.content_hash,
+        )
+
+    def validate(self) -> None:
+        """Enforce the bounded browser-safe image contract before upload."""
+
+        if self.content_type != "image/jpeg" or not 0 < len(self.payload) <= 4 * 1024 * 1024:
+            raise V2ArtifactValidationError("private report asset type or size is invalid")
+        if self.content_hash != _sha256_bytes(self.payload):
+            raise V2ArtifactValidationError("private report asset hash is invalid")
+        if not self.source_hash.startswith("sha256:") or not self.visual_id.strip():
+            raise V2ArtifactValidationError("private report asset provenance is invalid")
+
+
+class PrivateReportAssetStore(Protocol):
+    """Durable private object boundary used before manifest publication."""
+
+    async def put_assets(self, assets: tuple[PrivateReportAsset, ...]) -> None:
+        """Persist immutable assets or fail before the report manifest is visible."""
+
+    async def delete_assets(self, assets: tuple[PrivateReportAsset, ...]) -> None:
+        """Compensate uncommitted uploads without exposing any object."""
+
+
+@dataclass(frozen=True)
 class V2ReportPublication:
     """All inputs needed for one atomic v2 report publication."""
 
@@ -44,6 +87,7 @@ class V2ReportPublication:
     paper: NormalizedPaper
     result: HtmlReportPipelineResult
     checkpoint: V2ReportCheckpoint
+    report_id: UUID | None = None
 
     def validate(self) -> None:
         result = self.result
@@ -91,6 +135,38 @@ class V2ReportPublication:
         assert self.result.report is not None
         return _sha256(self.result.report.markdown_content)
 
+    @property
+    def durable_report_id(self) -> UUID:
+        """Return the retry-stable ID shared by the renderer and Storage manifest."""
+
+        return self.report_id or report_id_for_job(self.job_id)
+
+    def private_assets(self) -> tuple[PrivateReportAsset, ...]:
+        """Return only selected PDF visual bytes, never arbitrary source assets."""
+
+        assert self.result.report is not None
+        selected = set(self.result.report.visual_ids)
+        assets: list[PrivateReportAsset] = []
+        for visual in self.paper.visual_manifest:
+            if visual.visual_id not in selected or visual.asset_status != "pending_durable_delivery":
+                continue
+            if not (visual.asset_id and visual.asset_hash and visual.mime_type and visual.asset_payload):
+                raise V2ArtifactValidationError("selected PDF visual has no durable asset payload")
+            try:
+                asset_id = UUID(visual.asset_id)
+            except ValueError as exc:
+                raise V2ArtifactValidationError("selected PDF visual asset ID is invalid") from exc
+            asset = PrivateReportAsset(
+                asset_id=asset_id, report_id=self.durable_report_id,
+                tenant_id=self.tenant_id, user_id=self.user_id, visual_id=visual.visual_id,
+                source_hash=visual.source_hash or self.paper.source_hash,
+                content_hash=visual.asset_hash, content_type=visual.mime_type,
+                payload=visual.asset_payload,
+            )
+            asset.validate()
+            assets.append(asset)
+        return tuple(assets)
+
     def artifact_payload(self) -> dict[str, object]:
         """Return private persisted artifacts without raw provider outputs or prompts."""
 
@@ -103,7 +179,7 @@ class V2ReportPublication:
         assert result.signal is not None
         assert result.rendered_html is not None
         return {
-            "normalized_paper": asdict(self.paper),
+            "normalized_paper": _normalized_paper_payload(self.paper),
             "content_plan": result.content_plan.model_dump(mode="json"),
             "structure_plan": result.structure_plan.model_dump(mode="json"),
             "section_bodies": result.section_bodies.model_dump(mode="json"),
@@ -146,12 +222,14 @@ class V2ArtifactWriter:
         repository: V2ArtifactWriterRepository,
         worker_id: str,
         report_notifier: V2ReportCompletionNotifier | None = None,
+        asset_store: PrivateReportAssetStore | None = None,
     ) -> None:
         if not worker_id.strip():
             raise ValueError("worker_id is required")
         self._repository = repository
         self._worker_id = worker_id
         self._report_notifier = report_notifier
+        self._asset_store = asset_store
 
     async def persist_result(
         self,
@@ -165,9 +243,20 @@ class V2ArtifactWriter:
         if publication.tenant_id != job.tenant_id or publication.user_id != job.user_id:
             raise V2ArtifactValidationError("publication scope does not match job")
         publication.validate()
-        outcome = await self._repository.persist_success(
-            publication, job, self._worker_id, now or datetime.now(timezone.utc)
-        )
+        assets = publication.private_assets()
+        if assets and self._asset_store is None:
+            raise V2ArtifactValidationError("private report asset store is required")
+        if assets:
+            assert self._asset_store is not None
+            await self._asset_store.put_assets(assets)
+        try:
+            outcome = await self._repository.persist_success(
+                publication, job, self._worker_id, now or datetime.now(timezone.utc)
+            )
+        except Exception:
+            if assets and self._asset_store is not None:
+                await self._asset_store.delete_assets(assets)
+            raise
         if outcome == JobOutcome.SUCCEEDED and self._report_notifier:
             try:
                 await self._report_notifier.notify_report_complete(publication, job)
@@ -224,7 +313,7 @@ class AsyncpgV2ArtifactWriterRepository:
                         f"paper is not processing: {paper_row['status']}"
                     )
 
-                report_id = uuid4()
+                report_id = publication.durable_report_id
                 signal_id = uuid4()
                 artifact_id = uuid4()
                 await conn.execute(
@@ -268,6 +357,19 @@ class AsyncpgV2ArtifactWriterRepository:
                     publication.result.rendered_html.content_hash,
                     now,
                 )
+                for asset in publication.private_assets():
+                    await conn.execute(
+                        """
+                        INSERT INTO report_private_assets
+                            (id, report_id, tenant_id, user_id, visual_id, object_key,
+                             source_hash, content_hash, content_type, content_length, created_at)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                        ON CONFLICT (report_id, visual_id) DO NOTHING
+                        """,
+                        asset.asset_id, report_id, asset.tenant_id, asset.user_id, asset.visual_id,
+                        asset.object_key, asset.source_hash, asset.content_hash, asset.content_type,
+                        len(asset.payload), now,
+                    )
                 signal_json = payload["signal"]
                 await conn.execute(
                     """
@@ -376,6 +478,20 @@ def _sha256(value: str) -> str:
     return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _sha256_bytes(value: bytes) -> str:
+    return "sha256:" + hashlib.sha256(value).hexdigest()
+
+
+def _normalized_paper_payload(paper: NormalizedPaper) -> dict[str, object]:
+    """Drop transient bytes before the canonical JSON artifact is persisted."""
+
+    payload = asdict(paper)
+    for manifest_name in ("visual_manifest", "all_visuals"):
+        for visual in payload[manifest_name]:
+            visual.pop("asset_payload", None)
+    return payload
+
+
 def _sha256_json(value: object) -> str:
     canonical = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return _sha256(canonical)
@@ -383,6 +499,8 @@ def _sha256_json(value: object) -> str:
 
 __all__ = [
     "AsyncpgV2ArtifactWriterRepository",
+    "PrivateReportAsset",
+    "PrivateReportAssetStore",
     "V2ArtifactStateError",
     "V2ArtifactValidationError",
     "V2ArtifactWriter",

@@ -15,6 +15,7 @@ from compute_worker.integration.v2_report_source import (
     AsyncpgV2NormalizedPaperLoader,
     V2SourceStateError,
 )
+from compute_worker.integration.supabase_report_asset_store import SupabasePrivateReportAssetStore
 from compute_worker.integration.arxiv_html_acquirer import FullTextHtmlUnavailableError
 from compute_worker.service.gemini_stage_fallback import (
     DEFAULT_MAX_INPUT_CHARACTERS,
@@ -118,10 +119,16 @@ class V2ReportJobHandler(JobHandler):
                 ),
             )
             graph = HtmlSinglePaperReportGraph(provider=provider)
+            asset_store = (
+                SupabasePrivateReportAssetStore.from_environment()
+                if os.getenv("WORKER_RUNTIME_MODE", "local").strip().casefold() == "production"
+                else None
+            )
             writer = V2ArtifactWriter(
                 AsyncpgV2ArtifactWriterRepository(pool),
                 self._worker_id,
                 report_notifier=self._notification_adapter,
+                asset_store=asset_store,
             )
             self._service = V2ReportExecutionService(
                 source_loader=AsyncpgV2NormalizedPaperLoader(pool),

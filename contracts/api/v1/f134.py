@@ -267,9 +267,21 @@ class OnnxModelManifest(F134ContractModel):
     input_schema_version: Literal["paper-interest-features.v1"]
     embedding_model_version: str = Field(min_length=1, max_length=128)
     output_schema_version: Literal["personalization-output.v1"]
+    input_dimension: int = Field(ge=1, le=8192)
+    output_dimension: int = Field(ge=1, le=16)
     sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     metrics_ref: str = Field(pattern=r"^private://")
     created_at: datetime
+
+
+class OnnxModelMetrics(F134ContractModel):
+    """Immutable evaluation evidence required before a candidate is registered."""
+
+    accuracy: float = Field(ge=0, le=1)
+    precision_at_k: float = Field(ge=0, le=1)
+    expected_calibration_error: float = Field(ge=0, le=1)
+    sample_count: int = Field(ge=1)
+    evaluation_ref: str = Field(pattern=r"^private://")
 
 
 class OnnxModelUploadCommand(F134ContractModel):
@@ -282,6 +294,7 @@ class OnnxModelUploadCommand(F134ContractModel):
     content_type: Literal["application/onnx"]
     byte_size: int = Field(gt=0, le=256 * 1024 * 1024)
     manifest: OnnxModelManifest
+    metrics: OnnxModelMetrics
 
     @model_validator(mode="after")
     def require_matching_manifest_scope(self) -> "OnnxModelUploadCommand":
@@ -301,6 +314,16 @@ class OnnxModelActivationCommand(F134ContractModel):
     expected_previous_assignment_version: int = Field(ge=0)
 
 
+class OnnxModelStatus(F134ContractModel):
+    """Redacted owner-visible state; model bytes and manifest payload are excluded."""
+
+    artifact_id: str
+    artifact_version: str
+    lifecycle_state: Literal["quarantined", "validated", "registered", "active", "rolled_back", "revoked", "rejected"]
+    active: bool
+    assignment_version: int | None = Field(default=None, ge=1)
+
+
 __all__ = [
     "F134_CONTRACT_VERSION",
     "GEMINI_MODEL_IDS",
@@ -314,6 +337,8 @@ __all__ = [
     "ModelRouteSet",
     "OnnxModelActivationCommand",
     "OnnxModelManifest",
+    "OnnxModelMetrics",
+    "OnnxModelStatus",
     "OnnxModelUploadCommand",
     "OwnerProfileSeedManifest",
     "PrivateVisualAssetMetadata",

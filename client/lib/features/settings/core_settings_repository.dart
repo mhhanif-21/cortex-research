@@ -12,9 +12,10 @@ typedef SettingsRequestMetadataFactory =
     ApiRequestMetadata Function({String? idempotencyKey});
 
 class SettingsSyncFailure implements Exception {
-  const SettingsSyncFailure(this.message);
+  const SettingsSyncFailure(this.message, {this.kind});
 
   final String message;
+  final ApiErrorKind? kind;
 
   @override
   String toString() => message;
@@ -30,6 +31,31 @@ class CoreSettingsRepository implements SettingsRepository {
   final CoreApiClient _client;
   final SettingsRequestMetadataFactory _metadataFactory;
 
+  /// Confirms that the authenticated owner has the F134-T03 profile/settings
+  /// row. This is a read-only login gate, not a client-side profile bootstrap.
+  Future<void> verifyProvisionedProfile() async {
+    final result = await _client.fetch<Object?>(
+      ApiQuery<Object?>(
+        path: '/v1/settings',
+        metadata: _metadataFactory(),
+      ),
+    );
+    if (!result.isSuccess) {
+      throw SettingsSyncFailure(
+        'Profil belum dapat dimuat.',
+        kind: result.error?.kind,
+      );
+    }
+    final payload = result.value;
+    final timezone = payload is Map ? payload['timezone'] : null;
+    if (timezone is! String || timezone.trim().isEmpty) {
+      throw const SettingsSyncFailure(
+        'Respons profil dari Core tidak valid.',
+        kind: ApiErrorKind.unexpected,
+      );
+    }
+  }
+
   @override
   Future<SettingsSnapshot> save(SettingsSnapshot settings) async {
     final result = await _client.send<Object?>(
@@ -43,6 +69,7 @@ class CoreSettingsRepository implements SettingsRepository {
     if (!result.isSuccess) {
       throw SettingsSyncFailure(
         result.error?.message ?? 'Pengaturan belum tersinkronisasi.',
+        kind: result.error?.kind,
       );
     }
     try {

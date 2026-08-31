@@ -82,9 +82,9 @@ class CoreTodayRepository implements TodayRepository {
       id: _requiredString(value, 'id'),
       title: _requiredString(value, 'title'),
       authors: _authors(value['authors']),
-      topic: 'research',
+      topic: '',
       abstractSnippet: abstractIndonesian ?? abstractEnglish,
-      category: 'research',
+      category: '',
       sourceUrl: arxivId.startsWith('http')
           ? arxivId
           : 'https://arxiv.org/abs/$arxivId',

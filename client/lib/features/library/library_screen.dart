@@ -43,7 +43,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final state = viewModel.state;
     return Scaffold(
-      appBar: AppBar(title: const Text('Library')),
+      appBar: AppBar(title: const Text('Report Library')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
@@ -163,6 +163,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     key: ValueKey('library-rate-${report.id}'),
                     onPressed: () => _showRatingDialog(context, report.id),
                     child: const Text('Beri rating'),
+                  ),
+                  TextButton(
+                    key: ValueKey('library-delete-${report.id}'),
+                    onPressed: () => viewModel.deleteReport(report.id),
+                    child: const Text('Hapus'),
                   ),
                 ],
               ),

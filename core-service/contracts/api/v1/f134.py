@@ -160,6 +160,27 @@ class ManualArxivSubmission(F134ContractModel):
         return normalized
 
 
+class ManualArxivRequest(F134ContractModel):
+    """Public manual-Arxiv command scoped exclusively from authenticated context."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    arxiv_input: str = Field(min_length=5, max_length=256)
+    withdrawn_confirmation: bool = False
+
+    @field_validator("arxiv_input")
+    @classmethod
+    def require_arxiv_identifier_or_url(cls, value):
+        normalized = value.strip()
+        is_identifier = re.fullmatch(r"\d{4}\.\d{4,5}(?:v\d+)?", normalized) is not None
+        is_url = re.fullmatch(
+            r"https://arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?",
+            normalized,
+        ) is not None
+        if not normalized or not (is_identifier or is_url):
+            raise ValueError("arxiv_input must be an Arxiv identifier or https://arxiv.org URL")
+        return normalized
+
+
 class OwnerProfileSeedManifest(F134ContractModel):
     """Immutable F134 owner bootstrap declaration."""
 
@@ -206,9 +227,21 @@ class OnnxModelManifest(F134ContractModel):
     input_schema_version: Literal["paper-interest-features.v1"]
     embedding_model_version: str = Field(min_length=1, max_length=128)
     output_schema_version: Literal["personalization-output.v1"]
+    input_dimension: int = Field(ge=1, le=8192)
+    output_dimension: int = Field(ge=1, le=16)
     sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     metrics_ref: str = Field(pattern=r"^private://")
     created_at: datetime
+
+
+class OnnxModelMetrics(F134ContractModel):
+    """Immutable evaluation evidence required before a candidate is registered."""
+
+    accuracy: float = Field(ge=0, le=1)
+    precision_at_k: float = Field(ge=0, le=1)
+    expected_calibration_error: float = Field(ge=0, le=1)
+    sample_count: int = Field(ge=1)
+    evaluation_ref: str = Field(pattern=r"^private://")
 
 
 class OnnxModelUploadCommand(F134ContractModel):
@@ -221,6 +254,7 @@ class OnnxModelUploadCommand(F134ContractModel):
     content_type: Literal["application/onnx"]
     byte_size: int = Field(gt=0, le=256 * 1024 * 1024)
     manifest: OnnxModelManifest
+    metrics: OnnxModelMetrics
 
     @model_validator(mode="after")
     def require_matching_manifest_scope(self):
@@ -238,3 +272,13 @@ class OnnxModelActivationCommand(F134ContractModel):
     artifact_id: str = Field(min_length=1, max_length=128)
     artifact_version: str = Field(min_length=1, max_length=64)
     expected_previous_assignment_version: int = Field(ge=0)
+
+
+class OnnxModelStatus(F134ContractModel):
+    """Redacted owner-visible state; model bytes and manifest payload are excluded."""
+
+    artifact_id: str
+    artifact_version: str
+    lifecycle_state: Literal["quarantined", "validated", "registered", "active", "rolled_back", "revoked", "rejected"]
+    active: bool
+    assignment_version: int | None = Field(default=None, ge=1)

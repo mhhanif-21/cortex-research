@@ -3,12 +3,19 @@
 // resolve to a generic safe state without revealing resource existence.
 
 class AppRoutes {
+  static const login = '/login';
+  static const legacyOnboarding = '/onboarding';
+
+  /// Retained as a source-compatible alias while all guard redirects now use
+  /// the login-only route.
   static const onboarding = '/onboarding';
   static const today = '/today';
   static const pending = '/pending';
   static const library = '/library';
   static const settings = '/settings';
   static const notifications = '/notifications';
+  static const manualArxiv = '/papers/manual';
+  static const audit = '/audit';
   static const accessRevoked = '/access-revoked';
   static const reportGenerationPrefix = '/reports/generate/';
 
@@ -78,13 +85,21 @@ class RouteGuard {
     AppRoutes.library,
     AppRoutes.settings,
     AppRoutes.notifications,
+    AppRoutes.manualArxiv,
+    AppRoutes.audit,
   };
 
   RouteDecision resolve(String path, SessionState session) {
-    if (path == AppRoutes.onboarding) {
+    if (path == AppRoutes.legacyOnboarding) {
+      return const RouteDecision(
+        kind: RouteDecisionKind.redirect,
+        path: AppRoutes.login,
+      );
+    }
+    if (path == AppRoutes.login) {
       return const RouteDecision(
         kind: RouteDecisionKind.allow,
-        path: AppRoutes.onboarding,
+        path: AppRoutes.login,
       );
     }
     if (path == AppRoutes.accessRevoked) {
@@ -96,7 +111,7 @@ class RouteGuard {
     if (!session.isActive) {
       return const RouteDecision(
         kind: RouteDecisionKind.redirect,
-        path: AppRoutes.onboarding,
+        path: AppRoutes.login,
       );
     }
     if (_protectedRoutes.contains(path) &&
@@ -107,7 +122,7 @@ class RouteGuard {
     if (_protectedRoutes.contains(path)) {
       return const RouteDecision(
         kind: RouteDecisionKind.redirect,
-        path: AppRoutes.onboarding,
+        path: AppRoutes.login,
       );
     }
     final reportMatch = _reportRoute.firstMatch(path);

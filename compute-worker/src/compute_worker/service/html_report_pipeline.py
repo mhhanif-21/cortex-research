@@ -499,6 +499,10 @@ def _source_context(paper: NormalizedPaper) -> dict[str, object]:
                 "source_section_id": visual.source_section_id,
                 "caption_source": visual.caption,
                 "table_rows": [list(row) for row in visual.table_rows],
+                "page_number": visual.page_number,
+                "source_hash": visual.source_hash,
+                "asset_hash": visual.asset_hash,
+                "mime_type": visual.mime_type,
             }
             for visual in paper.visual_manifest
         ],

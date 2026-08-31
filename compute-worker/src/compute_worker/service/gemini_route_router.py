@@ -36,6 +36,9 @@ REPORT_STAGE_ROUTE_KEYS: dict[PipelineStage, str] = {
     "5_signal": "report.signal",
 }
 DAILY_STAGE_ROUTE_KEYS: dict[PipelineStage, str] = {"daily_ranking": "daily.ranking"}
+INACTIVITY_STAGE_ROUTE_KEYS: dict[PipelineStage, str] = {
+    "inactivity_final_selection": "inactivity.final_selection"
+}
 _CURRENT_JOB_ID: ContextVar[UUID | None] = ContextVar("f134_model_route_job_id", default=None)
 
 
@@ -182,7 +185,11 @@ class GeminiRouteRouter:
         request_payload: Mapping[str, object],
         validator: Any,
     ) -> StageInvocationResult:
-        route_key = REPORT_STAGE_ROUTE_KEYS.get(stage) or DAILY_STAGE_ROUTE_KEYS.get(stage)
+        route_key = (
+            REPORT_STAGE_ROUTE_KEYS.get(stage)
+            or DAILY_STAGE_ROUTE_KEYS.get(stage)
+            or INACTIVITY_STAGE_ROUTE_KEYS.get(stage)
+        )
         if route_key is None:
             raise RuntimeError("report pipeline stage has no allowlisted model route")
         return await self.invoke_route(

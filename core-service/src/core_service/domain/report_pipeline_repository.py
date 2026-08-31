@@ -8,7 +8,7 @@ import base64
 import binascii
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Optional, Protocol
 from uuid import UUID, uuid4
 
 from contracts.api.v1.report_pipeline import (
@@ -34,6 +34,16 @@ class ReportPipelineConflictError(ValueError):
 
 class InvalidReportCursorError(ValueError):
     """The report list cursor is malformed or no longer valid."""
+
+
+class PrivateAssetGateway(Protocol):
+    """Storage operations allowed only after a tenant-scoped manifest lookup."""
+
+    async def signed_read_url(self, object_key: str) -> str:
+        """Return one short-lived URL for an authorized private object."""
+
+    async def delete_objects(self, object_keys: tuple[str, ...]) -> None:
+        """Delete only reconciled private object keys."""
 
 
 def report_business_key(pipeline_version: str, paper_id: UUID) -> str:
@@ -85,6 +95,13 @@ class ReportPipelineRepository(ABC):
     @abstractmethod
     async def rate_report(self, *, tenant_id: str, user_id: str, report_id: UUID, score: int) -> int:
         """Persist an idempotent score in the inclusive 1..10 range."""
+        pass
+
+    @abstractmethod
+    async def get_asset_redirect(
+        self, *, tenant_id: str, user_id: str, report_id: UUID, asset_id: UUID
+    ) -> str:
+        """Resolve one authorized private asset to a bounded signed URL."""
         pass
 
 class InMemoryReportPipelineRepository(ReportPipelineRepository):
@@ -172,6 +189,7 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
                 paper_id=report.paper_id,
                 status="report_ready",
                 content_markdown=report.markdown_content,
+                title=_report_title(report.markdown_content),
                 generated_at=report.generated_at,
                 version=1,
             )
@@ -209,12 +227,18 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
             raise ReportPipelineNotFoundError("report not found")
         return score
 
+    async def get_asset_redirect(
+        self, *, tenant_id: str, user_id: str, report_id: UUID, asset_id: UUID
+    ) -> str:
+        raise ReportPipelineNotFoundError("report asset not found")
+
 
 class AsyncpgReportPipelineRepository(ReportPipelineRepository):
     """Supabase/PostgreSQL adapter for Core's v2 submission/read surface."""
 
-    def __init__(self, pool) -> None:
+    def __init__(self, pool, asset_gateway: PrivateAssetGateway | None = None) -> None:
         self._pool = pool
+        self._asset_gateway = asset_gateway
 
     async def submit(
         self,
@@ -359,6 +383,8 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
     async def list_reports(
         self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int,
         keyword: str | None = None, contribution_type: str | None = None, min_rating: int | None = None,
+        category: str | None = None, generated_from: datetime | None = None,
+        generated_to: datetime | None = None,
     ) -> ReportPage:
         cursor_value = decode_report_cursor(cursor)
         tenant_uuid = UUID(tenant_id)
@@ -367,12 +393,30 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
         query = """
             SELECT r.id, r.paper_id, r.status, r.content_markdown,
                    r.generated_at, r.version,
+                   p.title, COALESCE(p.authors, '[]'::jsonb) AS authors,
+                   COALESCE((
+                       SELECT array_agg(ct.tag_code ORDER BY ct.tag_code)
+                       FROM report_contribution_tags ct
+                       WHERE ct.report_id = r.id AND ct.dimension = 'category'
+                   ), ARRAY[]::text[]) AS categories,
+                   COALESCE((
+                       SELECT array_agg(ct.tag_code ORDER BY ct.tag_code)
+                       FROM report_contribution_tags ct
+                       WHERE ct.report_id = r.id AND ct.dimension = 'relevance'
+                   ), ARRAY[]::text[]) AS relevance_tags,
+                   COALESCE((
+                       SELECT array_agg(ct.tag_code ORDER BY ct.tag_code)
+                       FROM report_contribution_tags ct
+                       WHERE ct.report_id = r.id AND ct.dimension = 'contribution_type'
+                   ), ARRAY[]::text[]) AS contribution_types,
+                   (SELECT rt.score FROM ratings rt WHERE rt.report_id = r.id AND rt.user_id = $2) AS rating,
                    COALESCE(
                        array_agg(rs.id ORDER BY rs.created_at)
                        FILTER (WHERE rs.id IS NOT NULL),
                        ARRAY[]::uuid[]
                    ) AS signal_refs
             FROM reports r
+            JOIN papers p ON p.id = r.paper_id AND p.tenant_id = r.tenant_id AND p.user_id = r.user_id
             JOIN report_pipeline_artifacts a ON a.report_id = r.id
             LEFT JOIN report_signals rs ON rs.report_id = r.id
             WHERE r.tenant_id = $1 AND r.user_id = $2
@@ -398,7 +442,7 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
             query += f" AND (r.generated_at, r.id) < (${len(args)+1}, ${len(args)+2})\n"
             args.extend([cursor_value[0], cursor_value[1]])
         limit_position = len(args) + 1
-        query += f" GROUP BY r.id ORDER BY r.generated_at DESC, r.id DESC LIMIT ${limit_position}"
+        query += f" GROUP BY r.id, p.id ORDER BY r.generated_at DESC, r.id DESC LIMIT ${limit_position}"
         args.append(page_size + 1)
 
         async with self._pool.acquire() as conn:
@@ -413,6 +457,12 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
                 status=str(row["status"]),
                 content_markdown=row["content_markdown"],
                 signal_refs=list(row["signal_refs"] or []),
+                title=str(row["title"]),
+                authors=_string_list(row["authors"]),
+                categories=_string_list(row["categories"]),
+                relevance_tags=_string_list(row["relevance_tags"]),
+                contribution_types=_string_list(row["contribution_types"]),
+                rating=int(row["rating"]) if row["rating"] is not None else None,
                 generated_at=row["generated_at"],
                 version=row["version"] or 1,
             )
@@ -425,16 +475,81 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
         return ReportPage(items=items, next_cursor=next_cursor)
 
     async def delete_report(self, *, tenant_id: str, user_id: str, report_id: UUID) -> None:
-        """Reconcile existing PostgreSQL dependents before marking the report deleted."""
+        """Tombstone a report then delete only its unreferenced private objects."""
         tenant, user = UUID(tenant_id), UUID(user_id)
+        object_keys: tuple[str, ...] = ()
         async with self._pool.acquire() as conn:
             async with conn.transaction():
-                found = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM reports WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND deleted_at IS NULL FOR UPDATE)", report_id, tenant, user)
+                found = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM reports WHERE id=$1 AND tenant_id=$2 AND user_id=$3 FOR UPDATE)", report_id, tenant, user)
                 if not found:
                     raise ReportPipelineNotFoundError("report not found")
-                for table in ("ratings", "report_contribution_tags", "compressed_signals", "report_signals", "report_pipeline_artifacts"):
-                    await conn.execute(f"DELETE FROM {table} WHERE report_id=$1", report_id)
-                await conn.execute("UPDATE reports SET deleted_at=now(), updated_at=now(), version=version+1 WHERE id=$1 AND tenant_id=$2 AND user_id=$3", report_id, tenant, user)
+                rows = await conn.fetch(
+                    "SELECT object_key FROM report_private_assets WHERE report_id=$1 AND tenant_id=$2 AND user_id=$3 AND purged_at IS NULL",
+                    report_id, tenant, user,
+                )
+                object_keys = tuple(str(row["object_key"]) for row in rows)
+                active = await conn.fetchval("SELECT deleted_at IS NULL FROM reports WHERE id=$1", report_id)
+                if active:
+                    for table in ("ratings", "report_contribution_tags", "compressed_signals", "report_signals", "report_pipeline_artifacts"):
+                        await conn.execute(f"DELETE FROM {table} WHERE report_id=$1", report_id)
+                    await conn.execute("UPDATE reports SET deleted_at=now(), updated_at=now(), version=version+1 WHERE id=$1 AND tenant_id=$2 AND user_id=$3", report_id, tenant, user)
+                    await conn.execute("UPDATE report_private_assets SET deleted_at=COALESCE(deleted_at, now()) WHERE report_id=$1 AND tenant_id=$2 AND user_id=$3", report_id, tenant, user)
+        await self._reconcile_object_keys(tenant, user, report_id, object_keys)
+
+    async def get_asset_redirect(
+        self, *, tenant_id: str, user_id: str, report_id: UUID, asset_id: UUID
+    ) -> str:
+        """Sign only an active asset belonging to the caller's report scope."""
+
+        if self._asset_gateway is None:
+            raise ReportPipelineNotFoundError("report asset not found")
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT a.object_key FROM report_private_assets a
+                JOIN reports r ON r.id = a.report_id
+                WHERE a.id=$1 AND a.report_id=$2 AND a.tenant_id=$3 AND a.user_id=$4
+                  AND a.deleted_at IS NULL AND a.purged_at IS NULL AND r.deleted_at IS NULL
+                """,
+                asset_id, report_id, UUID(tenant_id), UUID(user_id),
+            )
+        if row is None:
+            raise ReportPipelineNotFoundError("report asset not found")
+        return await self._asset_gateway.signed_read_url(str(row["object_key"]))
+
+    async def reconcile_deleted_assets(self, *, limit: int = 100) -> int:
+        """Retry object cleanup while preserving tombstones when Storage is unavailable."""
+
+        if self._asset_gateway is None:
+            return 0
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT report_id, tenant_id, user_id, object_key FROM report_private_assets WHERE deleted_at IS NOT NULL AND purged_at IS NULL ORDER BY deleted_at LIMIT $1",
+                limit,
+            )
+        reconciled = 0
+        for row in rows:
+            if await self._reconcile_object_keys(
+                row["tenant_id"], row["user_id"], row["report_id"], (str(row["object_key"]),)
+            ):
+                reconciled += 1
+        return reconciled
+
+    async def _reconcile_object_keys(
+        self, tenant: UUID, user: UUID, report_id: UUID, object_keys: tuple[str, ...]
+    ) -> bool:
+        if not object_keys or self._asset_gateway is None:
+            return False
+        try:
+            await self._asset_gateway.delete_objects(object_keys)
+        except Exception:
+            return False
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE report_private_assets SET purged_at=now() WHERE report_id=$1 AND tenant_id=$2 AND user_id=$3 AND object_key = ANY($4::text[]) AND deleted_at IS NOT NULL",
+                report_id, tenant, user, list(object_keys),
+            )
+        return True
 
     async def rate_report(self, *, tenant_id: str, user_id: str, report_id: UUID, score: int) -> int:
         """Upsert the sole rating row; a repeated score is idempotent."""
@@ -448,6 +563,27 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
                     raise ReportPipelineNotFoundError("report not found")
                 row = await conn.fetchrow("INSERT INTO ratings(id,tenant_id,user_id,report_id,score) VALUES($1,$2,$3,$4,$5) ON CONFLICT (user_id,report_id) DO UPDATE SET score=EXCLUDED.score,updated_at=now(),version=ratings.version+1 RETURNING score", uuid4(), tenant, user, report_id, score)
                 return int(row["score"])
+
+
+def _report_title(markdown: str) -> str:
+    """Extract the persisted report title without inventing presentation metadata."""
+
+    for line in markdown.splitlines():
+        candidate = line.strip()
+        if candidate.startswith("# ") and candidate[2:].strip():
+            return candidate[2:].strip()
+    return "Untitled report"
+
+
+def _string_list(value: object) -> list[str]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
 
 
 def _public_job_status(status: str) -> str:

@@ -8,21 +8,31 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from uuid import UUID
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
 from compute_worker.domain.job import Job
 from compute_worker.domain.private_artifact import PrivateArtifactError, PrivateArtifactStore
+from compute_worker.domain.report_asset_identity import (
+    asset_id_for_visual,
+    core_asset_path,
+    report_id_for_job,
+)
 from compute_worker.integration.arxiv_html_acquirer import (
     ArxivFullTextHtmlAcquirer,
 )
-from compute_worker.integration.private_artifact_store import (
-    FilesystemPrivateArtifactStore,
+from compute_worker.integration.arxiv_pdf_visual_extractor import (
+    ArxivPdfAcquirer,
+    PdfFigureAsset,
+    PdfFigureExtractor,
+    PdfVisualError,
 )
 from compute_worker.service.html_paper_normalizer import (
     HtmlPaperNormalizer,
     NormalizedPaper,
+    SourcePosition,
     VisualRecord,
 )
 from compute_worker.service.v2_report_execution import _paper_id_from_business_key
@@ -177,8 +187,9 @@ class AsyncpgV2NormalizedPaperLoader:
         pool,
         *,
         acquirer: ArxivFullTextHtmlAcquirer | None = None,
+        pdf_acquirer: ArxivPdfAcquirer | None = None,
+        pdf_figure_extractor: PdfFigureExtractor | None = None,
         normalizer: HtmlPaperNormalizer | None = None,
-        asset_materializer: ControlledAssetMaterializer | None = None,
     ) -> None:
         self._pool = pool
         self._acquirer = acquirer or ArxivFullTextHtmlAcquirer(
@@ -186,8 +197,12 @@ class AsyncpgV2NormalizedPaperLoader:
             max_bytes=int(os.getenv("REPORT_SOURCE_MAX_BYTES", str(8 * 1024 * 1024))),
         )
         self._normalizer = normalizer or HtmlPaperNormalizer()
-        self._asset_materializer = asset_materializer or ControlledAssetMaterializer(
-            FilesystemPrivateArtifactStore.from_environment()
+        self._pdf_acquirer = pdf_acquirer or ArxivPdfAcquirer(
+            timeout_seconds=float(os.getenv("REPORT_PDF_TIMEOUT_SECONDS", "20")),
+            max_bytes=int(os.getenv("REPORT_PDF_MAX_BYTES", str(20 * 1024 * 1024))),
+        )
+        self._pdf_figure_extractor = pdf_figure_extractor or PdfFigureExtractor(
+            max_asset_bytes=int(os.getenv("REPORT_FIGURE_MAX_BYTES", str(4 * 1024 * 1024)))
         )
 
     async def load(self, job: Job) -> tuple[NormalizedPaper, dict[str, str]]:
@@ -213,15 +228,66 @@ class AsyncpgV2NormalizedPaperLoader:
         normalized = self._normalizer.normalize(acquired)
         if normalized.paper_identifier != identifier:
             raise V2SourceStateError("normalized source identity does not match the queued paper")
-        controlled = await self._asset_materializer.materialize(normalized)
+        normalized = await self._attach_original_pdf_visuals(normalized, identifier, job)
+        controlled = {
+            visual.visual_id: core_asset_path(report_id_for_job(job.id), UUID(visual.asset_id))
+            for visual in normalized.visual_manifest
+            if visual.asset_status == "pending_durable_delivery" and visual.asset_id
+        }
         available_visuals = tuple(
             visual
             for visual in normalized.visual_manifest
-            if visual.kind == "table" or visual.visual_id in controlled
+            if (
+                visual.kind == "table"
+                or visual.visual_id in controlled
+            )
         )
         if available_visuals != normalized.visual_manifest:
             normalized = replace(normalized, visual_manifest=available_visuals)
         return normalized, controlled
+
+    async def _attach_original_pdf_visuals(
+        self,
+        normalized: NormalizedPaper,
+        identifier: str,
+        job: Job | None = None,
+    ) -> NormalizedPaper:
+        """Prefer original-PDF figures; PDF failure remains a visible non-fatal limitation."""
+
+        try:
+            source = await self._pdf_acquirer.acquire(identifier)
+        except PdfVisualError:
+            tables = tuple(visual for visual in normalized.visual_manifest if visual.kind == "table")
+            return replace(
+                normalized,
+                visual_manifest=tables,
+                all_visuals=tables,
+                pdf_visual_extraction_status="failed",
+                pdf_visual_limitations=("original_pdf_unavailable",),
+            )
+
+        extraction = self._pdf_figure_extractor.extract(source)
+        tables = tuple(visual for visual in normalized.visual_manifest if visual.kind == "table")
+        source_section_id = normalized.reportable_outline[0].section_id
+        report_id = report_id_for_job(job.id) if job is not None else None
+        deliverable = tuple(figure for figure in extraction.figures if figure.mime_type == "image/jpeg")
+        rejected_count = len(extraction.figures) - len(deliverable)
+        findings = extraction.findings + (("unsupported_pdf_visual_mime",) if rejected_count else ())
+        status = "partial" if rejected_count and extraction.status == "complete" else extraction.status
+        pdf_visuals = tuple(
+            _pdf_visual_record(figure, source_section_id, len(tables) + index, report_id)
+            for index, figure in enumerate(deliverable, start=1)
+        )
+        return replace(
+            normalized,
+            source_mode="original_arxiv_pdf",
+            source_url=source.final_url,
+            source_hash=source.source_hash,
+            visual_manifest=(*tables, *pdf_visuals),
+            all_visuals=(*tables, *pdf_visuals),
+            pdf_visual_extraction_status=status,
+            pdf_visual_limitations=findings,
+        )
 
 
 def _source_identifier(arxiv_id: object, source_revision: object) -> str:
@@ -236,6 +302,34 @@ def _source_identifier(arxiv_id: object, source_revision: object) -> str:
     if revision and not revision.casefold().startswith("v"):
         revision = f"v{revision}"
     return f"{identifier}{revision}"
+
+
+def _pdf_visual_record(
+    figure: PdfFigureAsset,
+    source_section_id: str,
+    source_order: int,
+    report_id=None,
+) -> VisualRecord:
+    """Expose only tool-owned PDF provenance; T13 owns durable byte delivery."""
+
+    return VisualRecord(
+        visual_id=figure.figure_id,
+        kind="figure",
+        source_section_id=source_section_id,
+        source_order=source_order,
+        caption=figure.caption or "Caption PDF asli tidak tersedia.",
+        assets=(),
+        table_rows=(),
+        has_inline_svg=False,
+        source_position=SourcePosition(line=0, column=0),
+        page_number=figure.page_number,
+        source_hash=figure.source_hash,
+        asset_hash=figure.asset_hash,
+        mime_type=figure.mime_type,
+        asset_status="pending_durable_delivery",
+        asset_id=(str(asset_id_for_visual(report_id, figure.figure_id, figure.asset_hash)) if report_id else None),
+        asset_payload=figure.payload,
+    )
 
 
 __all__ = [

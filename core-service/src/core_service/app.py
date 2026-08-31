@@ -76,12 +76,19 @@ def create_app() -> FastAPI:
             from .api import model_routes
 
             app.include_router(model_routes.router)
+        if "personalization-models" in enabled_core_capabilities():
+            from .api import personalization_models
+
+            app.include_router(personalization_models.router)
+        if "manual-arxiv" in enabled_core_capabilities():
+            from .api import manual_arxiv
+            app.include_router(manual_arxiv.router)
         if "library" in enabled_core_capabilities():
             from .api import reports, notifications
             app.include_router(reports.router)
             app.include_router(notifications.router)
     else:
-        from .api import settings, papers, sync, jobs, reports, model_routes
+        from .api import settings, papers, sync, jobs, reports, model_routes, personalization_models
 
         app.include_router(settings.router)
         app.include_router(paper_reads.router)
@@ -90,5 +97,6 @@ def create_app() -> FastAPI:
         app.include_router(jobs.router)
         app.include_router(reports.router)
         app.include_router(model_routes.router)
+        app.include_router(personalization_models.router)
 
     return app

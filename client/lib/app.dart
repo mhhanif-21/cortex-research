@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import 'features/onboarding/onboarding_controller.dart';
 import 'features/onboarding/onboarding_screen.dart';
+import 'features/core_workflows/core_workflow_screens.dart';
 import 'features/notifications/notification_models.dart';
 import 'features/notifications/notification_repository.dart';
 import 'features/notifications/notification_screen.dart';
@@ -37,6 +38,7 @@ import 'features/triage/triage_screen.dart';
 import 'features/triage/triage_view_model.dart';
 import 'core/navigation/app_routes.dart';
 import 'core/runtime/production_client_runtime.dart';
+import 'core/widgets/primary_navigation_shell.dart';
 import 'core/widgets/status_view.dart';
 
 class CortexResearchApp extends StatefulWidget {
@@ -50,8 +52,10 @@ class CortexResearchApp extends StatefulWidget {
     this.reportAssetBaseUri,
     this.legacyReaderRepository,
     this.productionRuntime,
+    this.onboardingRepository,
     this.enableLocalFallback = true,
     this.runtimeConfigurationError,
+    this.loginGateMessage,
   });
 
   final SessionState session;
@@ -62,8 +66,10 @@ class CortexResearchApp extends StatefulWidget {
   final Uri? reportAssetBaseUri;
   final ReaderRepository? legacyReaderRepository;
   final ProductionClientRuntime? productionRuntime;
+  final OnboardingRepository? onboardingRepository;
   final bool enableLocalFallback;
   final String? runtimeConfigurationError;
+  final String? loginGateMessage;
 
   @override
   State<CortexResearchApp> createState() => _CortexResearchAppState();
@@ -140,13 +146,13 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     Object? arguments,
   ) {
     if (decision.kind == RouteDecisionKind.redirect) {
-      if (decision.path == AppRoutes.onboarding) {
-        return _buildOnboarding(context);
+      if (decision.path == AppRoutes.login) {
+        return _buildLogin(context);
       }
       return const Scaffold(
         body: StatusView(
-          label: 'Onboarding required',
-          message: 'Sign in or complete onboarding to continue.',
+          label: 'Login required',
+          message: 'Masuk untuk melanjutkan.',
           icon: Icons.login,
         ),
       );
@@ -163,8 +169,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (!widget.enableLocalFallback && widget.productionRuntime == null) {
       return _configurationUnavailable();
     }
-    if (decision.path == AppRoutes.onboarding) {
-      return _buildOnboarding(context);
+    if (decision.path == AppRoutes.login) {
+      return _buildLogin(context);
     }
     if (decision.path == AppRoutes.settings) {
       final initial = const SettingsSnapshot(
@@ -176,17 +182,28 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         category: 'machine-learning',
         trainingHelp: true,
       );
-      return SettingsScreen(
-        controller: SettingsController(
-          repository:
-              widget.productionRuntime?.settingsRepository ??
-              FakeSettingsRepository(saved: initial),
-          initial: initial,
+      return _buildPrimaryArea(
+        context,
+        decision.path,
+        SettingsScreen(
+          controller: SettingsController(
+            repository:
+                widget.productionRuntime?.settingsRepository ??
+                FakeSettingsRepository(saved: initial),
+            initial: initial,
+          ),
+          readerPreferences: _readerPreferences,
         ),
-        readerPreferences: _readerPreferences,
       );
     }
     if (decision.path == AppRoutes.notifications) {
+      final runtime = widget.productionRuntime;
+      if (runtime != null) {
+        return CoreNotificationWorkflowScreen(
+          repository: runtime.workflowRepository,
+          session: _session,
+        );
+      }
       return NotificationScreen(
         viewModel: NotificationViewModel(repository: _notificationRepository),
         session: _session,
@@ -211,34 +228,60 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       );
     }
     if (path == AppRoutes.today) {
-      return TodayScreen(
-        viewModel: TodayViewModel(
-          repository:
-              widget.productionRuntime?.todayRepository ??
-              FakeTodayRepository(),
+      final runtime = widget.productionRuntime;
+      if (runtime != null) {
+        return _buildPrimaryArea(
+          context,
+          decision.path,
+          CoreTodayWorkflowScreen(
+            repository: runtime.workflowRepository,
+            onTriageRequested: (paperId) => Navigator.of(
+              context,
+            ).pushNamed(AppRoutes.triage(paperId)),
+          ),
+        );
+      }
+      return _buildPrimaryArea(
+        context,
+        decision.path,
+        TodayScreen(
+          viewModel: TodayViewModel(
+            repository:
+                widget.productionRuntime?.todayRepository ??
+                FakeTodayRepository(),
+          ),
         ),
       );
     }
     if (path == AppRoutes.pending) {
-      return PendingScreen(
-        viewModel: PendingViewModel(
-          repository:
-              widget.productionRuntime?.pendingRepository ??
-              FakePendingRepository(),
+      return _buildPrimaryArea(
+        context,
+        decision.path,
+        PendingScreen(
+          viewModel: PendingViewModel(
+            repository:
+                widget.productionRuntime?.pendingRepository ??
+                FakePendingRepository(),
+          ),
+          onReportGenerationRequested: widget.productionRuntime == null
+              ? null
+              : (paperId, jobId) => Navigator.of(context).pushNamed(
+                    AppRoutes.reportGenerate(paperId),
+                    arguments: jobId,
+                  ),
         ),
-        onReportGenerationRequested: widget.productionRuntime == null
-            ? null
-            : (paperId, jobId) => Navigator.of(
-                context,
-              ).pushNamed(AppRoutes.reportGenerate(paperId), arguments: jobId),
       );
     }
     if (path == AppRoutes.library) {
-      return LibraryScreen(
-        viewModel: LibraryViewModel(
-          repository:
-              widget.productionRuntime?.libraryRepository ??
-              FakeLibraryRepository(),
+      return _buildPrimaryArea(
+        context,
+        decision.path,
+        LibraryScreen(
+          viewModel: LibraryViewModel(
+            repository:
+                widget.productionRuntime?.libraryRepository ??
+                FakeLibraryRepository(),
+          ),
         ),
       );
     }
@@ -263,6 +306,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
           metadataFactory: metadataFactory,
           initialJob: _initialJob(paperId, arguments),
         ),
+        autoStart: arguments is _AutoStartReport,
       );
     }
     if (path.startsWith('/reports/')) {
@@ -277,6 +321,19 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     }
     if (path.startsWith('/today/triage/')) {
       final paperId = path.substring('/today/triage/'.length);
+      final runtime = widget.productionRuntime;
+      if (runtime != null) {
+        return CoreTriageWorkflowScreen(
+          repository: runtime.workflowRepository,
+          paperId: paperId,
+          onReportRequested: (acceptedPaperId) => Navigator.of(
+            context,
+          ).pushNamed(
+            AppRoutes.reportGenerate(acceptedPaperId),
+            arguments: const _AutoStartReport(),
+          ),
+        );
+      }
       final paper = _findPaper(paperId);
       if (paper == null) {
         return const Scaffold(
@@ -290,7 +347,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       return TriageScreen(
         viewModel: TriageViewModel(
           paper: paper,
-          outbox: widget.productionRuntime?.triageOutbox ?? FakeTriageOutbox(),
+          outbox: FakeTriageOutbox(),
           trainingHelpEnabled: true,
         ),
         onReportGenerationRequested: _hasReportPipelineConnection
@@ -299,6 +356,16 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
               ).pushNamed(AppRoutes.reportGenerate(acceptedPaperId))
             : null,
       );
+    }
+    if (path == AppRoutes.manualArxiv) {
+      final runtime = widget.productionRuntime;
+      if (runtime == null) return _configurationUnavailable();
+      return ManualArxivScreen(repository: runtime.workflowRepository);
+    }
+    if (path == AppRoutes.audit) {
+      final runtime = widget.productionRuntime;
+      if (runtime == null) return _configurationUnavailable();
+      return CoreAuditScreen(repository: runtime.workflowRepository);
     }
     return Scaffold(
       appBar: AppBar(title: Text(_titleFor(path))),
@@ -319,17 +386,44 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   ReportRequestMetadataFactory? get _reportRequestMetadataFactory =>
       widget.reportRequestMetadataFactory ?? widget.productionRuntime?.metadata;
 
-  Widget _buildOnboarding(BuildContext context) {
+  Widget _buildLogin(BuildContext context) {
     if (!widget.enableLocalFallback && widget.productionRuntime == null) {
       return _configurationUnavailable();
+    }
+    if (_session.isActive && !_session.isSetupComplete) {
+      return _ProfileProvisioningError(
+        message:
+            widget.loginGateMessage ??
+            'Profil pemilik belum diprovisioning. Hubungi operator aplikasi.',
+      );
     }
     return OnboardingScreen(
       controller: OnboardingController(
         repository:
             widget.productionRuntime?.onboardingRepository ??
-            FakeOnboardingRepository(),
+            widget.onboardingRepository ??
+            UnavailableOnboardingRepository(),
       ),
-      onSetupCompleted: () => _finishOnboarding(context),
+      onAuthenticated: () => _finishLogin(context),
+    );
+  }
+
+  Widget _buildPrimaryArea(
+    BuildContext context,
+    String path,
+    Widget child,
+  ) {
+    return PrimaryNavigationShell(
+      currentPath: path,
+      onNotificationsRequested: () =>
+          Navigator.of(context).pushNamed(AppRoutes.notifications),
+      onManualArxivRequested: widget.productionRuntime == null
+          ? null
+          : () => Navigator.of(context).pushNamed(AppRoutes.manualArxiv),
+      onAuditRequested: widget.productionRuntime == null
+          ? null
+          : () => Navigator.of(context).pushNamed(AppRoutes.audit),
+      child: child,
     );
   }
 
@@ -337,9 +431,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (!widget.enableLocalFallback && widget.productionRuntime == null) {
       return null;
     }
-    final productionPaper = widget.productionRuntime?.todayRepository
-        .findCached(paperId);
-    if (productionPaper != null) return productionPaper;
+    if (widget.productionRuntime != null) return null;
     return TodayFixtures.papers().cast<DailyPaper?>().firstWhere(
       (candidate) => candidate?.id == paperId,
       orElse: () => null,
@@ -373,7 +465,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     );
   }
 
-  void _finishOnboarding(BuildContext context) {
+  void _finishLogin(BuildContext context) {
     setState(() {
       _session = _session.copyWith(
         isActive: true,
@@ -404,6 +496,28 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       ),
     );
   }
+}
+
+class _ProfileProvisioningError extends StatelessWidget {
+  const _ProfileProvisioningError({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: StatusView(
+        key: const ValueKey('profile-provisioning-error'),
+        label: 'Profil belum siap',
+        message: message,
+        icon: Icons.account_circle_outlined,
+      ),
+    );
+  }
+}
+
+class _AutoStartReport {
+  const _AutoStartReport();
 }
 
 class UnavailableNotificationRepository implements NotificationRepository {

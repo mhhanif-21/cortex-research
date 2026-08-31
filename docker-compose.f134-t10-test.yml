@@ -1,0 +1,35 @@
+services:
+  f134-t10-db:
+    image: pgvector/pgvector:pg15
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: cortex
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cortex"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  f134-t10-migrate:
+    build:
+      context: ./core-service
+      target: test
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@f134-t10-db:5432/cortex
+    depends_on:
+      f134-t10-db:
+        condition: service_healthy
+    command: ["alembic", "upgrade", "head"]
+
+  f134-t10-worker-test:
+    build:
+      context: .
+      dockerfile: compute-worker/Dockerfile
+      target: test
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@f134-t10-db:5432/cortex
+    depends_on:
+      f134-t10-migrate:
+        condition: service_completed_successfully
+    command: ["pytest", "--noconftest", "-q", "tests/test_f134_t10_inactivity_generation.py", "tests/test_f134_t09_daily_discovery.py", "tests/test_f134_t08_gemini_route_router.py", "tests/test_f134_production_guard.py", "-k", "not live"]
