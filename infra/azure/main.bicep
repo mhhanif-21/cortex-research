@@ -157,6 +157,11 @@ param coreCpu string = '0.25'
 @description('Core memory profile.')
 param coreMemory string = '0.5Gi'
 
+@minValue(1)
+@maxValue(100)
+@description('Bounded manual Arxiv report submissions allowed per owner per day. This is non-secret runtime policy and must be selected explicitly for every deployment.')
+param manualReportDailyQuota int
+
 @description('Log Analytics retention in days.')
 param logRetentionDays int = 30
 
@@ -267,6 +272,7 @@ module workloads 'modules/workloads.bicep' = {
     workerMemory: workerMemory
     coreCpu: coreCpu
     coreMemory: coreMemory
+    manualReportDailyQuota: manualReportDailyQuota
   }
 }
 

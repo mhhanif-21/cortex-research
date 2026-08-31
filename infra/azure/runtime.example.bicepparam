@@ -58,5 +58,8 @@ param workerCpu = '0.5'
 param workerMemory = '1Gi'
 param coreCpu = '0.25'
 param coreMemory = '0.5Gi'
+// This validation example is deliberately conservative. A production
+// parameter file must make its own bounded, owner-approved selection.
+param manualReportDailyQuota = 1
 param logRetentionDays = 30
 param logDailyIngestionCapGb = '0.1'

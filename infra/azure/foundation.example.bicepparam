@@ -24,3 +24,6 @@ param keyVaultPurgeProtection = false
 
 // Foundation only: create Azure resource and identity boundaries first.
 param deployWorkloads = false
+// The deployment entrypoint requires an explicit bounded policy even though
+// this foundation example does not create the Core or Worker workloads.
+param manualReportDailyQuota = 1

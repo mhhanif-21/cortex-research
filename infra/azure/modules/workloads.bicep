@@ -139,7 +139,14 @@ param coreCpu string = '0.25'
 @description('Core memory allocation.')
 param coreMemory string = '0.5Gi'
 
-var providerMode = enableLiveProviders ? 'live' : 'mock'
+@minValue(1)
+@maxValue(100)
+@description('Bounded manual Arxiv report submissions allowed per owner per day.')
+param manualReportDailyQuota int
+
+// A disabled live-provider gate must fail closed; it must never select a test
+// adapter in a production Container Apps Job.
+var providerMode = enableLiveProviders ? 'gemini' : 'disabled'
 var liveProviderSmokeEnabled = enableLiveProviders ? 'true' : 'false'
 var liveGeminiApproved = enableLiveProviders ? 'yes' : 'no'
 var translatorEnabled = enableTranslator ? 'true' : 'false'
@@ -279,15 +286,15 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
             }
             {
               name: 'CORE_ENABLED_CAPABILITIES'
-              value: 'papers,triage,settings,library'
+              value: 'papers,triage,settings,library,model-routes,personalization-models,manual-arxiv'
             }
             {
               name: 'CORE_REPOSITORY_BINDING'
-              value: 'asyncpg-paper-daily,asyncpg-triage-audit,asyncpg-settings-configuration,asyncpg-report-library-notifications'
+              value: 'asyncpg-paper-daily,asyncpg-triage-audit,asyncpg-settings-configuration,asyncpg-report-library-notifications,asyncpg-model-routes,asyncpg-personalization-models-private-storage,asyncpg-manual-arxiv'
             }
             {
               name: 'CORE_PROVIDER_MODE'
-              value: 'disabled'
+              value: 'arxiv'
             }
             {
               name: 'DATABASE_URL'
@@ -316,6 +323,10 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
             {
               name: 'OWNER_BOOTSTRAP_USER_ID'
               secretRef: 'owner-bootstrap-id'
+            }
+            {
+              name: 'MANUAL_REPORT_DAILY_QUOTA'
+              value: '${manualReportDailyQuota}'
             }
             {
               name: 'LOG_LEVEL'
@@ -391,11 +402,11 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
             }
             {
               name: 'WORKER_ENABLED_CAPABILITIES'
-              value: 'daily-discovery,inactivity-autonomous-generation,report-v2-private-assets'
+              value: 'daily-discovery,inactivity-autonomous-generation,personalization-inference,report-v2-private-assets'
             }
             {
               name: 'WORKER_REPOSITORY_BINDING'
-              value: 'asyncpg-job-queue-daily-discovery,asyncpg-v2-report-private-assets'
+              value: 'asyncpg-job-queue-daily-discovery,asyncpg-personalization-inference,asyncpg-v2-report-private-assets'
             }
             {
               name: 'DATABASE_URL'

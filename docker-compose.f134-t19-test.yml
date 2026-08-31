@@ -1,0 +1,41 @@
+services:
+  core-config-test:
+    build:
+      context: ./core-service
+      target: test
+    working_dir: /app
+    environment:
+      PYTHONPATH: /app/src:/app
+    volumes:
+      - ./infra/azure:/workspace/infra/azure:ro
+    command:
+      - pytest
+      - -q
+      - /workspace/infra/azure/tests/test_f134_t19_core_workload_composition.py
+      - tests/test_f134_production_guard.py
+
+  worker-config-test:
+    build:
+      context: .
+      dockerfile: compute-worker/Dockerfile
+      target: test
+    volumes:
+      - ./infra/azure:/workspace/infra/azure:ro
+    command:
+      - pytest
+      - --noconftest
+      - -q
+      - /workspace/infra/azure/tests/test_f134_t19_worker_workload_composition.py
+      - tests/test_f134_production_guard.py
+
+  bicep-compile:
+    image: mcr.microsoft.com/azure-cli:2.74.0
+    working_dir: /workspace
+    volumes:
+      - ./infra/azure:/workspace/infra/azure:ro
+    command:
+      - sh
+      - -c
+      - >-
+        az bicep install &&
+        az bicep build --file /workspace/infra/azure/main.bicep --outdir /tmp
