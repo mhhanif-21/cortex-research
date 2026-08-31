@@ -13,7 +13,10 @@ class V2ReportPresentation {
     Map<String, String> assetRequestHeaders = const <String, String>{},
   }) {
     final title = _titleFromMarkdown(artifact.markdownContent);
-    final figures = _figuresFromHtml(artifact.htmlContent);
+    final figures = _figuresFromHtml(
+      artifact.htmlContent,
+      reportId: artifact.reportId,
+    );
     return ReaderReport(
       id: artifact.reportId,
       title: title,
@@ -66,14 +69,18 @@ class V2ReportPresentation {
     return title == null || title.isEmpty ? 'Report research' : title;
   }
 
-  static List<ReaderFigure> _figuresFromHtml(String html) {
+  static List<ReaderFigure> _figuresFromHtml(
+    String html, {
+    required String reportId,
+  }) {
     final figures = <ReaderFigure>[];
     for (final match in _figure.allMatches(html)) {
       final body = match.group(2) ?? '';
       final caption = _plainText(_caption.firstMatch(body)?.group(1) ?? '');
       final imagePath = _image.firstMatch(body)?.group(1);
       final rows = _tableRows(body);
-      final assetPath = imagePath != null && _isApprovedAssetPath(imagePath)
+      final assetPath = imagePath != null &&
+              _isApprovedAssetPath(imagePath, reportId: reportId)
           ? imagePath
           : null;
       figures.add(
@@ -101,8 +108,13 @@ class V2ReportPresentation {
     return List<List<String>>.unmodifiable(rows);
   }
 
-  static bool _isApprovedAssetPath(String value) =>
-      RegExp(r'^/assets/[A-Za-z0-9._/-]+$').hasMatch(value) &&
+  static bool _isApprovedAssetPath(
+    String value, {
+    required String reportId,
+  }) =>
+      RegExp(
+        '^/v1/reports/${RegExp.escape(reportId)}/assets/[0-9a-fA-F-]{36}\$',
+      ).hasMatch(value) &&
       !value.contains('..') &&
       !value.contains('\\');
 

@@ -297,6 +297,38 @@ class AsyncpgModelArtifactRepository:
             active=bool(row["active"]), assignment_version=int(row["assignment_version"]) if row["assignment_version"] else None,
         )
 
+    async def list_statuses(self, *, tenant_id: str, user_id: str) -> list[OnnxModelStatus]:
+        """List redacted owner-scoped model lifecycle state without reading bytes."""
+
+        tenant, user = _uuid(tenant_id), _uuid(user_id)
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """SELECT r.artifact_id, r.artifact_version, r.lifecycle_state,
+                          COALESCE(a.active, false) AS active, a.version AS assignment_version
+                   FROM model_registry r
+                   LEFT JOIN model_assignments a
+                     ON a.model_registry_id=r.id AND a.tenant_id=r.tenant_id
+                     AND a.user_id=r.user_id AND a.active=true
+                   WHERE r.tenant_id=$1 AND r.user_id=$2
+                   ORDER BY r.updated_at DESC, r.artifact_id, r.artifact_version""",
+                tenant,
+                user,
+            )
+        return [
+            OnnxModelStatus(
+                artifact_id=str(row["artifact_id"]),
+                artifact_version=str(row["artifact_version"]),
+                lifecycle_state=str(row["lifecycle_state"]),
+                active=bool(row["active"]),
+                assignment_version=(
+                    int(row["assignment_version"])
+                    if row["assignment_version"] is not None
+                    else None
+                ),
+            )
+            for row in rows
+        ]
+
     async def get_rollback_target(self, *, tenant_id: str, user_id: str) -> tuple[str, str, int]:
         """Resolve the active assignment's retained predecessor under one owner scope."""
 
@@ -422,6 +454,11 @@ class PersonalizationModelService:
         """Expose only lifecycle/pointer metadata for a model owned by the caller."""
 
         return await self._repository.get_status(tenant_id=tenant_id, user_id=user_id, artifact_id=artifact_id, artifact_version=artifact_version)
+
+    async def list_statuses(self, *, tenant_id: str, user_id: str) -> list[OnnxModelStatus]:
+        """Expose all redacted model states required by the owner settings screen."""
+
+        return await self._repository.list_statuses(tenant_id=tenant_id, user_id=user_id)
 
 
 _model_service: PersonalizationModelService | None = None

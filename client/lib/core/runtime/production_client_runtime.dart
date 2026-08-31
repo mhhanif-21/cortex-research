@@ -18,9 +18,11 @@ import '../../features/onboarding/core_onboarding_repository.dart';
 import '../../features/onboarding/onboarding_controller.dart';
 import '../../features/pending/core_pending_repository.dart';
 import '../../features/reader/core_reader_repository.dart';
+import '../../features/reader/core_reader_preferences_repository.dart';
 import '../../features/reader/reader_preferences.dart';
 import '../../features/report_pipeline/report_pipeline_api.dart';
 import '../../features/settings/core_settings_repository.dart';
+import '../../features/settings/core_settings_workflow_repository.dart';
 import '../../features/today/core_today_repository.dart';
 
 class ProductionClientRuntime {
@@ -35,6 +37,7 @@ class ProductionClientRuntime {
     required this.libraryRepository,
     required this.onboardingRepository,
     required this.settingsRepository,
+    required this.settingsWorkflowRepository,
     required this.readerRepository,
     required this.notificationRepository,
     required this.readerPreferencesRepository,
@@ -108,6 +111,11 @@ class ProductionClientRuntime {
       ),
       onboardingRepository: onboardingRepository,
       settingsRepository: settingsRepository,
+      settingsWorkflowRepository: CoreSettingsWorkflowRepository(
+        client: authenticatedClient,
+        multipartClient: authenticatedClient,
+        metadataFactory: metadata,
+      ),
       readerRepository: CoreReaderRepository(
         api: reportPipelineApi,
         client: authenticatedClient,
@@ -118,7 +126,10 @@ class ProductionClientRuntime {
         client: authenticatedClient,
         metadataFactory: metadata,
       ),
-      readerPreferencesRepository: UnavailableReaderPreferencesRepository(),
+      readerPreferencesRepository: CoreReaderPreferencesRepository(
+        client: authenticatedClient,
+        metadataFactory: metadata,
+      ),
     );
   }
 
@@ -132,6 +143,7 @@ class ProductionClientRuntime {
   final CoreLibraryRepository libraryRepository;
   final CoreOnboardingRepository onboardingRepository;
   final CoreSettingsRepository settingsRepository;
+  final CoreSettingsWorkflowRepository settingsWorkflowRepository;
   final CoreReaderRepository readerRepository;
   final NotificationRepository notificationRepository;
   final ReaderPreferencesRepository readerPreferencesRepository;

@@ -23,6 +23,15 @@ class CoreHttpRequest {
   final Object? body;
 }
 
+/// Transport-only multipart envelope. Feature code supplies the typed command
+/// and never handles socket boundaries or access-token headers.
+class CoreMultipartBody {
+  const CoreMultipartBody({required this.fields, required this.file});
+
+  final Map<String, String> fields;
+  final ApiMultipartFile file;
+}
+
 class CoreHttpResponse {
   const CoreHttpResponse({required this.statusCode, this.body});
 
@@ -51,7 +60,9 @@ class IoCoreHttpTransport implements CoreHttpTransport {
     );
     final outbound = await _client.openUrl(request.method, target);
     request.headers.forEach(outbound.headers.set);
-    if (request.body != null) {
+    if (request.body case CoreMultipartBody multipart) {
+      await _writeMultipart(outbound, multipart);
+    } else if (request.body != null) {
       outbound.headers.contentType = ContentType.json;
       outbound.write(jsonEncode(request.body));
     }
@@ -69,11 +80,42 @@ class IoCoreHttpTransport implements CoreHttpTransport {
     }
     return CoreHttpResponse(statusCode: inbound.statusCode, body: decoded);
   }
+
+  Future<void> _writeMultipart(
+    HttpClientRequest outbound,
+    CoreMultipartBody body,
+  ) async {
+    final boundary = 'cortex-${DateTime.now().microsecondsSinceEpoch}';
+    outbound.headers.contentType = ContentType(
+      'multipart',
+      'form-data',
+      parameters: <String, String>{'boundary': boundary},
+    );
+    void writeText(String value) => outbound.add(utf8.encode(value));
+    for (final entry in body.fields.entries) {
+      writeText('--$boundary\r\n');
+      writeText('Content-Disposition: form-data; name="${_safePartName(entry.key)}"\r\n\r\n');
+      writeText(entry.value);
+      writeText('\r\n');
+    }
+    final file = body.file;
+    writeText('--$boundary\r\n');
+    writeText(
+      'Content-Disposition: form-data; name="${_safePartName(file.fieldName)}"; '
+      'filename="${_safePartName(file.fileName)}"\r\n',
+    );
+    writeText('Content-Type: ${file.contentType}\r\n\r\n');
+    outbound.add(file.bytes);
+    writeText('\r\n--$boundary--\r\n');
+  }
+
+  String _safePartName(String value) =>
+      value.replaceAll(RegExp(r'[\r\n"\\/]'), '_');
 }
 
 /// Generic JSON Core client. Feature adapters must request a concrete JSON
 /// shape and decode it before exposing it to a screen.
-class HttpCoreApiClient implements CoreApiClient {
+class HttpCoreApiClient implements CoreApiClient, MultipartCoreApiClient {
   HttpCoreApiClient({required CoreHttpTransport transport})
     : _transport = transport;
 
@@ -97,6 +139,17 @@ class HttpCoreApiClient implements CoreApiClient {
       body: command.body,
     ),
   );
+
+  @override
+  Future<ApiResult<T>> sendMultipart<T>(ApiMultipartCommand<T> command) =>
+      _execute<T>(
+        CoreHttpRequest(
+          method: command.method,
+          path: command.path,
+          headers: command.metadata.toHeaders(),
+          body: CoreMultipartBody(fields: command.fields, file: command.file),
+        ),
+      );
 
   Future<ApiResult<T>> _execute<T>(CoreHttpRequest request) async {
     try {

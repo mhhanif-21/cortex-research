@@ -73,6 +73,41 @@ class ApiCommand<T> {
   final String method;
 }
 
+/// A selected private file sent as one bounded multipart part.
+///
+/// The bytes remain in memory only for the upload request. Callers must never
+/// persist the source path or artifact payload in application state.
+class ApiMultipartFile {
+  const ApiMultipartFile({
+    required this.fieldName,
+    required this.fileName,
+    required this.contentType,
+    required this.bytes,
+  });
+
+  final String fieldName;
+  final String fileName;
+  final String contentType;
+  final List<int> bytes;
+}
+
+/// Typed multipart mutation for the private ONNX upload boundary.
+class ApiMultipartCommand<T> {
+  const ApiMultipartCommand({
+    required this.path,
+    required this.metadata,
+    required this.fields,
+    required this.file,
+    this.method = 'POST',
+  });
+
+  final String path;
+  final ApiRequestMetadata metadata;
+  final Map<String, String> fields;
+  final ApiMultipartFile file;
+  final String method;
+}
+
 enum ApiErrorKind {
   unauthorized,
   forbidden,

@@ -114,3 +114,59 @@ async def test_three_schedule_changes_enqueue_idempotent_domain_jobs(pool):
     assert await pool.fetchval(
         "SELECT count(*) FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='settings.reschedule'", tenant, user,
     ) == 3
+
+
+@pytest.mark.asyncio
+async def test_f134_t18_configuration_projection_is_durable_and_owner_scoped(pool):
+    tenant, user, other_user = uuid4(), uuid4(), uuid4()
+    repository = AsyncpgConfigurationRepository(pool)
+    category_ids = []
+    for index in range(11):
+        category = await repository.create_category(
+            str(tenant), str(user), f"topic {index}", f"description {index}"
+        )
+        category_ids.append(category["id"])
+
+    await repository.replace_goal(str(tenant), str(user), "durable research goal")
+    await repository.replace_topics(str(tenant), str(user), category_ids)
+    await repository.pin(str(tenant), str(user), category_ids[-1])
+    plan_id = await repository.create_plan(
+        str(tenant),
+        str(user),
+        date(2026, 3, 1),
+        date(2026, 3, 2),
+        category_ids[:2],
+        {"min_reports": 2, "max_reports": 3},
+    )
+    await repository.create_category(str(tenant), str(other_user), "other user", None)
+
+    snapshot = await repository.get_configuration(str(tenant), str(user))
+
+    assert snapshot["current_goal"] == "durable research goal"
+    assert {category["id"] for category in snapshot["categories"]} == set(category_ids)
+    assert snapshot["limits"] == {
+        "max_topics": 30,
+        "active_topic_slots": 10,
+        "max_plans": 7,
+        "min_reports": 1,
+        "max_reports": 4,
+    }
+    assert len(snapshot["topic_slots"]) == 11
+    assert sum(slot["is_active"] for slot in snapshot["topic_slots"]) == 10
+    pinned = next(slot for slot in snapshot["topic_slots"] if slot["category_id"] == category_ids[-1])
+    assert pinned == {
+        "category_id": category_ids[-1],
+        "rank": 11,
+        "is_active": True,
+        "temporary_pin": True,
+    }
+    assert snapshot["plans"] == [
+        {
+            "id": plan_id,
+            "start_date": date(2026, 3, 1),
+            "end_date": date(2026, 3, 2),
+            "status": "scheduled",
+            "category_ids": category_ids[:2],
+            "generation_config": {"min_reports": 2, "max_reports": 3},
+        }
+    ]

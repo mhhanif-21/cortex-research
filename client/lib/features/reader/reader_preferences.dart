@@ -57,24 +57,43 @@ class ReaderPreferencesStore extends ChangeNotifier {
 
   final ReaderPreferencesRepository repository;
   ReaderPreferences _preferences;
+  String? _syncError;
 
   ReaderPreferences get preferences => _preferences;
+  String? get syncError => _syncError;
 
   Future<void> restore() async {
-    _preferences = await repository.load();
+    try {
+      _preferences = await repository.load();
+      _syncError = null;
+    } on Object {
+      _syncError = 'Preferensi reader belum dapat dimuat dari Core.';
+    }
     notifyListeners();
   }
 
   Future<void> setTheme(ReaderTheme theme) async {
     _preferences = _preferences.copyWith(theme: theme);
     notifyListeners();
-    await repository.save(_preferences);
+    await _persist();
   }
 
   Future<void> setFontScale(double scale) async {
     _preferences = _preferences.copyWith(fontScale: scale);
     notifyListeners();
-    await repository.save(_preferences);
+    await _persist();
+  }
+
+  Future<void> _persist() async {
+    try {
+      _preferences = await repository.save(_preferences);
+      _syncError = null;
+    } on Object {
+      // Reader controls remain usable, but production never claims that a
+      // failed write was durable. The next restore rehydrates Core's value.
+      _syncError = 'Preferensi reader belum tersimpan ke Core.';
+    }
+    notifyListeners();
   }
 }
 

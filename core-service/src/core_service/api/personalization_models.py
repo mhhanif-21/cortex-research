@@ -7,7 +7,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from pydantic import ValidationError
 
-from contracts.api.v1.f134 import OnnxModelManifest, OnnxModelMetrics, OnnxModelStatus
+from contracts.api.v1.f134 import (
+    OnnxModelManifest,
+    OnnxModelMetrics,
+    OnnxModelStatus,
+    OnnxModelStatusPage,
+)
 from contracts.auth import Role
 from contracts.context import RequestContext
 from core_service.api.dependencies import get_request_context
@@ -41,6 +46,21 @@ def _correlation_id(ctx: RequestContext) -> UUID:
         return UUID(str(ctx.correlation_id))
     except ValueError as exc:
         raise ApplicationError(code="invalid_request", message="Correlation ID is invalid", status_code=400) from exc
+
+
+@router.get("", response_model=OnnxModelStatusPage)
+async def list_personalization_models(
+    ctx: RequestContext = Depends(get_request_context),
+) -> OnnxModelStatusPage:
+    """List only lifecycle metadata for the authenticated owner's model registry."""
+
+    tenant_id, user_id = _owner_scope(ctx)
+    return OnnxModelStatusPage(
+        items=await get_personalization_model_service().list_statuses(
+            tenant_id=tenant_id,
+            user_id=user_id,
+        )
+    )
 
 
 @router.post("", response_model=OnnxModelStatus, status_code=201)

@@ -1,0 +1,65 @@
+services:
+  db:
+    image: pgvector/pgvector:pg15
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: cortex
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cortex"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  core-test:
+    build:
+      context: ./core-service
+      target: test
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/cortex
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - >-
+        python -m compileall -q src contracts &&
+        alembic upgrade head &&
+        pytest -q
+        tests/test_configuration_runtime_integration.py
+        tests/test_f134_t18_settings_api.py
+        tests/test_f134_t14_onnx_models.py::test_valid_upload_activation_rollback_and_revoke_are_scoped_and_durable
+
+  client-test:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    working_dir: /app
+    volumes:
+      - ./client:/app
+    command:
+      - sh
+      - -c
+      - >-
+        flutter test
+        test/f134_t18_settings_reader_test.dart
+        test/reader_preferences_test.dart
+        test/reader_test.dart &&
+        flutter analyze
+        lib/app.dart
+        lib/core/api/api_models.dart
+        lib/core/api/core_api_client.dart
+        lib/core/api/http_core_api_client.dart
+        lib/core/api/authenticated_core_api_client.dart
+        lib/core/runtime/production_client_runtime.dart
+        lib/features/settings/core_settings_workflow_repository.dart
+        lib/features/settings/model_artifact_picker.dart
+        lib/features/settings/settings_workflow_models.dart
+        lib/features/settings/settings_workflow_screen.dart
+        lib/features/reader/core_reader_preferences_repository.dart
+        lib/features/reader/reader_preferences.dart
+        lib/features/reader/reader_view_model.dart
+        lib/features/reader/reader_screen.dart
+        lib/features/reader/v2_report_presentation.dart
+        test/f134_t18_settings_reader_test.dart

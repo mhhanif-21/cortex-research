@@ -2,6 +2,8 @@
 // Security boundary: every protected route is resolved by RouteGuard using the
 // current authenticated/setup session before its screen is constructed.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'features/onboarding/onboarding_controller.dart';
@@ -29,6 +31,7 @@ import 'features/report_pipeline/report_pipeline_models.dart';
 import 'features/settings/settings_controller.dart';
 import 'features/settings/settings_models.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/settings/settings_workflow_screen.dart';
 import 'features/today/today_repository.dart';
 import 'features/today/today_models.dart';
 import 'features/today/today_screen.dart';
@@ -95,8 +98,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
           widget.productionRuntime?.readerPreferencesRepository ??
           (widget.enableLocalFallback
               ? FakeReaderPreferencesRepository()
-              : UnavailableReaderPreferencesRepository()),
+            : UnavailableReaderPreferencesRepository()),
     );
+    unawaited(_readerPreferences.restore());
     _legacyReaderRepository =
         widget.legacyReaderRepository ??
         widget.productionRuntime?.readerRepository ??
@@ -173,6 +177,17 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       return _buildLogin(context);
     }
     if (decision.path == AppRoutes.settings) {
+      final runtime = widget.productionRuntime;
+      if (runtime != null) {
+        return _buildPrimaryArea(
+          context,
+          decision.path,
+          CoreSettingsWorkflowScreen(
+            repository: runtime.settingsWorkflowRepository,
+            readerPreferences: _readerPreferences,
+          ),
+        );
+      }
       final initial = const SettingsSnapshot(
         timezone: 'Asia/Jakarta',
         fetchTime: '08:00',

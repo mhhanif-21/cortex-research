@@ -334,8 +334,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         key: ValueKey('reader-figure-image-${figure.id}'),
                         fit: BoxFit.contain,
                         headers: report.assetRequestHeaders,
+                        loadingBuilder: (context, child, progress) {
+                          if (progress == null) return child;
+                          return Semantics(
+                            label: 'Memuat figure ${figure.id}',
+                            child: const Padding(
+                              padding: EdgeInsets.all(16),
+                              child: Center(child: CircularProgressIndicator()),
+                            ),
+                          );
+                        },
                         errorBuilder: (context, error, stackTrace) => Text(
-                          'Figure tidak tersedia: ${figure.caption}',
+                          'Figure tidak tersedia atau akses ditolak: ${figure.caption}',
                           style: _bodyStyle(state),
                         ),
                       ),
@@ -360,7 +370,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Uri? _assetUri(ReaderReport report, String? assetPath) {
     if (assetPath == null ||
-        !RegExp(r'^/assets/[A-Za-z0-9._/-]+$').hasMatch(assetPath) ||
+        !RegExp(
+          '^/v1/reports/${RegExp.escape(report.id)}/assets/[0-9a-fA-F-]{36}\$',
+        ).hasMatch(assetPath) ||
         assetPath.contains('..') ||
         assetPath.contains('\\')) {
       return null;

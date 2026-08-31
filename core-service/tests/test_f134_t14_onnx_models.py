@@ -150,6 +150,12 @@ async def test_valid_upload_activation_rollback_and_revoke_are_scoped_and_durabl
     await service.upload(tenant_id=str(tenant_id), user_id=str(owner_id), manifest=second_manifest, metrics=_metrics(), content_type="application/onnx", payload=second_payload, correlation_id=correlation_id)
     second_active = await service.activate(tenant_id=str(tenant_id), user_id=str(owner_id), artifact_id="owner-model-2", artifact_version="2.0.0", expected_version=1, correlation_id=correlation_id)
     assert second_active.active and second_active.assignment_version == 1
+    statuses = await service.list_statuses(tenant_id=str(tenant_id), user_id=str(owner_id))
+    assert {(status.artifact_id, status.artifact_version, status.active) for status in statuses} == {
+        ("owner-model", "1.0.0", False),
+        ("owner-model-2", "2.0.0", True),
+    }
+    assert await service.list_statuses(tenant_id=str(tenant_id), user_id=str(other_user)) == []
     rolled_back = await service.rollback(tenant_id=str(tenant_id), user_id=str(owner_id), expected_version=1, correlation_id=correlation_id)
     assert rolled_back.artifact_id == "owner-model" and rolled_back.active
     with pytest.raises(ModelArtifactError, match="not found"):

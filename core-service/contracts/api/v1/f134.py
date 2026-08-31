@@ -282,3 +282,9 @@ class OnnxModelStatus(F134ContractModel):
     lifecycle_state: Literal["quarantined", "validated", "registered", "active", "rolled_back", "revoked", "rejected"]
     active: bool
     assignment_version: int | None = Field(default=None, ge=1)
+
+
+class OnnxModelStatusPage(F134ContractModel):
+    """Owner-scoped lifecycle summaries without artifact bytes or manifests."""
+
+    items: list[OnnxModelStatus]

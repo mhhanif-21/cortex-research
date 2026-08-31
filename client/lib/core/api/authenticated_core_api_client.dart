@@ -7,7 +7,7 @@ import 'api_models.dart';
 import 'core_api_client.dart';
 import '../auth/supabase_auth.dart';
 
-class AuthenticatedCoreApiClient implements CoreApiClient {
+class AuthenticatedCoreApiClient implements CoreApiClient, MultipartCoreApiClient {
   AuthenticatedCoreApiClient({
     required CoreApiClient delegate,
     required SupabaseAuthSessionManager session,
@@ -35,6 +35,28 @@ class AuthenticatedCoreApiClient implements CoreApiClient {
           path: command.path,
           metadata: metadata,
           body: command.body,
+          method: command.method,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<ApiResult<T>> sendMultipart<T>(ApiMultipartCommand<T> command) {
+    if (_delegate is! MultipartCoreApiClient) {
+      return Future<ApiResult<T>>.value(
+        ApiResult<T>.failure(ApiError.fromStatusCode(503)),
+      );
+    }
+    final multipartDelegate = _delegate as MultipartCoreApiClient;
+    return _execute<T>(
+      command.metadata,
+      (metadata) => multipartDelegate.sendMultipart<T>(
+        ApiMultipartCommand<T>(
+          path: command.path,
+          metadata: metadata,
+          fields: command.fields,
+          file: command.file,
           method: command.method,
         ),
       ),

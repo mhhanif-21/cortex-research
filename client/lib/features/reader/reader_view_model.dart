@@ -16,12 +16,30 @@ class ReaderViewModel extends ChangeNotifier {
   }) : state = ReaderViewState(
          theme: preferencesStore?.preferences.theme ?? ReaderTheme.light,
          fontScale: preferencesStore?.preferences.fontScale ?? 1.0,
-       );
+       ) {
+    preferencesStore?.addListener(_syncPreferences);
+  }
 
   final ReaderRepository repository;
   final String reportId;
   final ReaderPreferencesStore? preferencesStore;
   ReaderViewState state;
+
+  @override
+  void dispose() {
+    preferencesStore?.removeListener(_syncPreferences);
+    super.dispose();
+  }
+
+  void _syncPreferences() {
+    final preferences = preferencesStore?.preferences;
+    if (preferences == null) return;
+    state = state.copyWith(
+      theme: preferences.theme,
+      fontScale: preferences.fontScale,
+    );
+    notifyListeners();
+  }
 
   Future<void> load() async {
     if (state.syncState != ReaderSyncState.loading) return;

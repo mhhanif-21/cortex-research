@@ -2,7 +2,10 @@ from datetime import date
 
 from fastapi import APIRouter, Depends
 from contracts.api.v1 import (
+    CategoryCreate,
     CategoryStatePatch,
+    ConfigurationCategory,
+    ConfigurationSnapshot,
     GoalReplace,
     TopicPlanCreate,
     TopicReplace,
@@ -54,6 +57,39 @@ async def update_settings(
             status_code=409, 
             details={"base_version": patch.base_version}
         )
+
+
+@router.get("/configuration", response_model=ConfigurationSnapshot)
+async def get_configuration(
+    ctx: RequestContext = Depends(get_request_context),
+) -> ConfigurationSnapshot:
+    """Return the durable settings editor projection for the active scope."""
+
+    tenant_id, user_id = _scope(ctx)
+    return ConfigurationSnapshot.model_validate(
+        await get_configuration_repo().get_configuration(tenant_id, user_id)
+    )
+
+
+@router.post("/categories", response_model=ConfigurationCategory, status_code=201)
+async def create_category(
+    body: CategoryCreate,
+    ctx: RequestContext = Depends(get_request_context),
+) -> ConfigurationCategory:
+    """Create a category inside the authenticated tenant/user boundary."""
+
+    tenant_id, user_id = _scope(ctx)
+    try:
+        return ConfigurationCategory.model_validate(
+            await get_configuration_repo().create_category(
+                tenant_id,
+                user_id,
+                body.name,
+                body.description,
+            )
+        )
+    except ValueError as exc:
+        raise ApplicationError(code="validation_error", message=str(exc), status_code=422) from exc
 
 
 @router.put("/goals")

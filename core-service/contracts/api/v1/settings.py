@@ -1,5 +1,6 @@
 from datetime import date
 from typing import Optional, Dict, Any
+from uuid import UUID
 from pydantic import BaseModel, Field
 
 class UserSettings(BaseModel):
@@ -28,6 +29,66 @@ class GoalReplace(BaseModel):
 class CategoryStatePatch(BaseModel):
     is_locked: Optional[bool] = None
     archived: Optional[bool] = None
+
+
+class CategoryCreate(BaseModel):
+    """Persist one owner-defined category without accepting a client scope."""
+
+    name: str = Field(min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=2000)
+
+
+class ConfigurationCategory(BaseModel):
+    """Redacted category state used by the authenticated settings editor."""
+
+    id: UUID
+    name: str
+    description: Optional[str] = None
+    is_locked: bool
+    archived: bool
+    version: int
+
+
+class ConfigurationTopicSlot(BaseModel):
+    """One persisted ranked topic and its server-calculated active state."""
+
+    category_id: UUID
+    rank: int = Field(ge=1, le=30)
+    is_active: bool
+    temporary_pin: bool
+
+
+class ConfigurationPlan(BaseModel):
+    """One durable topic-plan summary; category order remains explicit."""
+
+    id: UUID
+    start_date: date
+    end_date: date
+    status: str
+    category_ids: list[UUID]
+    generation_config: Dict[str, int]
+
+
+class ConfigurationLimits(BaseModel):
+    """Limits sourced by Core so Flutter never invents configuration bounds."""
+
+    max_topics: int = Field(ge=1)
+    active_topic_slots: int = Field(ge=1)
+    max_plans: int = Field(ge=1)
+    min_reports: int = Field(ge=1)
+    max_reports: int = Field(ge=1)
+
+
+class ConfigurationSnapshot(BaseModel):
+    """Authenticated durable configuration projection for the F134 settings UI."""
+
+    tenant_id: UUID
+    user_id: UUID
+    current_goal: Optional[str] = None
+    categories: list[ConfigurationCategory]
+    topic_slots: list[ConfigurationTopicSlot]
+    plans: list[ConfigurationPlan]
+    limits: ConfigurationLimits
 
 
 class TopicReplace(BaseModel):
