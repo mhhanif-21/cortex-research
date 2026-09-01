@@ -11,3 +11,6 @@ core-service
 client
 infra
 tests
+plans
+upstream-change-notes
+PROJECT-EXECUTION-DECISION.md

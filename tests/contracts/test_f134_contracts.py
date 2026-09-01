@@ -18,6 +18,7 @@ from contracts.api.v1.f134 import (
     ModelRouteFallbackDecision,
     ModelRouteSet,
     OnnxModelManifest,
+    OnnxModelMetrics,
     OnnxModelUploadCommand,
     OwnerProfileSeedManifest,
     PrivateVisualAssetMetadata,
@@ -47,6 +48,8 @@ def _manifest() -> OnnxModelManifest:
         input_schema_version="paper-interest-features.v1",
         embedding_model_version="self-hosted-model.v1",
         output_schema_version="personalization-output.v1",
+        input_dimension=4,
+        output_dimension=1,
         sha256=SHA256,
         metrics_ref="private://evaluations/owner-reranker.json",
         created_at=datetime(2026, 8, 30, tzinfo=timezone.utc),
@@ -160,6 +163,13 @@ def test_profile_asset_and_onnx_contracts_enforce_scope_and_private_metadata() -
         content_type="application/onnx",
         byte_size=1024,
         manifest=_manifest(),
+        metrics=OnnxModelMetrics(
+            accuracy=0.8,
+            precision_at_k=0.75,
+            expected_calibration_error=0.1,
+            sample_count=30,
+            evaluation_ref="private://evaluations/owner-reranker.json",
+        ),
     )
     assert upload.manifest.format == "onnx"
 

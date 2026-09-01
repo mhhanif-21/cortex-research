@@ -1,0 +1,20 @@
+services:
+  core:
+    image: "${ACR_LOGIN_SERVER:?ACR_LOGIN_SERVER must be set}/core-service:${SOURCE_TAG:?SOURCE_TAG must be set}"
+    platform: linux/amd64
+    build:
+      context: ./core-service
+      dockerfile: Dockerfile
+      target: runtime
+      args:
+        VCS_REF: "${SOURCE_COMMIT:?SOURCE_COMMIT must be set}"
+
+  worker:
+    image: "${ACR_LOGIN_SERVER:?ACR_LOGIN_SERVER must be set}/compute-worker:${SOURCE_TAG:?SOURCE_TAG must be set}"
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: compute-worker/Dockerfile
+      target: runtime
+      args:
+        VCS_REF: "${SOURCE_COMMIT:?SOURCE_COMMIT must be set}"
