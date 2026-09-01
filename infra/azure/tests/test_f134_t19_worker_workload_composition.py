@@ -9,10 +9,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from compute_worker import job_runner
 from compute_worker.job_runner import validate_worker_runtime_configuration
 
 
 _WORKLOADS = Path(__file__).parents[1] / "modules" / "workloads.bicep"
+_JOB_RUNNER = Path(job_runner.__file__)
 
 
 def test_worker_workload_bindings_pass_the_real_production_guard(monkeypatch) -> None:
@@ -45,3 +47,21 @@ def test_worker_workload_bindings_pass_the_real_production_guard(monkeypatch) ->
     monkeypatch.setenv("SUPABASE_URL", "https://runtime.example.invalid")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-value")
     validate_worker_runtime_configuration()
+
+
+def test_worker_uses_one_event_driven_keda_execution_for_queue_depth() -> None:
+    """A single bounded Worker prevents Supabase session-pool exhaustion."""
+
+    source = _WORKLOADS.read_text(encoding="utf-8")
+
+    assert "triggerType: 'Event'" in source
+    assert "pollingInterval: workerKedaPollingInterval" in source
+    assert "maxExecutions: 1" in source
+    assert "type: 'postgresql'" in source
+    assert "status IN (\\'queued\\', \\'retryable\\')" in source
+
+
+def test_worker_claim_pool_is_bounded_for_supabase_session_mode() -> None:
+    source = _JOB_RUNNER.read_text(encoding="utf-8")
+
+    assert "asyncpg.create_pool(database_url, min_size=1, max_size=2)" in source

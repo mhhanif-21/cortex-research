@@ -390,7 +390,10 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
         scale: {
           pollingInterval: workerKedaPollingInterval
           minExecutions: 0
-          maxExecutions: maxWakeJobs
+          // One execution can already claim `maxWakeJobs` rows. Keeping this
+          // at one caps the concurrent asyncpg pools below the Supabase
+          // session-mode connection limit.
+          maxExecutions: 1
           rules: [
             {
               name: 'job-queue-depth'
