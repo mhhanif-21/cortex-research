@@ -159,7 +159,7 @@ def _live_provider_approved() -> bool:
     """Require both the explicit provider mode and the owner smoke gate."""
 
     return (
-        os.getenv("PROVIDER_MODE", "mock").strip().casefold() == "live"
+        os.getenv("PROVIDER_MODE", "mock").strip().casefold() in {"live", "gemini"}
         and os.getenv("LIVE_PROVIDER_SMOKE_ENABLED", "false").strip().casefold() == "true"
         and os.getenv("S5A_LIVE_GEMINI_APPROVED", "").strip().casefold() == "yes"
     )

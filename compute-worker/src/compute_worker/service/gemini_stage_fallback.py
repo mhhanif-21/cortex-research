@@ -273,8 +273,16 @@ class GeminiStageFallbackClient:
                 raise GeminiProviderFatalError(classified.failure_kind or "provider_http_error", tuple(attempts))
 
             response_body = response.body
+            cleaned_body = response_body.strip()
+            if cleaned_body.startswith("```"):
+                lines = cleaned_body.splitlines()
+                if lines and lines[0].startswith("```"):
+                    lines = lines[1:]
+                if lines and lines[-1].startswith("```"):
+                    lines = lines[:-1]
+                cleaned_body = "\n".join(lines).strip()
             try:
-                decoded = json.loads(response_body)
+                decoded = json.loads(cleaned_body)
             except (TypeError, ValueError):
                 attempts.append(
                     self._failure_attempt(
@@ -303,8 +311,27 @@ class GeminiStageFallbackClient:
                     )
                 )
                 continue
+
+            decoded_dict = dict(decoded)
+            _stage_defaults = {
+                "1a_content_plan": ("research-content-plan", "2.0"),
+                "1b_structure_plan": ("research-structure-plan", "2.0"),
+                "3_write": ("report-section-bodies", "2.0"),
+                "4_evaluate": ("research-report-quality", "2.0"),
+                "4b_repair": ("report-section-bodies", "2.0"),
+                "5_signal": ("research-compressed-signal", "2.0"),
+                "daily_ranking": ("daily-ranking", "1.0"),
+                "inactivity_final_selection": ("inactivity-final-selection", "1.0"),
+            }
+            if stage in _stage_defaults:
+                expected_id, expected_ver = _stage_defaults[stage]
+                if not decoded_dict.get("schema_id"):
+                    decoded_dict["schema_id"] = expected_id
+                if not decoded_dict.get("schema_version"):
+                    decoded_dict["schema_version"] = expected_ver
+
             try:
-                payload = validator(decoded)
+                payload = validator(decoded_dict)
             except (ValidationError, TypeError, ValueError):
                 attempts.append(
                     self._failure_attempt(

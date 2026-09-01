@@ -87,6 +87,8 @@ def _gemini_schema(node: Mapping[str, Any], definitions: Mapping[str, Any]) -> d
     enum = node.get("enum")
     if isinstance(enum, list):
         converted["enum"] = list(enum)
+    elif "const" in node and node["const"] is not None:
+        converted["enum"] = [str(node["const"])]
     properties = node.get("properties")
     if isinstance(properties, Mapping):
         converted["properties"] = {
