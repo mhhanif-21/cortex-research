@@ -142,8 +142,10 @@ param maxRepairCycles int = 3
 @description('Maximum jobs claimed by one Worker Job invocation.')
 param maxWakeJobs int = 5
 
-@description('Schedule for the consolidated Worker Job safety-net trigger.')
-param workerSchedule string = '*/5 * * * *'
+@description('KEDA polling interval in seconds for the Worker Job event trigger.')
+@minValue(10)
+@maxValue(120)
+param workerKedaPollingInterval int = 15
 
 @description('Worker Job replica timeout in seconds, including finalization reserve.')
 param workerReplicaTimeoutSeconds int = 2100
@@ -270,7 +272,7 @@ module workloads 'modules/workloads.bicep' = {
     reportRetryDelayHours: reportRetryDelayHours
     maxRepairCycles: maxRepairCycles
     maxWakeJobs: maxWakeJobs
-    workerSchedule: workerSchedule
+    workerKedaPollingInterval: workerKedaPollingInterval
     workerReplicaTimeoutSeconds: workerReplicaTimeoutSeconds
     workerCpu: workerCpu
     workerMemory: workerMemory

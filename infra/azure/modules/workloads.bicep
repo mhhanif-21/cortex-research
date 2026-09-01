@@ -124,8 +124,10 @@ param maxRepairCycles int = 3
 @description('Maximum jobs claimed per Worker Job invocation.')
 param maxWakeJobs int = 5
 
-@description('Worker Job cron schedule.')
-param workerSchedule string = '*/5 * * * *'
+@description('KEDA polling interval in seconds for the Worker Job event trigger.')
+@minValue(10)
+@maxValue(120)
+param workerKedaPollingInterval int = 15
 
 @description('Worker Job replica timeout in seconds.')
 param workerReplicaTimeoutSeconds int = 2100
@@ -379,13 +381,28 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
   properties: {
     environmentId: containerAppsEnvironmentId
     configuration: {
-      triggerType: 'Schedule'
+      triggerType: 'Event'
       replicaTimeout: workerReplicaTimeoutSeconds
       replicaRetryLimit: 0
-      scheduleTriggerConfig: {
-        cronExpression: workerSchedule
+      eventTriggerConfig: {
         parallelism: 1
         replicaCompletionCount: 1
+        scale: {
+          pollingInterval: workerKedaPollingInterval
+          minExecutions: 0
+          maxExecutions: maxWakeJobs
+          rules: [
+            {
+              name: 'job-queue-depth'
+              type: 'postgresql'
+              metadata: {
+                connectionFromEnv: 'DATABASE_URL'
+                query: 'SELECT COALESCE(COUNT(*), 0) FROM job_queue WHERE status IN (\'queued\', \'retryable\') AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())'
+                targetQueryValue: '1'
+              }
+            }
+          ]
+        }
       }
       registries: [
         {

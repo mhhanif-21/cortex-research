@@ -667,7 +667,7 @@ async def configure_report_pipeline_repo_from_environment() -> object | None:
         return None
     import asyncpg
 
-    pool = await asyncpg.create_pool(database_url)
+    pool = await asyncpg.create_pool(database_url, min_size=1, max_size=3)
     set_report_pipeline_repo(AsyncpgReportPipelineRepository(pool))
     return pool
 

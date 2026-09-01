@@ -36,7 +36,7 @@ async def get_db_pool():
         db_url = os.getenv("DATABASE_URL")
         if not db_url:
             raise RuntimeError("DATABASE_URL environment variable is not set")
-        _db_pool = await asyncpg.create_pool(db_url)
+        _db_pool = await asyncpg.create_pool(db_url, min_size=1, max_size=2)
     return _db_pool
 
 def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRouter:

@@ -123,7 +123,7 @@ async def run_once() -> int:
 
     max_jobs = read_max_wake_jobs()
     worker_id = os.getenv("WORKER_ID", "").strip() or f"worker-{uuid.uuid4()}"
-    pool = await asyncpg.create_pool(database_url)
+    pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
 
     try:
         repository = WorkerJobRepository(pool)

@@ -1,5 +1,7 @@
 """Legacy paper mutation routes, intentionally excluded from production in F134-T04."""
 
+import json
+from typing import Any
 from fastapi import APIRouter, Depends, Header, Path
 from uuid import UUID
 
@@ -61,4 +63,27 @@ async def list_triage_audit(ctx: RequestContext = Depends(get_request_context)):
     if repository is None:
         raise ApplicationError(code="unavailable", message="Triage audit is not configured", status_code=503)
     rows = await repository.list_audit(tenant_id=get_tenant_id(ctx), user_id=ctx.principal.user_id)
-    return [AuditEntry(id=str(row["id"]), event_type=str(row["event_type"]), entity_type=row["entity_type"], entity_id=row["entity_id"], reason=row["reason"], metadata=row["metadata"] or {}, created_at=row["created_at"]) for row in rows]
+    def _safe_metadata(val: Any) -> dict[str, Any]:
+        if isinstance(val, dict):
+            return val
+        if isinstance(val, str):
+            try:
+                parsed = json.loads(val)
+                if isinstance(parsed, dict):
+                    return parsed
+            except Exception:
+                pass
+        return {}
+
+    return [
+        AuditEntry(
+            id=str(row["id"]),
+            event_type=str(row["event_type"]),
+            entity_type=row["entity_type"],
+            entity_id=row["entity_id"],
+            reason=row["reason"],
+            metadata=_safe_metadata(row["metadata"]),
+            created_at=row["created_at"],
+        )
+        for row in rows
+    ]

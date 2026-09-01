@@ -217,7 +217,7 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
         in {"1", "true", "yes"},
     )
 
-    pool = await asyncpg.create_pool(database_url)
+    pool = await asyncpg.create_pool(database_url, min_size=1, max_size=3)
     if "papers" in enabled_core_capabilities():
         set_paper_read_repo(AsyncpgPaperRepository(pool))
     if "triage" in enabled_core_capabilities():
