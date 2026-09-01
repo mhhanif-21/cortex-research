@@ -190,7 +190,6 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
             raise RuntimeConfigurationError("DATABASE_URL is required in production runtime")
         return None
 
-    jwt_secret = _required_setting("SUPABASE_JWT_SECRET")
     supabase_url = os.getenv("SUPABASE_URL", "").strip()
     if mode == "production" and not supabase_url:
         raise RuntimeConfigurationError("SUPABASE_URL is required in production runtime")
@@ -198,6 +197,25 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
     issuer = os.getenv("SUPABASE_JWT_ISSUER", "").strip() or None
     if mode == "production" and issuer is None and supabase_url:
         issuer = f"{supabase_url.rstrip('/')}/auth/v1"
+
+    verifier_kwargs: dict[str, Any]
+    if mode == "production":
+        # Current Supabase signing keys are asymmetric. Production verifies
+        # ES256 by kid through the public JWKS endpoint and never accepts the
+        # legacy shared secret on this path.
+        verifier_kwargs = {
+            "jwks_url": f"{supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+        }
+    else:
+        verifier_kwargs = {"jwt_secret": _required_setting("SUPABASE_JWT_SECRET")}
+    token_verifier = SupabaseTokenVerifier(
+        **verifier_kwargs,
+        audience=os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated").strip()
+        or "authenticated",
+        issuer=issuer,
+        require_exp=mode == "production" or os.getenv("SUPABASE_JWT_REQUIRE_EXP", "true").lower()
+        in {"1", "true", "yes"},
+    )
 
     pool = await asyncpg.create_pool(database_url)
     if "papers" in enabled_core_capabilities():
@@ -238,14 +256,7 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
             raise RuntimeConfigurationError("MANUAL_REPORT_DAILY_QUOTA must be an integer from 1 to 100") from exc
         set_manual_arxiv_service(ManualArxivService(repository, ArxivLiveMetadataAdapter()))
     set_auth_deps(
-        SupabaseTokenVerifier(
-            jwt_secret=jwt_secret,
-            audience=os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated").strip()
-            or "authenticated",
-            issuer=issuer,
-            require_exp=mode == "production" or os.getenv("SUPABASE_JWT_REQUIRE_EXP", "true").lower()
-            in {"1", "true", "yes"},
-        ),
+        token_verifier,
         AsyncpgMembershipRepository(pool),
     )
     return pool

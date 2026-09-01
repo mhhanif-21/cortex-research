@@ -180,11 +180,6 @@ var coreSecrets = [
     identity: coreIdentityId
   }
   {
-    name: 'supabase-jwt-secret'
-    keyVaultUrl: '${keyVaultUri}secrets/supabase-jwt-secret'
-    identity: coreIdentityId
-  }
-  {
     name: 'supabase-service-role-key'
     keyVaultUrl: '${keyVaultUri}secrets/supabase-service-role-key'
     identity: coreIdentityId
@@ -321,10 +316,6 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
             {
               name: 'SUPABASE_URL'
               secretRef: 'supabase-url'
-            }
-            {
-              name: 'SUPABASE_JWT_SECRET'
-              secretRef: 'supabase-jwt-secret'
             }
             {
               name: 'SUPABASE_SERVICE_ROLE_KEY'

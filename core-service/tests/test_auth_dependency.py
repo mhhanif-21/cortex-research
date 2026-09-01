@@ -101,7 +101,7 @@ def test_supabase_token_verifier():
     from core_service.api.dependencies import SupabaseTokenVerifier
     import jwt
     
-    secret = "my-super-secret"
+    secret = "local-test-secret-at-least-32-bytes-long"
     verifier = SupabaseTokenVerifier(jwt_secret=secret)
     
     # Create a valid token
@@ -113,6 +113,10 @@ def test_supabase_token_verifier():
         verifier.verify("bad.token.here")
         
     # Test wrong secret
-    wrong_token = jwt.encode({"sub": "user-123", "aud": "authenticated"}, "wrong-secret", algorithm="HS256")
+    wrong_token = jwt.encode(
+        {"sub": "user-123", "aud": "authenticated"},
+        "different-test-secret-at-least-32-bytes",
+        algorithm="HS256",
+    )
     with pytest.raises(InvalidTokenError):
         verifier.verify(wrong_token)

@@ -36,6 +36,8 @@ def test_core_workload_bindings_pass_the_real_production_guard(monkeypatch) -> N
     assert "name: 'CORE_PROVIDER_MODE'\n              value: 'arxiv'" in source
     assert "name: 'MANUAL_REPORT_DAILY_QUOTA'" in source
     assert "value: '${manualReportDailyQuota}'" in source
+    assert "SUPABASE_JWT_SECRET" not in source
+    assert "supabase-jwt-secret" not in source
 
     monkeypatch.setenv("CORE_RUNTIME_MODE", "production")
     monkeypatch.setenv("CORE_ENABLED_CAPABILITIES", capabilities)

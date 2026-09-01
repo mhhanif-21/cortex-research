@@ -1,4 +1,4 @@
-from typing import Awaitable, Optional
+from typing import Any, Awaitable, Optional
 import inspect
 from fastapi import Header, Request, Depends
 from abc import ABC, abstractmethod
@@ -19,25 +19,64 @@ class TokenVerifier(ABC):
         pass
 
 class SupabaseTokenVerifier(TokenVerifier):
+    """Verify Supabase access tokens with one explicitly selected algorithm.
+
+    Production uses the project's HTTPS JWKS endpoint and accepts ES256 only.
+    A symmetric secret remains available for local/test runtimes that still
+    issue legacy HS256 fixtures.  The two modes are mutually exclusive so an
+    attacker cannot downgrade an asymmetric token to a shared-secret path.
+    """
+
     def __init__(
         self,
-        jwt_secret: str,
+        jwt_secret: Optional[str] = None,
+        jwks_url: Optional[str] = None,
         audience: str = "authenticated",
         issuer: Optional[str] = None,
         require_exp: bool = False,
+        jwks_client: Optional[Any] = None,
     ):
-        self.jwt_secret = jwt_secret
+        has_secret = bool(jwt_secret and jwt_secret.strip())
+        has_jwks = bool(jwks_url and jwks_url.strip())
+        if has_secret == has_jwks:
+            raise ValueError("exactly one JWT verification source must be configured")
+        if jwks_client is not None and not has_jwks:
+            raise ValueError("jwks_client requires jwks_url")
+
+        self.jwt_secret = jwt_secret.strip() if has_secret and jwt_secret else None
+        self.jwks_url = jwks_url.strip() if has_jwks and jwks_url else None
+        self.algorithm = "HS256" if self.jwt_secret is not None else "ES256"
+        self._jwks_client = (
+            jwks_client
+            if jwks_client is not None
+            else jwt.PyJWKClient(self.jwks_url, cache_keys=True, timeout=5)
+            if self.jwks_url is not None
+            else None
+        )
         self.audience = audience
         self.issuer = issuer
         self.require_exp = require_exp
 
     def verify(self, token: str) -> str:
         try:
+            header = jwt.get_unverified_header(token)
+            if header.get("alg") != self.algorithm:
+                raise InvalidTokenError("Token algorithm is not allowed")
+
+            verification_key: Any = self.jwt_secret
+            if self._jwks_client is not None:
+                key_id = header.get("kid")
+                if not isinstance(key_id, str) or not key_id.strip():
+                    raise InvalidTokenError("Token key identifier is missing")
+                # PyJWKClient caches the key set and refreshes it when a new kid
+                # appears, allowing Supabase signing-key rotation to converge.
+                verification_key = self._jwks_client.get_signing_key_from_jwt(token).key
+
             options = {"require": ["sub", "aud"]}
             if self.require_exp:
                 options["require"].append("exp")
             decode_kwargs = {
-                "algorithms": ["HS256"],
+                "algorithms": [self.algorithm],
                 "audience": self.audience,
                 "options": options,
             }
@@ -45,14 +84,16 @@ class SupabaseTokenVerifier(TokenVerifier):
                 decode_kwargs["issuer"] = self.issuer
             payload = jwt.decode(
                 token,
-                self.jwt_secret,
+                verification_key,
                 **decode_kwargs,
             )
             subject = payload.get("sub")
             if not isinstance(subject, str) or not subject.strip():
                 raise InvalidTokenError("Token subject is missing")
             return subject
-        except (jwt.PyJWTError, KeyError, TypeError, ValueError) as e:
+        except InvalidTokenError:
+            raise
+        except (jwt.PyJWTError, KeyError, OSError, TypeError, ValueError) as e:
             raise InvalidTokenError(str(e))
 
 class MembershipRepository(ABC):

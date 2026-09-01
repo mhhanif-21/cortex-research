@@ -29,6 +29,7 @@ OWNER_PROFILE_SEED = OwnerProfileSeedManifest()
 DEFAULT_TIMEZONE = JAKARTA_TIMEZONE
 DEFAULT_FETCH_TIME = time(8, 0)
 DEFAULT_NOTIFICATION_TIME = time(9, 0)
+DEFAULT_GENERATION_CONFIG = {"min_reports": 1, "max_reports": 4}
 DEFAULT_PERSONALIZATION_CONFIG = {"training_help": True}
 
 
@@ -120,7 +121,7 @@ async def _ensure_settings(conn: Any, tenant_id: UUID, owner_user_id: UUID) -> b
         INSERT INTO user_settings
             (id, tenant_id, user_id, timezone, fetch_time, notification_time,
              generation_config, personalization_config, version)
-        VALUES ($1, $2, $3, $4, $5, $6, NULL, $7::jsonb, 1)
+        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, 1)
         ON CONFLICT (tenant_id, user_id) DO NOTHING
         RETURNING id
         """,
@@ -130,11 +131,12 @@ async def _ensure_settings(conn: Any, tenant_id: UUID, owner_user_id: UUID) -> b
         DEFAULT_TIMEZONE,
         DEFAULT_FETCH_TIME,
         DEFAULT_NOTIFICATION_TIME,
+        json.dumps(DEFAULT_GENERATION_CONFIG),
         json.dumps(DEFAULT_PERSONALIZATION_CONFIG),
     )
     settings_rows = await conn.fetch(
         """
-        SELECT tenant_id, timezone, fetch_time, notification_time
+        SELECT tenant_id, timezone, fetch_time, notification_time, generation_config
         FROM user_settings
         WHERE user_id = $1
         FOR UPDATE
@@ -151,6 +153,17 @@ async def _ensure_settings(conn: Any, tenant_id: UUID, owner_user_id: UUID) -> b
         or settings["notification_time"] != DEFAULT_NOTIFICATION_TIME
     ):
         raise ProfileBootstrapError("existing settings do not match the approved owner seed")
+    if settings["generation_config"] is None:
+        await conn.execute(
+            """
+            UPDATE user_settings
+            SET generation_config = $1::jsonb, updated_at = now(), version = version + 1
+            WHERE tenant_id = $2 AND user_id = $3 AND generation_config IS NULL
+            """,
+            json.dumps(DEFAULT_GENERATION_CONFIG),
+            tenant_id,
+            owner_user_id,
+        )
     return inserted is not None
 
 
@@ -434,6 +447,7 @@ if __name__ == "__main__":
 
 __all__ = [
     "DEFAULT_FETCH_TIME",
+    "DEFAULT_GENERATION_CONFIG",
     "DEFAULT_NOTIFICATION_TIME",
     "DEFAULT_TIMEZONE",
     "OWNER_PROFILE_SEED",

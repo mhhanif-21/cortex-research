@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import AsyncIterator
 from uuid import UUID, uuid4
@@ -12,6 +13,7 @@ import pytest_asyncio
 
 from contracts.api.v1.f134 import OWNER_CATEGORY_NAMES, OWNER_RESEARCH_GOAL
 from core_service.infrastructure.profile_bootstrap import (
+    DEFAULT_GENERATION_CONFIG,
     DEFAULT_TIMEZONE,
     ProfileBootstrapError,
     bootstrap_owner_profile,
@@ -140,6 +142,49 @@ async def test_partial_owner_rows_are_reconciled_without_duplicates(
     assert await database_pool.fetchval("SELECT count(*) FROM profiles WHERE user_id = $1", owner_user_id) == 1
     assert await database_pool.fetchval("SELECT count(*) FROM categories WHERE user_id = $1", owner_user_id) == 14
     assert await database_pool.fetchval("SELECT is_locked FROM categories WHERE id = $1", category_id) is True
+
+
+@pytest.mark.asyncio
+async def test_existing_null_generation_config_is_repaired_without_overwriting_settings(
+    database_pool: asyncpg.Pool,
+) -> None:
+    owner_user_id = uuid4()
+    tenant_id = uuid4()
+    await _create_auth_user(database_pool, owner_user_id)
+    await database_pool.execute(
+        """
+        INSERT INTO memberships (id, tenant_id, user_id, role, status, joined_at)
+        VALUES ($1, $2, $3, 'owner', 'active', now())
+        """,
+        uuid4(), tenant_id, owner_user_id,
+    )
+    await database_pool.execute(
+        """
+        INSERT INTO user_settings
+            (id, tenant_id, user_id, timezone, fetch_time, notification_time,
+             generation_config, personalization_config, version)
+        VALUES ($1, $2, $3, 'Asia/Jakarta', '08:00', '09:00', NULL, $4::jsonb, 4)
+        """,
+        uuid4(), tenant_id, owner_user_id, '{"training_help": true}',
+    )
+
+    await bootstrap_owner_profile(
+        database_pool,
+        owner_user_id,
+        authorized_owner_user_id=owner_user_id,
+    )
+
+    settings = await database_pool.fetchrow(
+        """
+        SELECT generation_config, version
+        FROM user_settings
+        WHERE tenant_id = $1 AND user_id = $2
+        """,
+        tenant_id,
+        owner_user_id,
+    )
+    assert json.loads(settings["generation_config"]) == DEFAULT_GENERATION_CONFIG
+    assert settings["version"] == 5
 
 
 @pytest.mark.asyncio
