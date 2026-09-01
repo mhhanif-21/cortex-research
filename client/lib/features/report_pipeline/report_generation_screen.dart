@@ -26,6 +26,7 @@ class ReportGenerationScreen extends StatefulWidget {
 class _ReportGenerationScreenState extends State<ReportGenerationScreen>
     with WidgetsBindingObserver {
   ReportGenerationViewModel get viewModel => widget.viewModel;
+  Timer? _pollingTimer;
 
   @override
   void initState() {
@@ -33,14 +34,15 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
     WidgetsBinding.instance.addObserver(this);
     viewModel.addListener(_onStateChanged);
     if (viewModel.state.job != null) {
-      unawaited(viewModel.refreshStatus());
+      unawaited(viewModel.refreshStatus().then((_) => _checkAutoPoll()));
     } else if (widget.autoStart) {
-      unawaited(viewModel.submit());
+      unawaited(viewModel.submit().then((_) => _checkAutoPoll()));
     }
   }
 
   @override
   void dispose() {
+    _pollingTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     viewModel.removeListener(_onStateChanged);
     super.dispose();
@@ -49,11 +51,34 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && viewModel.state.job != null) {
-      unawaited(viewModel.refreshStatus());
+      unawaited(viewModel.refreshStatus().then((_) => _checkAutoPoll()));
+    }
+  }
+
+  void _checkAutoPoll() {
+    final job = viewModel.state.job;
+    if (job != null && !job.isTerminal) {
+      _pollingTimer ??= Timer.periodic(const Duration(seconds: 4), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        final currentJob = viewModel.state.job;
+        if (currentJob == null || currentJob.isTerminal) {
+          timer.cancel();
+          _pollingTimer = null;
+        } else {
+          viewModel.refreshStatus();
+        }
+      });
+    } else {
+      _pollingTimer?.cancel();
+      _pollingTimer = null;
     }
   }
 
   void _onStateChanged() {
+    _checkAutoPoll();
     if (mounted) setState(() {});
   }
 

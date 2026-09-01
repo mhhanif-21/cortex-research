@@ -24,8 +24,8 @@ class LibraryViewModel extends ChangeNotifier {
       _allReports.map((report) => report.contributionType).toSet().toList()
         ..sort();
 
-  Future<void> load() async {
-    if (_hasLoaded) return;
+  Future<void> load({bool forceRefresh = false}) async {
+    if (_hasLoaded && !forceRefresh) return;
     _hasLoaded = true;
     final cached = await repository.loadCached();
     if (cached.isNotEmpty) {
@@ -35,7 +35,10 @@ class LibraryViewModel extends ChangeNotifier {
         message: 'Data library lokal ditampilkan sebelum refresh.',
       );
     }
+    await refresh();
+  }
 
+  Future<void> refresh() async {
     final refreshed = await repository.refresh();
     // Failure/offline-without-payload is non-authoritative: the last known
     // local cache remains the usable source and must not be erased by an

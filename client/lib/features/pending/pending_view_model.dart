@@ -12,9 +12,13 @@ class PendingViewModel extends ChangeNotifier {
   PendingViewState state = const PendingViewState();
   bool _hasLoaded = false;
 
-  Future<void> load() async {
-    if (_hasLoaded) return;
+  Future<void> load({bool forceRefresh = false}) async {
+    if (_hasLoaded && !forceRefresh) return;
     _hasLoaded = true;
+    await refresh();
+  }
+
+  Future<void> refresh() async {
     final result = await repository.loadPending();
     final papers = List<PendingPaper>.from(
       result.papers,

@@ -43,61 +43,74 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final state = viewModel.state;
     return Scaffold(
-      appBar: AppBar(title: const Text('Report Library')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
-          TextField(
-            key: const ValueKey('library-search'),
-            controller: _searchController,
-            onChanged: viewModel.setKeyword,
-            decoration: const InputDecoration(
-              labelText: 'Cari report',
-              prefixIcon: Icon(Icons.search),
-            ),
+      appBar: AppBar(
+        title: const Text('Report Library'),
+        actions: <Widget>[
+          IconButton(
+            key: const ValueKey('library-refresh-button'),
+            tooltip: 'Refresh library',
+            onPressed: viewModel.refresh,
+            icon: const Icon(Icons.refresh),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: OutlinedButton.icon(
-                  key: const ValueKey('library-filter-button'),
-                  onPressed: () => _showFilterSheet(context),
-                  icon: const Icon(Icons.filter_list),
-                  label: const Text('Filter'),
-                ),
-              ),
-              if (state.filters.isActive) ...[
-                const SizedBox(width: 8),
-                TextButton(
-                  key: const ValueKey('library-clear-filters'),
-                  onPressed: viewModel.clearFilters,
-                  child: const Text('Hapus semua'),
-                ),
-              ],
-            ],
-          ),
-          if (state.filters.activeLabels.isNotEmpty)
-            Wrap(
-              key: const ValueKey('library-active-filters'),
-              spacing: 6,
-              children: state.filters.activeLabels
-                  .map((label) => Chip(label: Text(label)))
-                  .toList(growable: false),
-            ),
-          Semantics(
-            liveRegion: true,
-            label: _statusLabel(state),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                _statusLabel(state),
-                key: const ValueKey('library-status'),
-              ),
-            ),
-          ),
-          _buildContent(context, state),
         ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: viewModel.refresh,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: <Widget>[
+            TextField(
+              key: const ValueKey('library-search'),
+              controller: _searchController,
+              onChanged: viewModel.setKeyword,
+              decoration: const InputDecoration(
+                labelText: 'Cari report',
+                prefixIcon: Icon(Icons.search),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('library-filter-button'),
+                    onPressed: () => _showFilterSheet(context),
+                    icon: const Icon(Icons.filter_list),
+                    label: const Text('Filter'),
+                  ),
+                ),
+                if (state.filters.isActive) ...[
+                  const SizedBox(width: 8),
+                  TextButton(
+                    key: const ValueKey('library-clear-filters'),
+                    onPressed: viewModel.clearFilters,
+                    child: const Text('Hapus semua'),
+                  ),
+                ],
+              ],
+            ),
+            if (state.filters.activeLabels.isNotEmpty)
+              Wrap(
+                key: const ValueKey('library-active-filters'),
+                spacing: 6,
+                children: state.filters.activeLabels
+                    .map((label) => Chip(label: Text(label)))
+                    .toList(growable: false),
+              ),
+            Semantics(
+              liveRegion: true,
+              label: _statusLabel(state),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  _statusLabel(state),
+                  key: const ValueKey('library-status'),
+                ),
+              ),
+            ),
+            _buildContent(context, state),
+          ],
+        ),
       ),
     );
   }

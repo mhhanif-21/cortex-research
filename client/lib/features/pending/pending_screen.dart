@@ -46,26 +46,39 @@ class _PendingScreenState extends State<PendingScreen> {
   Widget build(BuildContext context) {
     final state = viewModel.state;
     return Scaffold(
-      appBar: AppBar(title: Text('Pending (${state.papers.length})')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
-          Semantics(
-            liveRegion: true,
-            label: _statusLabel(state),
-            child: Card(
-              key: const ValueKey('pending-status'),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(_statusLabel(state)),
+      appBar: AppBar(
+        title: Text('Pending (${state.papers.length})'),
+        actions: <Widget>[
+          IconButton(
+            key: const ValueKey('pending-refresh-button'),
+            tooltip: 'Refresh pending',
+            onPressed: viewModel.refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: viewModel.refresh,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: <Widget>[
+            Semantics(
+              liveRegion: true,
+              label: _statusLabel(state),
+              child: Card(
+                key: const ValueKey('pending-status'),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(_statusLabel(state)),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          if (state.generationState != ReportGenerationState.idle)
-            _buildJobBanner(state),
-          _buildContent(context, state),
-        ],
+            const SizedBox(height: 12),
+            if (state.generationState != ReportGenerationState.idle)
+              _buildJobBanner(state),
+            _buildContent(context, state),
+          ],
+        ),
       ),
     );
   }
