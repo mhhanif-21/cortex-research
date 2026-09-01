@@ -149,6 +149,7 @@ param manualReportDailyQuota int
 var providerMode = enableLiveProviders ? 'gemini' : 'disabled'
 var liveProviderSmokeEnabled = enableLiveProviders ? 'true' : 'false'
 var liveGeminiApproved = enableLiveProviders ? 'yes' : 'no'
+var geminiDailyRankingEnabled = enableLiveProviders ? 'true' : 'false'
 var translatorEnabled = enableTranslator ? 'true' : 'false'
 var rankingProviderEnabled = enableRankingProvider ? 'true' : 'false'
 var translationFallbackEnabled = enableTranslationFallback ? 'true' : 'false'
@@ -443,6 +444,10 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
             {
               name: 'S5A_LIVE_GEMINI_APPROVED'
               value: liveGeminiApproved
+            }
+            {
+              name: 'GEMINI_DAILY_RANKING_ENABLED'
+              value: geminiDailyRankingEnabled
             }
             {
               name: 'LLM_GENERATION_ENABLED'

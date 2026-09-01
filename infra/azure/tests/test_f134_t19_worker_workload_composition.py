@@ -29,6 +29,11 @@ def test_worker_workload_bindings_pass_the_real_production_guard(monkeypatch) ->
     )
 
     assert "var providerMode = enableLiveProviders ? 'gemini' : 'disabled'" in source
+    assert "var geminiDailyRankingEnabled = enableLiveProviders ? 'true' : 'false'" in source
+    assert (
+        "name: 'GEMINI_DAILY_RANKING_ENABLED'\n"
+        "              value: geminiDailyRankingEnabled"
+    ) in source
     assert "mock" not in source.casefold()
     assert f"value: '{capabilities}'" in source
     assert f"value: '{bindings}'" in source
