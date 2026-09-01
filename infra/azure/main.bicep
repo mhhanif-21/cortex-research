@@ -49,6 +49,9 @@ param deployWorkloads bool = false
 @description('Core Container App name.')
 param coreAppName string = 'cortex-core'
 
+@description('Existing healthy Core revision that retains ingress traffic during a blue-green rollout. Leave empty only for the first deployment.')
+param rollbackCoreRevisionName string = ''
+
 @description('Worker Container Apps Job name.')
 param workerJobName string = 'cortex-worker'
 
@@ -233,6 +236,7 @@ module workloads 'modules/workloads.bicep' = {
     tags: tags
     deployWorkloads: deployWorkloads
     coreAppName: coreAppName
+    rollbackCoreRevisionName: rollbackCoreRevisionName
     workerJobName: workerJobName
     ownerBootstrapJobName: ownerBootstrapJobName
     deployOwnerBootstrapJob: deployOwnerBootstrapJob

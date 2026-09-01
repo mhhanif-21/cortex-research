@@ -57,3 +57,14 @@ def test_manual_arxiv_quota_is_required_and_bounded_at_the_deployment_boundary()
     assert "@maxValue(100)" in workloads_source
     assert "param manualReportDailyQuota int" in workloads_source
     assert "param manualReportDailyQuota = 1" in runtime_example
+
+
+def test_core_rollout_preserves_the_previous_healthy_revision_for_rollback() -> None:
+    """Require a traffic-controlled rollout instead of replacing the rollback target."""
+
+    workloads_source = _WORKLOADS.read_text(encoding="utf-8")
+
+    assert "activeRevisionsMode: 'Multiple'" in workloads_source
+    assert "param rollbackCoreRevisionName string = ''" in workloads_source
+    assert "revisionName: rollbackCoreRevisionName" in workloads_source
+    assert "traffic: coreIngressTraffic" in workloads_source

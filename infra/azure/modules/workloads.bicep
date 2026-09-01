@@ -16,6 +16,9 @@ param deployWorkloads bool = false
 @description('Core Container App name.')
 param coreAppName string
 
+@description('Existing healthy Core revision that retains ingress traffic during a blue-green rollout. Leave empty only for the first deployment.')
+param rollbackCoreRevisionName string = ''
+
 @description('Worker Container Apps Job name.')
 param workerJobName string
 
@@ -153,6 +156,17 @@ var geminiDailyRankingEnabled = enableLiveProviders ? 'true' : 'false'
 var translatorEnabled = enableTranslator ? 'true' : 'false'
 var rankingProviderEnabled = enableRankingProvider ? 'true' : 'false'
 var translationFallbackEnabled = enableTranslationFallback ? 'true' : 'false'
+var coreIngressTraffic = empty(rollbackCoreRevisionName) ? [
+  {
+    latestRevision: true
+    weight: 100
+  }
+] : [
+  {
+    revisionName: rollbackCoreRevisionName
+    weight: 100
+  }
+]
 
 var coreSecrets = [
   {
@@ -256,12 +270,15 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
   properties: {
     managedEnvironmentId: containerAppsEnvironmentId
     configuration: {
-      activeRevisionsMode: 'Single'
+      // Keep the last healthy revision active during an F134 rollout so it
+      // remains an immediately usable rollback target until traffic is moved.
+      activeRevisionsMode: 'Multiple'
       ingress: {
         external: true
         targetPort: 8000
         transport: 'http'
         allowInsecure: false
+        traffic: coreIngressTraffic
       }
       registries: [
         {
