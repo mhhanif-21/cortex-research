@@ -6,7 +6,7 @@ from typing import Optional, Protocol
 
 from compute_worker.repository.job_repository import WorkerJobRepository
 from compute_worker.domain.router import JobRouter, JobContext
-from compute_worker.domain.job import JobOutcome
+from compute_worker.domain.job import JobOutcome, JobExecutionResult
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +69,16 @@ class LeaseManager:
                 )
 
                 # Eksekusi job via router dengan context
-                outcome = await self.router.route_and_handle(job, context)
+                result = await self.router.route_and_handle(job, context)
                 
-                # Mark as complete (atomically records completion and events)
-                error_reason = "Handler returned FAILED outcome" if outcome == JobOutcome.FAILED else None
+                # Mark as complete (atomically records completion, safe failure_code and events)
+                if isinstance(result, JobExecutionResult):
+                    outcome = result.outcome
+                    error_reason = result.failure_code or result.error_reason
+                else:
+                    outcome = result
+                    error_reason = "Handler returned FAILED outcome" if outcome == JobOutcome.FAILED else None
+
                 await self.repository.complete_atomically(job, outcome, error_reason)
                 if outcome == JobOutcome.FAILED:
                     await self._notify_report_failure(job)

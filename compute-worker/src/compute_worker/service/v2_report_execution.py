@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Mapping, Protocol
 from uuid import uuid4
 
-from compute_worker.domain.job import Job, JobOutcome
+from compute_worker.domain.job import Job, JobOutcome, JobExecutionResult
 from compute_worker.domain.router import JobContext
 from compute_worker.domain.v2_report_checkpoint import V2ReportCheckpoint
 from compute_worker.service.html_paper_normalizer import NormalizedPaper
@@ -39,11 +39,11 @@ class V2ReportExecutionService:
         self._graph = graph
         self._artifact_writer = artifact_writer
 
-    async def handle(self, job: Job, context: JobContext) -> JobOutcome:
+    async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
         paper, controlled_asset_urls = await self._source_loader.load(job)
         remaining_seconds = (context.deadline - datetime.now(timezone.utc)).total_seconds()
         if remaining_seconds <= 0:
-            return JobOutcome.RETRYABLE
+            return JobExecutionResult.retryable_failure(failure_code="DEADLINE_EXCEEDED")
         provider = getattr(self._graph, "_provider", None)
         try:
             if hasattr(provider, "prepare_job"):
@@ -57,17 +57,30 @@ class V2ReportExecutionService:
         except TimeoutError:
             # The queue records this as one retryable attempt; the graph has
             # no opportunity to publish a partial result.
-            return JobOutcome.RETRYABLE
+            return JobExecutionResult.retryable_failure(failure_code="PROVIDER_TIMEOUT")
         finally:
             if hasattr(provider, "release_job"):
                 provider.release_job(job)
         if result.status != "SUCCEEDED":
-            # LeaseManager owns the persisted same-day retry window.  A source
+            # LeaseManager owns the persisted same-day retry window. A source
             # rejection is terminal for this job shape; provider, budget, and
             # quality failures remain retryable under UC-004/A4.
-            if result.summary.terminal_outcome == "source_rejected":
-                return JobOutcome.FAILED
-            return JobOutcome.RETRYABLE
+            failure_code = getattr(result, "failure_code", None) or result.summary.terminal_outcome or "REPORT_QUALITY_FAILED"
+            terminal_codes = {
+                "SOURCE_REJECTED",
+                "PROVIDER_AUTH",
+                "PROVIDER_CREDENTIAL_UNAVAILABLE",
+                "PROVIDER_APPROVAL_DENIED",
+                "PROVIDER_REQUEST_INVALID",
+                "PROVIDER_INPUT_TOO_LARGE",
+                "MODEL_ROUTE_INVALID",
+                "SCHEMA_INVALID",
+                "VALIDATION_ERROR",
+                "PIPELINE_VERSION_INCOMPATIBLE",
+            }
+            if result.summary.terminal_outcome == "source_rejected" or failure_code in terminal_codes:
+                return JobExecutionResult.terminal_failure(failure_code=failure_code)
+            return JobExecutionResult.retryable_failure(failure_code=failure_code)
 
         now = datetime.now(timezone.utc)
         checkpoint = V2ReportCheckpoint(

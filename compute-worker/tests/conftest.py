@@ -8,7 +8,7 @@ import asyncpg
 
 DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@cortex-test-db:5432/cortex")
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def run_migrations():
     for i in range(30):
         try:
@@ -31,7 +31,7 @@ def run_migrations():
     assert result.returncode == 0, f"Upgrade failed: {result.stderr}"
 
 @pytest.fixture(scope="function")
-def empty_db():
+def empty_db(run_migrations):
     conn = psycopg2.connect(DB_URL)
     conn.autocommit = True
     cur = conn.cursor()

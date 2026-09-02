@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Dict
 from uuid import UUID
 import logging
-from .job import Job, JobOutcome
+from .job import Job, JobOutcome, JobExecutionResult
 
 logger = logging.getLogger(__name__)
 
@@ -28,16 +28,16 @@ class JobContext:
 
 class JobHandler(ABC):
     @abstractmethod
-    async def handle(self, job: Job, context: JobContext) -> JobOutcome:
+    async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
         """
-        Proses job dan kembalikan outcome.
+        Proses job dan kembalikan outcome / execution result.
 
         Args:
             job    : Job entity dari job_queue (source of truth untuk lease/status).
             context: Konteks runtime eksekusi (worker_id, correlation_id, deadline).
 
         Returns:
-            JobOutcome yang akan dipakai LeaseManager untuk update status job_queue.
+            JobExecutionResult atau JobOutcome yang akan dipakai LeaseManager untuk update status job_queue.
         """
         pass
 
@@ -48,7 +48,7 @@ class JobRouter:
     def register(self, job_type: str, handler: JobHandler):
         self._handlers[job_type] = handler
 
-    async def route_and_handle(self, job: Job, context: JobContext) -> JobOutcome:
+    async def route_and_handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
         """
         Pilih handler berdasarkan job.type dan eksekusi dengan context.
 

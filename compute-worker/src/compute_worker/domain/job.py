@@ -24,6 +24,60 @@ class JobOutcome(str, enum.Enum):
     SUCCEEDED = "succeeded"
     RETRYABLE = "retryable"
     FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class JobExecutionResult(BaseModel):
+    """
+    Structured outcome of one job execution by a JobHandler.
+    Carries safe failure classification and retry metadata.
+    """
+    outcome: JobOutcome
+    failure_code: Optional[str] = None
+    error_reason: Optional[str] = None
+    retryable: bool = False
+    next_attempt_at: Optional[datetime] = None
+    attempts_today: Optional[int] = None
+    metrics: Optional[dict[str, object]] = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @classmethod
+    def success(cls, metrics: Optional[dict[str, object]] = None) -> "JobExecutionResult":
+        return cls(outcome=JobOutcome.SUCCEEDED, retryable=False, metrics=metrics)
+
+    @classmethod
+    def retryable_failure(
+        cls,
+        failure_code: str,
+        error_reason: Optional[str] = None,
+        next_attempt_at: Optional[datetime] = None,
+        metrics: Optional[dict[str, object]] = None,
+    ) -> "JobExecutionResult":
+        return cls(
+            outcome=JobOutcome.RETRYABLE,
+            failure_code=failure_code,
+            error_reason=error_reason or failure_code,
+            retryable=True,
+            next_attempt_at=next_attempt_at,
+            metrics=metrics,
+        )
+
+    @classmethod
+    def terminal_failure(
+        cls,
+        failure_code: str,
+        error_reason: Optional[str] = None,
+        metrics: Optional[dict[str, object]] = None,
+    ) -> "JobExecutionResult":
+        return cls(
+            outcome=JobOutcome.FAILED,
+            failure_code=failure_code,
+            error_reason=error_reason or failure_code,
+            retryable=False,
+            metrics=metrics,
+        )
+
 
 class Job(BaseModel):
     """

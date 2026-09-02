@@ -1,0 +1,167 @@
+"""
+Unit tests for JobExecutionResult contract and LeaseManager unpacking.
+Verifies failure_code preservation across success, retryable, and terminal failure states.
+"""
+
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
+import pytest
+
+from compute_worker.domain.job import Job, JobOutcome, JobStatus, JobExecutionResult
+from compute_worker.domain.router import JobContext, JobHandler, JobRouter
+from compute_worker.service.lease_manager import LeaseManager
+
+
+def _make_test_job(job_type: str = "report_generation_v2") -> Job:
+    now = datetime.now(timezone.utc)
+    return Job(
+        job_id=uuid4(),
+        tenant_id=uuid4(),
+        user_id=uuid4(),
+        job_type=job_type,
+        business_key="report:html_single_paper_v2:test-paper",
+        status=JobStatus.RUNNING,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+class _MockHandler(JobHandler):
+    def __init__(self, result: JobExecutionResult | JobOutcome):
+        self._result = result
+
+    async def handle(self, job: Job, context: JobContext) -> JobExecutionResult | JobOutcome:
+        return self._result
+
+
+def test_job_execution_result_constructors():
+    # 1. Success
+    succ = JobExecutionResult.success(metrics={"tokens": 1200})
+    assert succ.outcome == JobOutcome.SUCCEEDED
+    assert succ.retryable is False
+    assert succ.failure_code is None
+    assert succ.metrics == {"tokens": 1200}
+
+    # 2. Retryable failure with failure_code
+    retry = JobExecutionResult.retryable_failure(
+        failure_code="FULL_TEXT_HTML_UNAVAILABLE",
+        error_reason="HTML source missing",
+    )
+    assert retry.outcome == JobOutcome.RETRYABLE
+    assert retry.retryable is True
+    assert retry.failure_code == "FULL_TEXT_HTML_UNAVAILABLE"
+    assert retry.error_reason == "HTML source missing"
+
+    # 3. Terminal failure
+    term = JobExecutionResult.terminal_failure(
+        failure_code="REPORT_QUALITY_FAILED",
+        error_reason="Quality gate rejected report",
+    )
+    assert term.outcome == JobOutcome.FAILED
+    assert term.retryable is False
+    assert term.failure_code == "REPORT_QUALITY_FAILED"
+    assert term.error_reason == "Quality gate rejected report"
+
+
+@pytest.mark.asyncio
+async def test_lease_manager_unpacks_retryable_failure_code():
+    job = _make_test_job()
+    repo = MagicMock()
+    repo.reclaim_expired = AsyncMock(return_value=0)
+    repo.claim_next = AsyncMock(side_effect=[job, None])
+    repo.complete_atomically = AsyncMock()
+
+    router = JobRouter()
+    handler = _MockHandler(
+        JobExecutionResult.retryable_failure(
+            failure_code="PROVIDER_TIMEOUT",
+            error_reason="Provider timeout on stage 3",
+        )
+    )
+    router.register(job.type, handler)
+
+    manager = LeaseManager(repository=repo, router=router, worker_id="test-worker")
+    count = await manager.execute_bounded_loop(max_jobs=1)
+
+    assert count == 1
+    # Verify complete_atomically received retryable outcome AND specific failure code
+    repo.complete_atomically.assert_called_once_with(
+        job,
+        JobOutcome.RETRYABLE,
+        "PROVIDER_TIMEOUT",
+    )
+
+
+@pytest.mark.asyncio
+async def test_lease_manager_unpacks_terminal_failure_code():
+    job = _make_test_job()
+    repo = MagicMock()
+    repo.reclaim_expired = AsyncMock(return_value=0)
+    repo.claim_next = AsyncMock(side_effect=[job, None])
+    repo.complete_atomically = AsyncMock()
+
+    router = JobRouter()
+    handler = _MockHandler(
+        JobExecutionResult.terminal_failure(
+            failure_code="SOURCE_REJECTED",
+            error_reason="Arxiv paper withdrawn or missing",
+        )
+    )
+    router.register(job.type, handler)
+
+    notifier = MagicMock()
+    notifier.notify_report_failed = AsyncMock()
+
+    manager = LeaseManager(
+        repository=repo,
+        router=router,
+        worker_id="test-worker",
+        report_notifier=notifier,
+    )
+    count = await manager.execute_bounded_loop(max_jobs=1)
+
+    assert count == 1
+    repo.complete_atomically.assert_called_once_with(
+        job,
+        JobOutcome.FAILED,
+        "SOURCE_REJECTED",
+    )
+    notifier.notify_report_failed.assert_called_once_with(job)
+
+
+@pytest.mark.asyncio
+async def test_job_repository_complete_atomically_transitions_paper_to_report_failed():
+    from compute_worker.repository.job_repository import WorkerJobRepository
+
+    paper_id = uuid4()
+    job = _make_test_job()
+    job = Job(**{**job.__dict__, "business_key": f"report:html_single_paper_v2:{paper_id}"})
+
+    conn = AsyncMock()
+    tx = MagicMock()
+    tx.__aenter__ = AsyncMock(return_value=None)
+    tx.__aexit__ = AsyncMock(return_value=False)
+    conn.transaction = MagicMock(return_value=tx)
+
+    conn.fetchrow = AsyncMock(side_effect=[{"job_id": job.id}, {"status": "running"}])
+    conn.fetchval = AsyncMock(return_value=3)  # 3 attempts reached today -> force FAILED
+    conn.execute = AsyncMock()
+
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    pool.acquire.return_value.__aexit__.return_value = False
+
+    repo = WorkerJobRepository(pool)
+    await repo.complete_atomically(job, JobOutcome.RETRYABLE, "PROVIDER_BUDGET_EXHAUSTED")
+
+    # Verify that papers table transition to 'report_failed' was executed
+    paper_updates = [
+        call for call in conn.execute.call_args_list
+        if "UPDATE papers" in call[0][0] and "report_failed" in call[0][0]
+    ]
+    assert len(paper_updates) == 1
+    assert paper_updates[0][0][1] == paper_id
+    assert paper_updates[0][0][3] == job.tenant_id
+    assert paper_updates[0][0][4] == job.user_id
+

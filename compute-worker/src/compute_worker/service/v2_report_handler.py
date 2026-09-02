@@ -6,7 +6,7 @@ import logging
 import os
 from collections.abc import Awaitable, Callable
 
-from compute_worker.domain.job import Job, JobOutcome
+from compute_worker.domain.job import Job, JobOutcome, JobExecutionResult
 from compute_worker.domain.router import JobContext, JobHandler
 from compute_worker.integration.gemini_stage_transport import (
     configured_gemini_stage_transport,
@@ -60,30 +60,40 @@ class V2ReportJobHandler(JobHandler):
         self._service: V2ReportExecutionService | None = None
         self._notification_adapter: AsyncpgV2ReportNotificationAdapter | None = None
 
-    async def handle(self, job: Job, context: JobContext) -> JobOutcome:
+    async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
         """Return a queue-owned outcome; never let expected v2 errors become worker crashes."""
 
         try:
             service = await self._get_service()
             return await service.handle(job, context)
         except (FullTextHtmlUnavailableError, HtmlNormalizationError) as exc:
+            failure_code = (
+                "FULL_TEXT_HTML_UNAVAILABLE"
+                if isinstance(exc, FullTextHtmlUnavailableError)
+                else "SOURCE_NORMALIZATION_FAILED"
+            )
             LOGGER.warning(
                 "V2 source acquisition/normalization is retryable",
-                extra={"job_id": str(job.id), "error_category": "source_unavailable"},
+                extra={"job_id": str(job.id), "error_category": failure_code},
             )
-            return JobOutcome.RETRYABLE
+            return JobExecutionResult.retryable_failure(failure_code=failure_code)
         except (V2ArtifactValidationError, ValueError) as exc:
+            failure_code = (
+                "REPORT_QUALITY_FAILED"
+                if isinstance(exc, V2ArtifactValidationError)
+                else "VALIDATION_ERROR"
+            )
             LOGGER.warning(
                 "V2 report rejected before publication",
-                extra={"job_id": str(job.id), "error_category": _safe_error_category(exc)},
+                extra={"job_id": str(job.id), "error_category": failure_code},
             )
-            return JobOutcome.FAILED
+            return JobExecutionResult.terminal_failure(failure_code=failure_code)
         except (V2ArtifactStateError, V2SourceStateError) as exc:
             LOGGER.warning(
                 "V2 report execution is retryable",
                 extra={"job_id": str(job.id), "error_category": _safe_error_category(exc)},
             )
-            return JobOutcome.RETRYABLE
+            return JobExecutionResult.retryable_failure(failure_code="SOURCE_UNAVAILABLE")
         except Exception as exc:
             # Provider/source/network/database details are deliberately not
             # emitted.  The queue remains responsible for bounded retry.
@@ -91,7 +101,7 @@ class V2ReportJobHandler(JobHandler):
                 "V2 report execution failed",
                 extra={"job_id": str(job.id), "error_category": _safe_error_category(exc)},
             )
-            return JobOutcome.RETRYABLE
+            return JobExecutionResult.retryable_failure(failure_code="UNKNOWN_FAILURE")
 
     async def notify_report_failed(self, job: Job) -> None:
         """Expose the v2-only failure notification hook to LeaseManager."""

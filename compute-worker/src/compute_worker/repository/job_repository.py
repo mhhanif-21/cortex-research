@@ -226,7 +226,33 @@ class WorkerJobRepository:
                     error_reason,
                 )
 
-                # 3. Insert event
+                # 3. If this was a report generation job and reached terminal failure,
+                # atomically transition paper status from processing to report_failed.
+                if status == JobStatus.FAILED and job.type in {"report_generation_v2", "report_generation", "generate_report"}:
+                    if job.business_key:
+                        paper_id_str = str(job.business_key).rsplit(":", 1)[-1]
+                        try:
+                            paper_id = uuid.UUID(paper_id_str)
+                            await conn.execute(
+                                """
+                                UPDATE papers
+                                SET status = 'report_failed'::paper_status,
+                                    updated_at = $2,
+                                    version = version + 1
+                                WHERE id = $1
+                                  AND tenant_id = $3
+                                  AND user_id = $4
+                                  AND status = 'processing'
+                                """,
+                                paper_id,
+                                now,
+                                job.tenant_id,
+                                job.user_id,
+                            )
+                        except (ValueError, TypeError):
+                            pass
+
+                # 4. Insert event
                 event_type = f"job_{status.value}"
                 payload = json.dumps({"outcome": status.value, "error_reason": error_reason})
                 
