@@ -80,6 +80,17 @@ class LeaseManager:
                     error_reason = "Handler returned FAILED outcome" if outcome == JobOutcome.FAILED else None
 
                 await self.repository.complete_atomically(job, outcome, error_reason)
+                logger.info(
+                    "Job execution outcome recorded",
+                    extra={
+                        "job_id": str(job.id),
+                        "job_type": job.type,
+                        "outcome": outcome.value,
+                        "failure_code": error_reason,
+                        "attempt_count": job.attempt_count,
+                        "correlation_id": str(job.correlation_id),
+                    },
+                )
                 if outcome == JobOutcome.FAILED:
                     await self._notify_report_failure(job)
                 

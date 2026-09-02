@@ -131,6 +131,30 @@ async def test_lease_manager_unpacks_terminal_failure_code():
 
 
 @pytest.mark.asyncio
+async def test_v2_report_handler_fails_closed_on_model_route_invalid():
+    from compute_worker.service.v2_report_handler import V2ReportJobHandler
+
+    job = _make_test_job()
+    handler = V2ReportJobHandler(
+        pool_provider=AsyncMock(),
+        worker_id="test-worker",
+    )
+    # Mock _get_service to raise invalid model route RuntimeError
+    mock_service = MagicMock()
+    mock_service.handle = AsyncMock(side_effect=RuntimeError("model route configuration is missing or incomplete"))
+    handler._get_service = AsyncMock(return_value=mock_service)
+
+    context = MagicMock()
+    result = await handler.handle(job, context)
+
+    assert isinstance(result, JobExecutionResult)
+    assert result.outcome == JobOutcome.FAILED
+    assert result.failure_code == "MODEL_ROUTE_INVALID"
+    assert result.retryable is False
+
+
+
+@pytest.mark.asyncio
 async def test_job_repository_complete_atomically_transitions_paper_to_report_failed():
     from compute_worker.repository.job_repository import WorkerJobRepository
 
@@ -164,4 +188,31 @@ async def test_job_repository_complete_atomically_transitions_paper_to_report_fa
     assert paper_updates[0][0][1] == paper_id
     assert paper_updates[0][0][3] == job.tenant_id
     assert paper_updates[0][0][4] == job.user_id
+
+
+def test_job_repository_reads_retry_environment_variables(monkeypatch):
+    from compute_worker.repository.job_repository import (
+        get_retry_delay_hours,
+        get_max_attempts_per_day,
+        get_attempt_timeout_minutes,
+    )
+
+    # Test custom environment variables
+    monkeypatch.setenv("REPORT_RETRY_DELAY_HOURS", "2.5")
+    monkeypatch.setenv("REPORT_MAX_ATTEMPTS_PER_DAY", "5")
+    monkeypatch.setenv("REPORT_ATTEMPT_TIMEOUT_MINUTES", "45")
+
+    assert get_retry_delay_hours() == 2.5
+    assert get_max_attempts_per_day() == 5
+    assert get_attempt_timeout_minutes() == 45
+
+    # Test defaults when unset
+    monkeypatch.delenv("REPORT_RETRY_DELAY_HOURS", raising=False)
+    monkeypatch.delenv("REPORT_MAX_ATTEMPTS_PER_DAY", raising=False)
+    monkeypatch.delenv("REPORT_ATTEMPT_TIMEOUT_MINUTES", raising=False)
+
+    assert get_retry_delay_hours() == 4.0
+    assert get_max_attempts_per_day() == 3
+    assert get_attempt_timeout_minutes() == 35
+
 

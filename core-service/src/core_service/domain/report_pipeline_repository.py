@@ -22,6 +22,19 @@ from contracts.api.v1.report_pipeline import (
 
 
 V2_REPORT_JOB_TYPE = "report_generation_v2"
+DEFAULT_MAX_ATTEMPTS_PER_DAY = 3
+
+
+def get_max_attempts_per_day() -> int:
+    raw = os.getenv("REPORT_MAX_ATTEMPTS_PER_DAY")
+    if raw is not None and raw.strip():
+        try:
+            val = int(raw.strip())
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return DEFAULT_MAX_ATTEMPTS_PER_DAY
 
 
 class ReportPipelineNotFoundError(ValueError):
@@ -390,7 +403,7 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
         raw_status = str(row["status"])
         public_status = _public_job_status(raw_status)
         attempts_today = int(row["attempts_today"] or 0)
-        max_attempts_per_day = 3
+        max_attempts_per_day = get_max_attempts_per_day()
         can_retry_now = (raw_status == "retryable" and attempts_today < max_attempts_per_day)
 
         return ReportPipelineStatus(
@@ -440,7 +453,8 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
                     """,
                     job_id, day_start, day_end,
                 )
-                if int(attempts_today or 0) >= 3:
+                max_attempts = get_max_attempts_per_day()
+                if int(attempts_today or 0) >= max_attempts:
                     raise ReportPipelineConflictError("maximum attempts per day reached for this job")
 
                 await conn.execute(

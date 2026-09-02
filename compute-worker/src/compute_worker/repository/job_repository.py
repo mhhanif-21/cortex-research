@@ -1,3 +1,4 @@
+import os
 import json
 import uuid
 from typing import Optional
@@ -7,9 +8,50 @@ import asyncpg
 
 from compute_worker.domain.job import Job, JobStatus, JobOutcome
 
-RETRY_DELAY_HOURS = 4
-MAX_ATTEMPTS_PER_DAY = 3
+DEFAULT_RETRY_DELAY_HOURS = 4
+DEFAULT_MAX_ATTEMPTS_PER_DAY = 3
+DEFAULT_ATTEMPT_TIMEOUT_MINUTES = 35
 BUSINESS_TIMEZONE = ZoneInfo("Asia/Jakarta")
+
+# Module constants preserved for backwards compatibility
+RETRY_DELAY_HOURS = DEFAULT_RETRY_DELAY_HOURS
+MAX_ATTEMPTS_PER_DAY = DEFAULT_MAX_ATTEMPTS_PER_DAY
+
+
+def get_retry_delay_hours() -> float:
+    raw = os.getenv("REPORT_RETRY_DELAY_HOURS")
+    if raw is not None and raw.strip():
+        try:
+            val = float(raw.strip())
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return float(DEFAULT_RETRY_DELAY_HOURS)
+
+
+def get_max_attempts_per_day() -> int:
+    raw = os.getenv("REPORT_MAX_ATTEMPTS_PER_DAY")
+    if raw is not None and raw.strip():
+        try:
+            val = int(raw.strip())
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return DEFAULT_MAX_ATTEMPTS_PER_DAY
+
+
+def get_attempt_timeout_minutes() -> int:
+    raw = os.getenv("REPORT_ATTEMPT_TIMEOUT_MINUTES")
+    if raw is not None and raw.strip():
+        try:
+            val = int(raw.strip())
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return DEFAULT_ATTEMPT_TIMEOUT_MINUTES
 
 
 def _utc_business_day_bounds(now: datetime) -> tuple[datetime, datetime]:
@@ -39,9 +81,10 @@ class WorkerJobRepository:
     async def claim_next(self, worker_id: str, now: datetime) -> Optional[Job]:
         """
         Atomically claims a queued or retryable job using FOR UPDATE SKIP LOCKED.
-        Sets lease_owner to worker_id and lease_expires_at to now + 35 minutes.
+        Sets lease_owner to worker_id and lease_expires_at to now + attempt timeout minutes.
         """
-        query = """
+        timeout_minutes = get_attempt_timeout_minutes()
+        query = f"""
             WITH claimable AS (
                 SELECT job_id
                 FROM job_queue
@@ -55,7 +98,7 @@ class WorkerJobRepository:
             SET 
                 status = 'running',
                 lease_owner = $2,
-                lease_expires_at = $1 + interval '35 minutes',
+                lease_expires_at = $1 + interval '{int(timeout_minutes)} minutes',
                 heartbeat_at = $1,
                 attempt_count = attempt_count + 1,
                 updated_at = $1,
@@ -167,8 +210,10 @@ class WorkerJobRepository:
                     day_start,
                     day_end,
                 )
+                max_attempts = get_max_attempts_per_day()
+                retry_delay_hours = get_retry_delay_hours()
                 retryable = (
-                    retryable and int(attempts_today or 0) < MAX_ATTEMPTS_PER_DAY
+                    retryable and int(attempts_today or 0) < max_attempts
                 )
                 if outcome == JobOutcome.SUCCEEDED:
                     status = JobStatus.SUCCEEDED
@@ -177,7 +222,7 @@ class WorkerJobRepository:
                 else:
                     status = JobStatus.FAILED
                 next_attempt_at = (
-                    now + timedelta(hours=RETRY_DELAY_HOURS)
+                    now + timedelta(hours=retry_delay_hours)
                     if status == JobStatus.RETRYABLE
                     else None
                 )
@@ -296,7 +341,9 @@ class WorkerJobRepository:
                         day_start,
                         day_end,
                     )
-                    terminal = int(attempts_today or 0) >= MAX_ATTEMPTS_PER_DAY
+                    max_attempts = get_max_attempts_per_day()
+                    retry_delay_hours = get_retry_delay_hours()
+                    terminal = int(attempts_today or 0) >= max_attempts
                     status = JobStatus.FAILED if terminal else JobStatus.RETRYABLE
                     error_reason = (
                         "Max attempts exceeded due to lease expiration"
@@ -306,7 +353,7 @@ class WorkerJobRepository:
                     next_attempt_at = (
                         None
                         if terminal
-                        else now + timedelta(hours=RETRY_DELAY_HOURS)
+                        else now + timedelta(hours=retry_delay_hours)
                     )
                     await conn.execute(
                         """

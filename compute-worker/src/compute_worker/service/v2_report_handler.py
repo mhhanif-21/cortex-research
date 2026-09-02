@@ -78,11 +78,12 @@ class V2ReportJobHandler(JobHandler):
             )
             return JobExecutionResult.retryable_failure(failure_code=failure_code)
         except (V2ArtifactValidationError, ValueError) as exc:
-            failure_code = (
-                "REPORT_QUALITY_FAILED"
-                if isinstance(exc, V2ArtifactValidationError)
-                else "VALIDATION_ERROR"
-            )
+            if "model route" in str(exc).lower():
+                failure_code = "MODEL_ROUTE_INVALID"
+            elif isinstance(exc, V2ArtifactValidationError):
+                failure_code = "REPORT_QUALITY_FAILED"
+            else:
+                failure_code = "VALIDATION_ERROR"
             LOGGER.warning(
                 "V2 report rejected before publication",
                 extra={"job_id": str(job.id), "error_category": failure_code},
@@ -95,6 +96,12 @@ class V2ReportJobHandler(JobHandler):
             )
             return JobExecutionResult.retryable_failure(failure_code="SOURCE_UNAVAILABLE")
         except Exception as exc:
+            if "model route" in str(exc).lower():
+                LOGGER.error(
+                    "V2 report rejected due to invalid model route configuration",
+                    extra={"job_id": str(job.id), "error_category": "MODEL_ROUTE_INVALID"},
+                )
+                return JobExecutionResult.terminal_failure(failure_code="MODEL_ROUTE_INVALID")
             # Provider/source/network/database details are deliberately not
             # emitted.  The queue remains responsible for bounded retry.
             LOGGER.error(
