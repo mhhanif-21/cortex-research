@@ -1,6 +1,6 @@
 # Purpose: build the local Android debug APK in an isolated Flutter/Android image.
 # Boundary: debug tooling only; no production URL, secret, or release signing key is embedded.
-FROM ghcr.io/cirruslabs/flutter:3.32.0
+FROM ghcr.io/cirruslabs/flutter:3.35.2
 
 WORKDIR /app
 

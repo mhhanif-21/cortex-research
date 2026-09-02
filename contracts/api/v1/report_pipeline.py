@@ -86,6 +86,12 @@ class ReportListItem(_PublicApiContract):
     status: str
     content_markdown: str = Field(min_length=1)
     signal_refs: list[UUID] = Field(default_factory=list)
+    title: str = Field(min_length=1)
+    authors: list[str] = Field(default_factory=list)
+    categories: list[str] = Field(default_factory=list)
+    relevance_tags: list[str] = Field(default_factory=list)
+    contribution_types: list[str] = Field(default_factory=list)
+    rating: int | None = Field(default=None, ge=1, le=10)
     generated_at: datetime
     version: int = Field(default=1, ge=1)
 
