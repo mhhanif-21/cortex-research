@@ -12,6 +12,7 @@ enum ReportGenerationViewStatus {
   submitting,
   queued,
   running,
+  retryable,
   succeeded,
   failed,
   unavailable,
@@ -22,19 +23,31 @@ class ReportGenerationViewState {
     this.status = ReportGenerationViewStatus.ready,
     this.message = 'Siap membuat report versi v2.',
     this.job,
+    this.isRefreshing = false,
+    this.lastRefreshedAt,
   });
 
   final ReportGenerationViewStatus status;
   final String message;
   final ReportGenerationState? job;
+  final bool isRefreshing;
+  final DateTime? lastRefreshedAt;
 
   bool get isBusy =>
       status == ReportGenerationViewStatus.submitting ||
       status == ReportGenerationViewStatus.queued ||
-      status == ReportGenerationViewStatus.running;
+      status == ReportGenerationViewStatus.running ||
+      status == ReportGenerationViewStatus.retryable;
 
   bool get canOpenReport =>
       status == ReportGenerationViewStatus.succeeded && job?.reportId != null;
+
+  bool get canRetryNow =>
+      status == ReportGenerationViewStatus.retryable &&
+      job?.canRetryNow == true;
+
+  bool get canRegenerate =>
+      status == ReportGenerationViewStatus.failed;
 }
 
 typedef ReportIdempotencyKeyFactory = String Function();
@@ -57,16 +70,19 @@ class ReportGenerationViewModel extends ChangeNotifier {
   final ReportIdempotencyKeyFactory _idempotencyKeyFactory;
   ReportGenerationViewState state;
   String? _idempotencyKey;
+  bool _isPolling = false;
 
   Future<void> submit() async {
     if (state.status == ReportGenerationViewStatus.submitting ||
-        state.job != null) {
+        (state.job != null && !state.job!.isTerminal)) {
       return;
     }
     _set(
-      const ReportGenerationViewState(
+      ReportGenerationViewState(
         status: ReportGenerationViewStatus.submitting,
         message: 'Mengirim request report v2...',
+        job: state.job,
+        lastRefreshedAt: state.lastRefreshedAt,
       ),
     );
     _idempotencyKey ??= _idempotencyKeyFactory();
@@ -79,6 +95,8 @@ class ReportGenerationViewModel extends ChangeNotifier {
         ReportGenerationViewState(
           status: ReportGenerationViewStatus.unavailable,
           message: _safeApiMessage(result.error?.message),
+          job: state.job,
+          lastRefreshedAt: DateTime.now(),
         ),
       );
       return;
@@ -95,23 +113,96 @@ class ReportGenerationViewModel extends ChangeNotifier {
           status: submission.status,
           updatedAt: DateTime.now().toUtc(),
         ),
+        lastRefreshedAt: DateTime.now(),
       ),
     );
+  }
+
+  Future<void> regenerate() async {
+    // Generate a fresh idempotency key to recover from terminal failure
+    _idempotencyKey = _idempotencyKeyFactory();
+    state = const ReportGenerationViewState(
+      status: ReportGenerationViewStatus.ready,
+      message: 'Memulai ulang pembuatan report...',
+    );
+    await submit();
   }
 
   Future<void> refreshStatus() async {
     final current = state.job;
     if (current == null || current.isTerminal) return;
-    final result = await _api.getStatus(
+    if (_isPolling) return; // In-flight polling guard
+
+    _isPolling = true;
+    _set(
+      ReportGenerationViewState(
+        status: state.status,
+        message: state.message,
+        job: current,
+        isRefreshing: true,
+        lastRefreshedAt: state.lastRefreshedAt,
+      ),
+    );
+
+    try {
+      final result = await _api.getStatus(
+        jobId: current.jobId,
+        metadata: _metadataFactory(),
+      );
+      if (!result.isSuccess || result.value == null) {
+        _set(
+          ReportGenerationViewState(
+            status: state.status,
+            message: _safeApiMessage(result.error?.message),
+            job: current,
+            isRefreshing: false,
+            lastRefreshedAt: DateTime.now(),
+          ),
+        );
+        return;
+      }
+      final next = result.value!;
+      _set(
+        ReportGenerationViewState(
+          status: _viewStatus(next.status),
+          message: _statusMessage(next),
+          job: next,
+          isRefreshing: false,
+          lastRefreshedAt: DateTime.now(),
+        ),
+      );
+    } finally {
+      _isPolling = false;
+    }
+  }
+
+  Future<void> retryNow() async {
+    final current = state.job;
+    if (current == null || current.status != ReportGenerationStatus.retryable) {
+      return;
+    }
+    _set(
+      ReportGenerationViewState(
+        status: ReportGenerationViewStatus.submitting,
+        message: 'Mengajukan retry sekarang...',
+        job: current,
+        isRefreshing: true,
+        lastRefreshedAt: state.lastRefreshedAt,
+      ),
+    );
+
+    final result = await _api.retry(
       jobId: current.jobId,
       metadata: _metadataFactory(),
     );
     if (!result.isSuccess || result.value == null) {
       _set(
         ReportGenerationViewState(
-          status: ReportGenerationViewStatus.unavailable,
+          status: ReportGenerationViewStatus.retryable,
           message: _safeApiMessage(result.error?.message),
           job: current,
+          isRefreshing: false,
+          lastRefreshedAt: DateTime.now(),
         ),
       );
       return;
@@ -122,6 +213,8 @@ class ReportGenerationViewModel extends ChangeNotifier {
         status: _viewStatus(next.status),
         message: _statusMessage(next),
         job: next,
+        isRefreshing: false,
+        lastRefreshedAt: DateTime.now(),
       ),
     );
   }
@@ -139,6 +232,7 @@ class ReportGenerationViewModel extends ChangeNotifier {
       status: _viewStatus(initialJob.status),
       message: _statusMessage(initialJob),
       job: initialJob,
+      lastRefreshedAt: DateTime.now(),
     );
   }
 
@@ -146,6 +240,7 @@ class ReportGenerationViewModel extends ChangeNotifier {
     return switch (status) {
       ReportGenerationStatus.queued => ReportGenerationViewStatus.queued,
       ReportGenerationStatus.running => ReportGenerationViewStatus.running,
+      ReportGenerationStatus.retryable => ReportGenerationViewStatus.retryable,
       ReportGenerationStatus.succeeded => ReportGenerationViewStatus.succeeded,
       ReportGenerationStatus.failed => ReportGenerationViewStatus.failed,
     };
@@ -153,14 +248,28 @@ class ReportGenerationViewModel extends ChangeNotifier {
 
   static String _statusMessage(ReportGenerationState state) {
     return switch (state.status) {
-      ReportGenerationStatus.queued => 'Report sedang menunggu diproses.',
-      ReportGenerationStatus.running => 'Report sedang dibuat.',
-      ReportGenerationStatus.succeeded => 'Report selesai dan siap dibuka.',
+      ReportGenerationStatus.queued =>
+        'Dalam antrean (menunggu giliran worker).',
+      ReportGenerationStatus.running =>
+        'Sedang berjalan: memproses dokumen ArXiv...',
+      ReportGenerationStatus.retryable =>
+        state.nextAttemptAt != null
+            ? 'Akan dicoba lagi pada ${_formatLocalTime(state.nextAttemptAt!)} (Percobaan ${state.attemptsToday ?? 1}/${state.maxAttemptsPerDay ?? 3}).'
+            : 'Menunggu jadwal percobaan ulang.',
+      ReportGenerationStatus.succeeded =>
+        'Selesai: Report berhasil dibuat dan siap dibuka.',
       ReportGenerationStatus.failed =>
         state.failureCode == null
-            ? 'Pembuatan report gagal secara aman.'
-            : 'Pembuatan report dihentikan: ${state.failureCode}.',
+            ? 'Gagal: Pembuatan report dihentikan.'
+            : 'Gagal (${state.failureCode}): Pembuatan report dihentikan.',
     };
+  }
+
+  static String _formatLocalTime(DateTime utcTime) {
+    final local = utcTime.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
   }
 
   static String _safeApiMessage(String? message) =>

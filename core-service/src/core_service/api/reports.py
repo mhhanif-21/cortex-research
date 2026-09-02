@@ -113,6 +113,28 @@ async def get_report_generation_status(
         raise ApplicationError(status_code=404, code="not_found", message=str(exc))
 
 
+@router.post("/jobs/{job_id}/retry", response_model=ReportPipelineStatus)
+async def retry_report_generation(
+    job_id: UUID = Path(...),
+    ctx: RequestContext = Depends(get_request_context),
+):
+    """Trigger immediate manual retry for an eligible retryable job."""
+
+    tenant_id = get_tenant_id(ctx)
+    try:
+        return await get_report_pipeline_repo().retry_job(
+            tenant_id=tenant_id,
+            user_id=ctx.principal.user_id,
+            job_id=job_id,
+            correlation_id=ctx.correlation_id,
+        )
+    except ReportPipelineNotFoundError as exc:
+        raise ApplicationError(status_code=404, code="not_found", message=str(exc)) from exc
+    except ReportPipelineConflictError as exc:
+        raise ApplicationError(status_code=409, code="conflict", message=str(exc)) from exc
+
+
+
 @router.get("/{report_id}", response_model=ReportArtifactRead)
 async def get_report(
     report_id: UUID = Path(...),

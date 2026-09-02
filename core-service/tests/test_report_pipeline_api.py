@@ -143,3 +143,40 @@ def test_report_list_rejects_malformed_cursor(client_and_repo):
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
+
+
+def test_get_status_returns_retryable_status_with_retry_metadata(client_and_repo):
+    from contracts.api.v1.report_pipeline import ReportPipelineStatus
+
+    client, repo = client_and_repo
+    paper_id = uuid4()
+    job_id = uuid4()
+    repo._statuses[("tenant-1", "user-1", job_id)] = ReportPipelineStatus(
+        job_id=job_id,
+        paper_id=paper_id,
+        pipeline_version="html_single_paper_v2",
+        status="retryable",
+        failure_code="PROVIDER_TIMEOUT",
+        attempts_today=1,
+        max_attempts_per_day=3,
+        can_retry_now=True,
+        error_reason="Provider timed out during stage 2",
+        updated_at=datetime.now(timezone.utc),
+    )
+
+    status_resp = client.get(f"/v1/reports/jobs/{job_id}", headers=_headers())
+    assert status_resp.status_code == 200
+    data = status_resp.json()
+    assert data["status"] == "retryable"
+    assert data["failure_code"] == "PROVIDER_TIMEOUT"
+    assert data["attempts_today"] == 1
+    assert data["max_attempts_per_day"] == 3
+    assert data["can_retry_now"] is True
+
+    # Test manual retry
+    retry_resp = client.post(f"/v1/reports/jobs/{job_id}/retry", headers=_headers())
+    assert retry_resp.status_code == 200
+    retry_data = retry_resp.json()
+    assert retry_data["status"] == "queued"
+    assert retry_data["can_retry_now"] is False
+

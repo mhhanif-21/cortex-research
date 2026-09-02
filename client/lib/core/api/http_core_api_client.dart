@@ -46,19 +46,27 @@ abstract interface class CoreHttpTransport {
 /// Android/desktop transport. The app injects the authenticated metadata; this
 /// class does not own access tokens or persist secrets.
 class IoCoreHttpTransport implements CoreHttpTransport {
-  IoCoreHttpTransport({required Uri baseUri, HttpClient? client})
-    : _baseUri = baseUri,
-      _client = client ?? HttpClient();
+  IoCoreHttpTransport({
+    required Uri baseUri,
+    HttpClient? client,
+    Duration connectionTimeout = const Duration(seconds: 15),
+    Duration requestTimeout = const Duration(seconds: 30),
+  })  : _baseUri = baseUri,
+        _client = (client ?? HttpClient())..connectionTimeout = connectionTimeout,
+        _requestTimeout = requestTimeout;
 
   final Uri _baseUri;
   final HttpClient _client;
+  final Duration _requestTimeout;
 
   @override
   Future<CoreHttpResponse> execute(CoreHttpRequest request) async {
     final target = _baseUri.resolve(
       request.path.startsWith('/') ? request.path.substring(1) : request.path,
     );
-    final outbound = await _client.openUrl(request.method, target);
+    final outbound = await _client
+        .openUrl(request.method, target)
+        .timeout(_requestTimeout);
     request.headers.forEach(outbound.headers.set);
     if (request.body case CoreMultipartBody multipart) {
       await _writeMultipart(outbound, multipart);
@@ -66,8 +74,8 @@ class IoCoreHttpTransport implements CoreHttpTransport {
       outbound.headers.contentType = ContentType.json;
       outbound.write(jsonEncode(request.body));
     }
-    final inbound = await outbound.close();
-    final text = await utf8.decoder.bind(inbound).join();
+    final inbound = await outbound.close().timeout(_requestTimeout);
+    final text = await utf8.decoder.bind(inbound).join().timeout(_requestTimeout);
     Object? decoded;
     if (text.trim().isNotEmpty) {
       try {

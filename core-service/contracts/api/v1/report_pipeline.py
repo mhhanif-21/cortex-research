@@ -13,7 +13,7 @@ from ...validation import ContractBaseModel
 
 PIPELINE_VERSION_HTML_SINGLE_PAPER_V2 = "html_single_paper_v2"
 PipelineVersion = Literal["html_single_paper_v2"]
-ReportJobStatus = Literal["queued", "running", "succeeded", "failed"]
+ReportJobStatus = Literal["queued", "running", "retryable", "succeeded", "failed"]
 
 
 class _PublicApiContract(ContractBaseModel):
@@ -56,15 +56,12 @@ class ReportPipelineStatus(_PublicApiContract):
     pipeline_version: PipelineVersion
     status: ReportJobStatus
     report_id: UUID | None = None
-    failure_code: Literal[
-        "FULL_TEXT_HTML_UNAVAILABLE",
-        "SOURCE_NORMALIZATION_FAILED",
-        "PROVIDER_UNAVAILABLE",
-        "PROVIDER_BUDGET_EXHAUSTED",
-        "REPORT_QUALITY_FAILED",
-        "PIPELINE_VERSION_INCOMPATIBLE",
-        "UNKNOWN_FAILURE",
-    ] | None = None
+    failure_code: str | None = None
+    next_attempt_at: datetime | None = None
+    attempts_today: int | None = None
+    max_attempts_per_day: int | None = None
+    can_retry_now: bool | None = None
+    error_reason: str | None = None
     updated_at: datetime
 
 

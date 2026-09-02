@@ -4,7 +4,7 @@
 
 const htmlSinglePaperV2 = 'html_single_paper_v2';
 
-enum ReportGenerationStatus { queued, running, succeeded, failed }
+enum ReportGenerationStatus { queued, running, retryable, succeeded, failed }
 
 class ReportGenerationSubmission {
   const ReportGenerationSubmission({
@@ -29,6 +29,11 @@ class ReportGenerationState {
     required this.updatedAt,
     this.reportId,
     this.failureCode,
+    this.nextAttemptAt,
+    this.attemptsToday,
+    this.maxAttemptsPerDay,
+    this.canRetryNow,
+    this.errorReason,
   });
 
   final String jobId;
@@ -38,6 +43,11 @@ class ReportGenerationState {
   final DateTime updatedAt;
   final String? reportId;
   final String? failureCode;
+  final DateTime? nextAttemptAt;
+  final int? attemptsToday;
+  final int? maxAttemptsPerDay;
+  final bool? canRetryNow;
+  final String? errorReason;
 
   bool get isTerminal =>
       status == ReportGenerationStatus.succeeded ||

@@ -58,7 +58,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
   void _checkAutoPoll() {
     final job = viewModel.state.job;
     if (job != null && !job.isTerminal) {
-      _pollingTimer ??= Timer.periodic(const Duration(seconds: 4), (timer) {
+      _pollingTimer ??= Timer.periodic(const Duration(seconds: 15), (timer) {
         if (!mounted) {
           timer.cancel();
           return;
@@ -103,9 +103,29 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
             child: Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Text(
-                  state.message,
-                  key: const ValueKey('report-generation-status'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      state.message,
+                      key: const ValueKey('report-generation-status'),
+                      style: const TextStyle(fontSize: 15),
+                    ),
+                    if (state.status == ReportGenerationViewStatus.running ||
+                        state.status == ReportGenerationViewStatus.submitting) ...[
+                      const SizedBox(height: 12),
+                      const LinearProgressIndicator(),
+                    ],
+                    if (state.lastRefreshedAt != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Terakhir diperbarui: ${_formatTime(state.lastRefreshedAt!)}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Colors.grey.shade600,
+                            ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -113,27 +133,51 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
           if (state.job != null) ...<Widget>[
             Text('Pipeline: ${state.job!.pipelineVersion}'),
             Text('Job: ${state.job!.jobId}'),
+            if (state.job!.attemptsToday != null)
+              Text('Percobaan hari ini: ${state.job!.attemptsToday}/${state.job!.maxAttemptsPerDay ?? 3}'),
           ],
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: <Widget>[
-              FilledButton(
-                key: const ValueKey('report-generation-submit'),
-                onPressed:
-                    state.status == ReportGenerationViewStatus.ready ||
-                        state.status == ReportGenerationViewStatus.unavailable
-                    ? viewModel.submit
-                    : null,
-                child: const Text('Buat report'),
-              ),
-              OutlinedButton(
+              if (state.canRegenerate)
+                FilledButton.icon(
+                  key: const ValueKey('report-generation-regenerate'),
+                  onPressed: viewModel.regenerate,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Buat ulang report'),
+                )
+              else
+                FilledButton(
+                  key: const ValueKey('report-generation-submit'),
+                  onPressed:
+                      state.status == ReportGenerationViewStatus.ready ||
+                          state.status == ReportGenerationViewStatus.unavailable
+                      ? viewModel.submit
+                      : null,
+                  child: const Text('Buat report'),
+                ),
+              if (state.canRetryNow)
+                FilledButton.tonalIcon(
+                  key: const ValueKey('report-generation-retry-now'),
+                  onPressed: state.isRefreshing ? null : viewModel.retryNow,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Coba sekarang'),
+                ),
+              OutlinedButton.icon(
                 key: const ValueKey('report-generation-refresh'),
-                onPressed: state.job != null && !state.job!.isTerminal
+                onPressed: (state.job != null && !state.job!.isTerminal && !state.isRefreshing)
                     ? viewModel.refreshStatus
                     : null,
-                child: const Text('Perbarui status'),
+                icon: state.isRefreshing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.sync, size: 18),
+                label: const Text('Perbarui status'),
               ),
               if (state.canOpenReport)
                 FilledButton.tonal(
@@ -148,5 +192,13 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
         ],
       ),
     );
+  }
+
+  String _formatTime(DateTime time) {
+    final local = time.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    final second = local.second.toString().padLeft(2, '0');
+    return '$hour:$minute:$second';
   }
 }

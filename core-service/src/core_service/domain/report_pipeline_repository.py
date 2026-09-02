@@ -104,6 +104,13 @@ class ReportPipelineRepository(ABC):
         """Resolve one authorized private asset to a bounded signed URL."""
         pass
 
+    @abstractmethod
+    async def retry_job(
+        self, *, tenant_id: str, user_id: str, job_id: UUID, correlation_id: UUID | None = None
+    ) -> ReportPipelineStatus:
+        """Trigger immediate retry for an eligible retryable job."""
+        pass
+
 class InMemoryReportPipelineRepository(ReportPipelineRepository):
     """Deterministic local/test adapter; production is bound to Asyncpg at startup."""
 
@@ -139,9 +146,32 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
             paper_id=paper_id,
             pipeline_version=pipeline_version,
             status="queued",
+            attempts_today=0,
+            max_attempts_per_day=3,
+            can_retry_now=False,
             updated_at=datetime.now(timezone.utc),
         )
         return created
+
+    async def retry_job(
+        self, *, tenant_id: str, user_id: str, job_id: UUID, correlation_id: UUID | None = None
+    ) -> ReportPipelineStatus:
+        status = self._statuses.get((tenant_id, user_id, job_id))
+        if status is None:
+            raise ReportPipelineNotFoundError("report generation job not found")
+        updated = ReportPipelineStatus(
+            job_id=status.job_id,
+            paper_id=status.paper_id,
+            pipeline_version=status.pipeline_version,
+            status="queued",
+            report_id=status.report_id,
+            attempts_today=status.attempts_today,
+            max_attempts_per_day=3,
+            can_retry_now=False,
+            updated_at=datetime.now(timezone.utc),
+        )
+        self._statuses[(tenant_id, user_id, job_id)] = updated
+        return updated
 
     async def get_status(
         self, *, tenant_id: str, user_id: str, report_id: UUID
@@ -327,16 +357,26 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
     async def get_status(
         self, *, tenant_id: str, user_id: str, report_id: UUID
     ) -> ReportPipelineStatus:
+        tenant_uuid = UUID(tenant_id)
+        user_uuid = UUID(user_id)
+        now = datetime.now(timezone.utc)
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_end = day_start + timedelta(days=1)
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
-                SELECT j.job_id, j.business_key, j.status, j.error_reason, j.updated_at, r.id AS report_id,
-                       r.paper_id, r.pipeline_version
+                SELECT j.job_id, j.business_key, j.status, j.error_reason, j.next_attempt_at,
+                       j.updated_at, j.attempt_count, r.id AS report_id,
+                       r.paper_id, r.pipeline_version,
+                       (SELECT count(*) FROM job_attempts a
+                        WHERE a.job_id = j.job_id
+                          AND a.started_at >= $4
+                          AND a.started_at < $5) AS attempts_today
                 FROM job_queue j
                 LEFT JOIN reports r ON r.job_id = j.job_id AND r.deleted_at IS NULL
                 WHERE j.job_id = $1 AND j.tenant_id = $2 AND j.user_id = $3
                 """,
-                report_id, UUID(tenant_id), UUID(user_id),
+                report_id, tenant_uuid, user_uuid, day_start, day_end,
             )
         if row is None or row["pipeline_version"] not in {None, PIPELINE_VERSION_HTML_SINGLE_PAPER_V2}:
             raise ReportPipelineNotFoundError("report generation job not found")
@@ -346,12 +386,82 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
                 paper_id = UUID(str(row["business_key"]).rsplit(":", 1)[-1])
             except (AttributeError, ValueError) as exc:
                 raise ReportPipelineNotFoundError("report generation job is invalid") from exc
+
+        raw_status = str(row["status"])
+        public_status = _public_job_status(raw_status)
+        attempts_today = int(row["attempts_today"] or 0)
+        max_attempts_per_day = 3
+        can_retry_now = (raw_status == "retryable" and attempts_today < max_attempts_per_day)
+
         return ReportPipelineStatus(
-            job_id=row["job_id"], paper_id=paper_id,
+            job_id=row["job_id"],
+            paper_id=paper_id,
             pipeline_version=PIPELINE_VERSION_HTML_SINGLE_PAPER_V2,
-            status=_public_job_status(str(row["status"])), report_id=row["report_id"],
-            failure_code=_public_failure_code(row["error_reason"]), updated_at=row["updated_at"],
+            status=public_status,
+            report_id=row["report_id"],
+            failure_code=_public_failure_code(row["error_reason"]),
+            next_attempt_at=row["next_attempt_at"],
+            attempts_today=attempts_today,
+            max_attempts_per_day=max_attempts_per_day,
+            can_retry_now=can_retry_now,
+            error_reason=row["error_reason"],
+            updated_at=row["updated_at"],
         )
+
+    async def retry_job(
+        self, *, tenant_id: str, user_id: str, job_id: UUID, correlation_id: UUID | None = None
+    ) -> ReportPipelineStatus:
+        tenant_uuid = UUID(tenant_id)
+        user_uuid = UUID(user_id)
+        now = datetime.now(timezone.utc)
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_end = day_start + timedelta(days=1)
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                job = await conn.fetchrow(
+                    """
+                    SELECT job_id, business_key, status, error_reason
+                    FROM job_queue
+                    WHERE job_id = $1 AND tenant_id = $2 AND user_id = $3
+                    FOR UPDATE
+                    """,
+                    job_id, tenant_uuid, user_uuid,
+                )
+                if job is None:
+                    raise ReportPipelineNotFoundError("job not found")
+
+                if str(job["status"]) != "retryable":
+                    raise ReportPipelineConflictError(f"job with status '{job['status']}' cannot be retried now")
+
+                attempts_today = await conn.fetchval(
+                    """
+                    SELECT count(*) FROM job_attempts
+                    WHERE job_id = $1 AND started_at >= $2 AND started_at < $3
+                    """,
+                    job_id, day_start, day_end,
+                )
+                if int(attempts_today or 0) >= 3:
+                    raise ReportPipelineConflictError("maximum attempts per day reached for this job")
+
+                await conn.execute(
+                    """
+                    UPDATE job_queue
+                    SET status = 'queued',
+                        next_attempt_at = now(),
+                        updated_at = now(),
+                        version = version + 1
+                    WHERE job_id = $1
+                    """,
+                    job_id,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO job_events (id, job_id, event_type, payload, correlation_id, created_at, updated_at)
+                    VALUES ($1, $2, 'job_manual_retry', '{"action": "retry_now"}'::jsonb, $3, now(), now())
+                    """,
+                    uuid4(), job_id, correlation_id,
+                )
+        return await self.get_status(tenant_id=tenant_id, user_id=user_id, report_id=job_id)
 
     async def get_report(
         self, *, tenant_id: str, user_id: str, report_id: UUID
@@ -591,17 +701,39 @@ def _public_job_status(status: str) -> str:
         return "running"
     if status == "succeeded":
         return "succeeded"
+    if status == "retryable":
+        return "retryable"
     if status in {"failed", "cancelled"}:
         return "failed"
     return "queued"
 
 
 def _public_failure_code(value: object) -> str | None:
+    if not value:
+        return None
     allowed = {
-        "FULL_TEXT_HTML_UNAVAILABLE", "SOURCE_NORMALIZATION_FAILED", "PROVIDER_UNAVAILABLE",
-        "PROVIDER_BUDGET_EXHAUSTED", "REPORT_QUALITY_FAILED", "PIPELINE_VERSION_INCOMPATIBLE",
+        "FULL_TEXT_HTML_UNAVAILABLE",
+        "SOURCE_NORMALIZATION_FAILED",
+        "SOURCE_REJECTED",
+        "SOURCE_UNAVAILABLE",
+        "PROVIDER_UNAVAILABLE",
+        "PROVIDER_BUDGET_EXHAUSTED",
+        "PROVIDER_TIMEOUT",
+        "PROVIDER_AUTH",
+        "PROVIDER_CREDENTIAL_UNAVAILABLE",
+        "PROVIDER_APPROVAL_DENIED",
+        "PROVIDER_REQUEST_INVALID",
+        "PROVIDER_INPUT_TOO_LARGE",
+        "MODEL_ROUTE_INVALID",
+        "SCHEMA_INVALID",
+        "VALIDATION_ERROR",
+        "REPORT_QUALITY_FAILED",
+        "PIPELINE_VERSION_INCOMPATIBLE",
+        "UNKNOWN_FAILURE",
+        "DEADLINE_EXCEEDED",
     }
-    return str(value) if value in allowed else ("UNKNOWN_FAILURE" if value else None)
+    str_val = str(value)
+    return str_val if str_val in allowed else "UNKNOWN_FAILURE"
 
 
 _report_pipeline_repo: ReportPipelineRepository = InMemoryReportPipelineRepository()
