@@ -460,12 +460,13 @@ DateTime _timestamp(Map<String, Object?> value, String key) {
 }
 
 ReportGenerationStatus _status(Map<String, Object?> value) {
-  return switch (_requiredString(value, 'status')) {
-    'queued' => ReportGenerationStatus.queued,
+  final raw = _requiredString(value, 'status').toLowerCase();
+  return switch (raw) {
+    'queued' || 'retryable' => ReportGenerationStatus.queued,
     'running' => ReportGenerationStatus.running,
     'succeeded' => ReportGenerationStatus.succeeded,
-    'failed' => ReportGenerationStatus.failed,
-    _ => throw const FormatException(),
+    'failed' || 'cancelled' => ReportGenerationStatus.failed,
+    _ => ReportGenerationStatus.queued,
   };
 }
 

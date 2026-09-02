@@ -171,12 +171,13 @@ class ManualArxivRequest(F134ContractModel):
     @classmethod
     def require_arxiv_identifier_or_url(cls, value):
         normalized = value.strip()
-        is_identifier = re.fullmatch(r"\d{4}\.\d{4,5}(?:v\d+)?", normalized) is not None
-        is_url = re.fullmatch(
-            r"https://arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?",
-            normalized,
-        ) is not None
-        if not normalized or not (is_identifier or is_url):
+        if "?" in normalized:
+            normalized = normalized.split("?", 1)[0]
+        if "#" in normalized:
+            normalized = normalized.split("#", 1)[0]
+        normalized = normalized.rstrip("/")
+        match = re.search(r"(\d{4}\.\d{4,5})(?:v(\d+))?", normalized)
+        if not normalized or match is None:
             raise ValueError("arxiv_input must be an Arxiv identifier or https://arxiv.org URL")
         return normalized
 

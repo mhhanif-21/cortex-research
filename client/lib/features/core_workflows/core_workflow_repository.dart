@@ -462,9 +462,19 @@ class CoreWorkflowRepository {
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
   ).hasMatch(value);
 
-  static bool _isArxivReference(String value) => RegExp(
-    r'^(?:\d{4}\.\d{4,5}(?:v\d+)?|https://arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?)$',
-  ).hasMatch(value);
+  static bool _isArxivReference(String value) {
+    var normalized = value.trim();
+    if (normalized.contains('?')) {
+      normalized = normalized.split('?').first;
+    }
+    if (normalized.contains('#')) {
+      normalized = normalized.split('#').first;
+    }
+    while (normalized.endsWith('/')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    return RegExp(r'(?:\d{4}\.\d{4,5}(?:v\d+)?|arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5})').hasMatch(normalized);
+  }
 }
 
 CoreWorkflowState _stateForError(ApiError? error) =>

@@ -42,12 +42,28 @@ class ManualArxivResult(BaseModel):
     resolved_revision: str
     status: str
 
+_ID_EXTRACT = re.compile(r"(\d{4}\.\d{4,5})(?:v(\d+))?")
+
 def parse_arxiv_reference(value: str) -> ArxivReference:
     normalized = value.strip()
-    match = _ID.fullmatch(normalized) or _URL.fullmatch(normalized)
+    if "?" in normalized:
+        normalized = normalized.split("?", 1)[0]
+    if "#" in normalized:
+        normalized = normalized.split("#", 1)[0]
+    normalized = normalized.rstrip("/")
+    match = _ID_EXTRACT.search(normalized)
     if not match:
         raise ManualArxivError("arxiv_input must be an Arxiv ID or https://arxiv.org URL")
     return ArxivReference(match.group(1), f"v{match.group(2)}" if match.group(2) else None)
+
+def _normalize_public_status(status: str) -> str:
+    if status == "running":
+        return "running"
+    if status == "succeeded":
+        return "succeeded"
+    if status in {"failed", "cancelled"}:
+        return "failed"
+    return "queued"
 
 class ArxivLiveMetadataAdapter:
     """Official HTTPS Atom lookup; no synthetic metadata is available at runtime."""
@@ -118,7 +134,7 @@ class AsyncpgManualArxivRepository:
                 if existing:
                     active = await conn.fetchrow("SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='report_generation_v2' AND business_key=$3 AND status IN ('queued','running','retryable') ORDER BY created_at DESC LIMIT 1 FOR UPDATE", tenant,user,f"report:html_single_paper_v2:{existing['id']}")
                     if active is not None:
-                        return ManualArxivResult(outcome="queued",paper_id=existing["id"],job_id=active["job_id"],resolved_revision=metadata.revision,status=str(active["status"]))
+                        return ManualArxivResult(outcome="queued",paper_id=existing["id"],job_id=active["job_id"],resolved_revision=metadata.revision,status=_normalize_public_status(str(active["status"])))
                 if metadata.withdrawn:
                     raise WithdrawnConfirmationRequired("withdrawn paper requires explicit confirmation")
                 paper_id = existing["id"] if existing else uuid4()
