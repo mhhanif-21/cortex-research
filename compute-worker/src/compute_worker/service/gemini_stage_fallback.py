@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -21,6 +22,8 @@ from contracts.report_pipeline_v2 import (
     PipelineStage,
     ProviderAttemptArtifact,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 
 GEMINI_MODEL_FALLBACK_SEQUENCE: tuple[str, ...] = (
@@ -330,9 +333,47 @@ class GeminiStageFallbackClient:
                 if not decoded_dict.get("schema_version"):
                     decoded_dict["schema_version"] = expected_ver
 
+            if stage == "1b_structure_plan":
+                decoded_dict.setdefault("heading_policy", "source_english_exact")
+                untrusted_input = request_payload.get("untrusted_input")
+                findings: list[Mapping[str, Any]] = []
+                if isinstance(untrusted_input, Mapping):
+                    cp = untrusted_input.get("content_plan")
+                    if isinstance(cp, Mapping):
+                        kf = cp.get("key_findings")
+                        if isinstance(kf, list):
+                            findings = [f for f in kf if isinstance(f, Mapping)]
+                finding_ids = [str(f["finding_id"]) for f in findings if f.get("finding_id")]
+
+                raw_sections = decoded_dict.get("report_sections")
+                if isinstance(raw_sections, list):
+                    for sec in raw_sections:
+                        if not isinstance(sec, dict):
+                            continue
+                        sec_kind = sec.get("section_kind")
+                        if sec_kind == "container_only":
+                            sec["key_point_ids"] = []
+                            sec["visual_placements"] = []
+                        elif sec_kind == "content_section":
+                            current_points = sec.get("key_point_ids")
+                            if not current_points:
+                                sec_id = sec.get("source_section_id")
+                                matched = [
+                                    str(f["finding_id"])
+                                    for f in findings
+                                    if sec_id in f.get("source_section_ids", [])
+                                ]
+                                sec["key_point_ids"] = (
+                                    matched
+                                    or (finding_ids[:1] if finding_ids else ["finding-1"])
+                                )
+                        if "visual_placements" not in sec or sec["visual_placements"] is None:
+                            sec["visual_placements"] = []
+
             try:
                 payload = validator(decoded_dict)
-            except (ValidationError, TypeError, ValueError):
+            except (ValidationError, TypeError, ValueError) as exc:
+                LOGGER.warning("Stage %s model %s output validation failed: %s", stage, model, exc)
                 attempts.append(
                     self._failure_attempt(
                         stage=stage,

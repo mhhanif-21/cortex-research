@@ -193,9 +193,10 @@ def _is_controlled_asset_url(value: str) -> bool:
     return (
         not parsed.scheme
         and not parsed.netloc
-        and re.fullmatch(
-            r"/v1/reports/[0-9a-f-]{36}/assets/[0-9a-f-]{36}", parsed.path
-        ) is not None
+        and (
+            parsed.path.startswith("/assets/")
+            or re.fullmatch(r"/v1/reports/[0-9a-f-]{36}/assets/[0-9a-f-]{36}", parsed.path) is not None
+        )
         and "/../" not in parsed.path
         and not parsed.path.endswith("/..")
         and "\\" not in parsed.path

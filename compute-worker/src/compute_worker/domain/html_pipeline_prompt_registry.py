@@ -62,7 +62,8 @@ _PROMPTS: tuple[HtmlPipelinePrompt, ...] = (
         output_schema_id="research-structure-plan@2.0",
         system_instruction=(
             "Plan placement for every reportable source section in source order. Preserve exact English headings, "
-            "levels, and section kinds. Return JSON only; do not merge, rename, compare, or add sections."
+            "levels, and section kinds. For content_section, key_point_ids must contain finding_id values from content_plan. "
+            "For container_only, key_point_ids and visual_placements must be empty. Return JSON only; do not merge, rename, compare, or add sections."
         ),
     ),
     HtmlPipelinePrompt(
