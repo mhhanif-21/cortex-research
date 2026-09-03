@@ -7,7 +7,10 @@ graph is in-memory until Batch 6 adds versioned checkpoints and persistence.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 from typing import Any, Mapping, Sequence
+
+LOGGER = logging.getLogger(__name__)
 
 from contracts.report_pipeline_v2 import (
     ContentPlanOutput,
@@ -196,7 +199,8 @@ class HtmlSinglePaperReportGraph:
                     structure_plan=structure_plan,
                     section_bodies=section_bodies,
                 )
-            except ReportMaterializationError:
+            except ReportMaterializationError as exc:
+                LOGGER.error("Report materialization invariant failed: %s", exc)
                 return self._failure_result(
                     events,
                     attempts,
