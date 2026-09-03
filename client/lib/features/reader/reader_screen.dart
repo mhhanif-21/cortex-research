@@ -229,23 +229,23 @@ class _ReaderScreenState extends State<ReaderScreen> {
       case SafeMarkdownNodeType.paragraph:
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 5),
-          child: Text(
+          child: _buildMathRichText(
             node.text,
+            textStyle,
             key: ValueKey('reader-paragraph-$index'),
-            style: textStyle,
           ),
         );
       case SafeMarkdownNodeType.bullet:
         return ListTile(
           dense: true,
           leading: const Text('•'),
-          title: Text(node.text, style: textStyle),
+          title: _buildMathRichText(node.text, textStyle),
         );
       case SafeMarkdownNodeType.numbered:
         return ListTile(
           dense: true,
           leading: const Icon(Icons.format_list_numbered),
-          title: Text(node.text, style: textStyle),
+          title: _buildMathRichText(node.text, textStyle),
         );
       case SafeMarkdownNodeType.code:
         return Card(
@@ -387,24 +387,210 @@ class _ReaderScreenState extends State<ReaderScreen> {
     List<List<String>> rows,
     ReaderViewState state,
   ) {
-    return Table(
-      key: const ValueKey('reader-v2-source-table'),
-      border: TableBorder.all(color: Theme.of(context).dividerColor),
-      children: rows
-          .map(
-            (row) => TableRow(
-              children: row
-                  .map(
-                    (cell) => Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Text(cell, style: _bodyStyle(state)),
-                    ),
-                  )
-                  .toList(growable: false),
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final textStyle = _bodyStyle(state);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(
+            children: [
+              Icon(Icons.table_chart_outlined, size: 16, color: theme.colorScheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                'Tabel Sumber (geser horizontal untuk melihat data penuh ↔)',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Table(
+            key: const ValueKey('reader-v2-source-table'),
+            defaultColumnWidth: const IntrinsicColumnWidth(),
+            border: TableBorder.all(
+              color: theme.dividerColor,
+              borderRadius: BorderRadius.circular(6),
             ),
-          )
-          .toList(growable: false),
+            children: rows.asMap().entries.map((entry) {
+              final rowIndex = entry.key;
+              final row = entry.value;
+              final isHeader = rowIndex == 0;
+              final rowStyle = isHeader
+                  ? textStyle.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    )
+                  : textStyle;
+
+              return TableRow(
+                decoration: isHeader
+                    ? BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                      )
+                    : (rowIndex.isEven
+                        ? BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerLowest.withAlpha(50),
+                          )
+                        : null),
+                children: row.map((cell) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: _buildMathRichText(cell, rowStyle),
+                  );
+                }).toList(growable: false),
+              );
+            }).toList(growable: false),
+          ),
+        ),
+      ],
     );
+  }
+
+  Widget _buildMathRichText(
+    String text,
+    TextStyle baseStyle, {
+    Key? key,
+    TextAlign textAlign = TextAlign.start,
+  }) {
+    if (!text.contains(r'\(') && !text.contains(r'\[')) {
+      return Text(text, key: key, style: baseStyle, textAlign: textAlign);
+    }
+
+    final spans = <InlineSpan>[];
+    final regex = RegExp(r'\\(\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\])');
+    var lastIndex = 0;
+
+    for (final match in regex.allMatches(text)) {
+      if (match.start > lastIndex) {
+        spans.add(
+          TextSpan(
+            text: text.substring(lastIndex, match.start),
+            style: baseStyle,
+          ),
+        );
+      }
+
+      final isDisplay = match.group(0)!.startsWith(r'\[');
+      final rawFormula = (isDisplay ? match.group(3) : match.group(2)) ?? '';
+      final formatted = _formatMathLatex(rawFormula);
+
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: isDisplay ? 12 : 4,
+              vertical: isDisplay ? 6 : 1,
+            ),
+            decoration: isDisplay
+                ? BoxDecoration(
+                    color: Colors.grey.withAlpha(30),
+                    borderRadius: BorderRadius.circular(6),
+                  )
+                : null,
+            child: Text(
+              formatted,
+              style: baseStyle.copyWith(
+                fontFamily: 'serif',
+                fontStyle: FontStyle.italic,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      lastIndex = match.end;
+    }
+
+    if (lastIndex < text.length) {
+      spans.add(
+        TextSpan(
+          text: text.substring(lastIndex),
+          style: baseStyle,
+        ),
+      );
+    }
+
+    return Text.rich(
+      TextSpan(children: spans),
+      key: key,
+      textAlign: textAlign,
+    );
+  }
+
+  static String _formatMathLatex(String formula) {
+    var result = formula.trim();
+    result = result.replaceAll(r'\mathbb{R}', 'ℝ');
+    result = result.replaceAll(r'\mathbb{N}', 'ℕ');
+    result = result.replaceAll(r'\mathbb{Z}', 'ℤ');
+    result = result.replaceAll(r'\mathbb{C}', 'ℂ');
+    result = result.replaceAll(r'\mathbb{Q}', 'ℚ');
+
+    result = result.replaceAll(r'\alpha', 'α');
+    result = result.replaceAll(r'\beta', 'β');
+    result = result.replaceAll(r'\gamma', 'γ');
+    result = result.replaceAll(r'\delta', 'δ');
+    result = result.replaceAll(r'\epsilon', 'ε');
+    result = result.replaceAll(r'\theta', 'θ');
+    result = result.replaceAll(r'\lambda', 'λ');
+    result = result.replaceAll(r'\mu', 'μ');
+    result = result.replaceAll(r'\pi', 'π');
+    result = result.replaceAll(r'\sigma', 'σ');
+    result = result.replaceAll(r'\phi', 'φ');
+    result = result.replaceAll(r'\omega', 'ω');
+    result = result.replaceAll(r'\ell', 'ℓ');
+
+    result = result.replaceAll(r'\in', ' ∈ ');
+    result = result.replaceAll(r'\notin', ' ∉ ');
+    result = result.replaceAll(r'\le', ' ≤ ');
+    result = result.replaceAll(r'\leq', ' ≤ ');
+    result = result.replaceAll(r'\ge', ' ≥ ');
+    result = result.replaceAll(r'\geq', ' ≥ ');
+    result = result.replaceAll(r'\neq', ' ≠ ');
+    result = result.replaceAll(r'\approx', ' ≈ ');
+    result = result.replaceAll(r'\sim', ' ~ ');
+    result = result.replaceAll(r'\times', ' × ');
+    result = result.replaceAll(r'\cdot', ' · ');
+    result = result.replaceAll(r'\pm', ' ± ');
+    result = result.replaceAll(r'\to', ' → ');
+    result = result.replaceAll(r'\rightarrow', ' → ');
+    result = result.replaceAll(r'\leftarrow', ' ← ');
+    result = result.replaceAll(r'\Rightarrow', ' ⇒ ');
+    result = result.replaceAll(r'\forall', ' ∀ ');
+    result = result.replaceAll(r'\exists', ' ∃ ');
+    result = result.replaceAll(r'\infty', ' ∞ ');
+    result = result.replaceAll(r'\%', '%');
+
+    result = result.replaceAll(r'^{2}', '²').replaceAll(r'^2', '²');
+    result = result.replaceAll(r'^{3}', '³').replaceAll(r'^3', '³');
+    result = result.replaceAll(r'^{d}', 'ᵈ').replaceAll(r'^d', 'ᵈ');
+    result = result.replaceAll(r'^{n}', 'ⁿ').replaceAll(r'^n', 'ⁿ');
+    result = result.replaceAll(r'^{T}', 'ᵀ').replaceAll(r'^T', 'ᵀ');
+    result = result.replaceAll(r'^{+}', '⁺').replaceAll(r'^+', '⁺');
+    result = result.replaceAll(r'^{-}', '⁻').replaceAll(r'^-', '⁻');
+
+    result = result.replaceAll(r'_{1}', '₁').replaceAll(r'_1', '₁');
+    result = result.replaceAll(r'_{2}', '₂').replaceAll(r'_2', '₂');
+    result = result.replaceAll(r'_{3}', '₃').replaceAll(r'_3', '₃');
+    result = result.replaceAll(r'_{i}', 'ᵢ').replaceAll(r'_i', 'ᵢ');
+    result = result.replaceAll(r'_{j}', 'ⱼ').replaceAll(r'_j', 'ⱼ');
+    result = result.replaceAll(r'_{t}', 'ₜ').replaceAll(r'_t', 'ₜ');
+
+    result = result.replaceAll(RegExp(r'[{}]'), '');
+    return result;
   }
 
   Widget _buildSignal(ReaderReport report, ReaderViewState state) {

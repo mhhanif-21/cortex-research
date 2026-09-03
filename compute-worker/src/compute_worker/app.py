@@ -60,11 +60,6 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
         router.register("inactivity_summary", inactivity_handler)
         router.register("daily_fetch", daily_handler)
         router.register("rank_candidates", daily_handler)
-        from compute_worker.service.v2_report_handler import (
-            V2ReportFailureNotifier,
-            V2ReportJobHandler,
-        )
-
         v2_handler = V2ReportJobHandler(
             pool_provider,
             worker_id=(worker_id or os.getenv("WORKER_ID", "").strip() or "worker-runtime"),

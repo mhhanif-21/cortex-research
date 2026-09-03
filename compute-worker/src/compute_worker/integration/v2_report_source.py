@@ -8,6 +8,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from io import BytesIO
 from uuid import UUID
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -190,8 +191,10 @@ class AsyncpgV2NormalizedPaperLoader:
         pdf_acquirer: ArxivPdfAcquirer | None = None,
         pdf_figure_extractor: PdfFigureExtractor | None = None,
         normalizer: HtmlPaperNormalizer | None = None,
+        asset_materializer: ControlledAssetMaterializer | None = None,
     ) -> None:
         self._pool = pool
+        self._asset_materializer = asset_materializer
         self._acquirer = acquirer or ArxivFullTextHtmlAcquirer(
             timeout_seconds=float(os.getenv("REPORT_SOURCE_TIMEOUT_SECONDS", "20")),
             max_bytes=int(os.getenv("REPORT_SOURCE_MAX_BYTES", str(8 * 1024 * 1024))),
@@ -228,7 +231,14 @@ class AsyncpgV2NormalizedPaperLoader:
         normalized = self._normalizer.normalize(acquired)
         if normalized.paper_identifier != identifier:
             raise V2SourceStateError("normalized source identity does not match the queued paper")
-        normalized = await self._attach_original_pdf_visuals(normalized, identifier, job)
+        has_html_figures = any(
+            v.kind == "figure" and any(a.status == "approved" and a.asset_url for a in v.assets)
+            for v in normalized.visual_manifest
+        )
+        if has_html_figures:
+            normalized = await self._attach_html_visuals(normalized, job)
+        else:
+            normalized = await self._attach_original_pdf_visuals(normalized, identifier, job)
         controlled = {
             visual.visual_id: core_asset_path(report_id_for_job(job.id), UUID(visual.asset_id))
             for visual in normalized.visual_manifest
@@ -245,6 +255,71 @@ class AsyncpgV2NormalizedPaperLoader:
         if available_visuals != normalized.visual_manifest:
             normalized = replace(normalized, visual_manifest=available_visuals)
         return normalized, controlled
+
+    async def _attach_html_visuals(
+        self,
+        normalized: NormalizedPaper,
+        job: Job | None = None,
+    ) -> NormalizedPaper:
+        """Fetch approved figures from the HTML source and convert to deliverable JPEG assets."""
+
+        report_id = report_id_for_job(job.id) if job is not None else None
+        updated_visuals = []
+        for visual in normalized.visual_manifest:
+            if visual.kind != "figure":
+                updated_visuals.append(visual)
+                continue
+            asset_url = next(
+                (a.asset_url for a in visual.assets if a.status == "approved" and a.asset_url),
+                None,
+            )
+            if not asset_url:
+                continue
+            try:
+                payload, content_type = await asyncio.to_thread(self._fetch_html_asset, asset_url)
+                try:
+                    from PIL import Image
+
+                    img = Image.open(BytesIO(payload))
+                    if img.mode in ("RGBA", "LA", "P"):
+                        img = img.convert("RGB")
+                    elif img.mode not in ("RGB", "L"):
+                        img = img.convert("RGB")
+                    buf = BytesIO()
+                    img.save(buf, format="JPEG", quality=90)
+                    jpeg_payload = buf.getvalue()
+                except Exception:
+                    jpeg_payload = payload
+                asset_hash = f"sha256:{hashlib.sha256(jpeg_payload).hexdigest()}"
+                asset_id = str(asset_id_for_visual(report_id, visual.visual_id, asset_hash)) if report_id else None
+                updated_visuals.append(
+                    replace(
+                        visual,
+                        mime_type="image/jpeg",
+                        asset_status="pending_durable_delivery",
+                        asset_id=asset_id,
+                        asset_payload=jpeg_payload,
+                        asset_hash=asset_hash,
+                    )
+                )
+            except Exception:
+                continue
+        return replace(
+            normalized,
+            visual_manifest=tuple(updated_visuals),
+            all_visuals=tuple(updated_visuals),
+        )
+
+    def _fetch_html_asset(self, url: str) -> tuple[bytes, str]:
+        req = Request(
+            url,
+            headers={"User-Agent": "CortexResearch/2.0", "Accept": "image/*"},
+            method="GET",
+        )
+        with build_opener().open(req, timeout=15.0) as resp:
+            data = resp.read()
+            ctype = resp.headers.get("Content-Type", "image/png").split(";")[0].strip()
+            return data, ctype
 
     async def _attach_original_pdf_visuals(
         self,

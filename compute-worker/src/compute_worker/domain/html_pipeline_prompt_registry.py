@@ -52,8 +52,9 @@ _PROMPTS: tuple[HtmlPipelinePrompt, ...] = (
         prompt_id="html-content-plan",
         output_schema_id="research-content-plan@2.0",
         system_instruction=(
-            "Analyze one normalized paper only. Select source-grounded findings and source-manifest visuals. "
-            "Return JSON for the contract only. Do not compare papers, search, create headings, Markdown, or chain-of-thought."
+            "Analyze one normalized paper only. Select concise source-grounded findings and source-manifest visuals. "
+            "Select the smallest set of visuals that materially helps a reader understand the method or main results. "
+            "All narrative fields must be in Bahasa Indonesia. Return JSON for the contract only. Do not compare papers, search, create headings, Markdown, or chain-of-thought."
         ),
     ),
     HtmlPipelinePrompt(
@@ -63,7 +64,9 @@ _PROMPTS: tuple[HtmlPipelinePrompt, ...] = (
         system_instruction=(
             "Plan placement for every reportable source section in source order. Preserve exact English headings, "
             "levels, and section kinds. For content_section, key_point_ids must contain finding_id values from content_plan. "
-            "For container_only, key_point_ids and visual_placements must be empty. Return JSON only; do not merge, rename, compare, or add sections."
+            "For container_only, key_point_ids and visual_placements must be empty. Provide purpose and key_point in Bahasa Indonesia. "
+            "Place every visual selected by Plan 1 exactly once in its most relevant section with a clear placement_intent and needs_interpretation flag. "
+            "Return JSON only; do not merge, rename, compare, or add sections."
         ),
     ),
     HtmlPipelinePrompt(
@@ -72,7 +75,11 @@ _PROMPTS: tuple[HtmlPipelinePrompt, ...] = (
         output_schema_id="report-section-bodies@2.0",
         system_instruction=(
             "Write Indonesian prose bodies and Indonesian visual leads only for the planned sections. "
-            "Never return a title, heading, Markdown document syntax, HTML, visual marker, or chain-of-thought."
+            "Never return a title, heading, Markdown document syntax, HTML, visual marker, or chain-of-thought. "
+            "BAHASA WAJIB: semua prose dan visual_leads harus Bahasa Indonesia, kecuali istilah teknis, nama model, singkatan, dan variabel. "
+            "Tuliskan prose yang komprehensif, kaya fakta ilmiah, dan mendalam. "
+            "Pertahankan rumus matematika penting dari paper sumber menggunakan notasi LaTeX inline \\(...\\). "
+            "Untuk setiap visual yang direncanakan, tuliskan tepat satu visual_lead berupa kalimat pengantar dalam Bahasa Indonesia yang menjelaskan peran visual tersebut."
         ),
     ),
     HtmlPipelinePrompt(
