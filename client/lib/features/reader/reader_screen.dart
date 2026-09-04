@@ -2,6 +2,7 @@
 // Security boundary: only allowlisted links receive an action; Markdown is never interpreted as HTML.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 
 import 'reader_models.dart';
 import 'reader_preferences.dart';
@@ -123,7 +124,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             _buildPipelineMetadata(report, state),
             _buildReaderControls(context, state),
             const Divider(),
-            ..._buildMarkdown(context, report.markdown, state),
+            ..._buildMarkdown(context, report, state),
             _buildFigures(context, report, state),
             _buildSignal(report, state),
             _buildEvidence(context, report, state),
@@ -196,18 +197,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   List<Widget> _buildMarkdown(
     BuildContext context,
-    String markdown,
+    ReaderReport report,
     ReaderViewState state,
   ) {
-    return SafeMarkdownParser.parse(markdown)
+    return SafeMarkdownParser.parse(report.markdown)
         .asMap()
         .entries
-        .map((entry) => _buildNode(context, entry.key, entry.value, state))
+        .map(
+          (entry) => _buildNode(context, report, entry.key, entry.value, state),
+        )
         .toList(growable: false);
   }
 
   Widget _buildNode(
     BuildContext context,
+    ReaderReport report,
     int index,
     SafeMarkdownNode node,
     ReaderViewState state,
@@ -272,7 +276,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         .map(
                           (cell) => Padding(
                             padding: const EdgeInsets.all(8),
-                            child: Text(cell, style: textStyle),
+                            child: _buildMathRichText(cell, textStyle),
                           ),
                         )
                         .toList(growable: false),
@@ -281,6 +285,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 .toList(growable: false),
           ),
         );
+      case SafeMarkdownNodeType.visual:
+        final figure = _findFigure(report, node.text);
+        if (figure == null) return const SizedBox.shrink();
+        return _buildSingleFigureCard(context, report, figure, state);
       case SafeMarkdownNodeType.link:
         if (!node.safe) {
           return ListTile(
@@ -308,62 +316,106 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
+  ReaderFigure? _findFigure(ReaderReport report, String id) {
+    final cleanId = id.trim().toLowerCase();
+    for (final figure in report.figures) {
+      final figId = figure.id.trim().toLowerCase();
+      if (figId == cleanId ||
+          figId.endsWith(cleanId) ||
+          cleanId.endsWith(figId)) {
+        return figure;
+      }
+    }
+    return null;
+  }
+
+  Widget _buildSingleFigureCard(
+    BuildContext context,
+    ReaderReport report,
+    ReaderFigure figure,
+    ReaderViewState state,
+  ) {
+    final assetUri = _assetUri(report, figure.assetPath);
+    return Card(
+      key: ValueKey('reader-figure-${figure.id}'),
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (figure.tableRows.isNotEmpty)
+              _buildSourceTable(context, figure.tableRows, state),
+            if (assetUri != null)
+              Image.network(
+                assetUri.toString(),
+                key: ValueKey('reader-figure-image-${figure.id}'),
+                fit: BoxFit.contain,
+                headers: report.assetRequestHeaders,
+                loadingBuilder: (context, child, progress) {
+                  if (progress == null) return child;
+                  return Semantics(
+                    label: 'Memuat figure ${figure.id}',
+                    child: const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) => Text(
+                  'Figure tidak tersedia atau akses ditolak: ${figure.caption}',
+                  style: _bodyStyle(state),
+                ),
+              ),
+            if (!figure.available &&
+                figure.tableRows.isEmpty &&
+                assetUri == null)
+              Text(
+                'Figure tidak tersedia: ${figure.caption}',
+                style: _bodyStyle(state),
+              ),
+            if (figure.caption.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '${figure.id}: ${figure.caption}',
+                  style: _bodyStyle(state).copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14 * state.fontScale,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildFigures(
     BuildContext context,
     ReaderReport report,
     ReaderViewState state,
   ) {
     if (report.figures.isEmpty) return const SizedBox.shrink();
+
+    final inlineVisualIds = SafeMarkdownParser.parse(report.markdown)
+        .where((node) => node.type == SafeMarkdownNodeType.visual)
+        .map((node) => node.text.trim().toLowerCase())
+        .toSet();
+
+    final unplacedFigures = report.figures
+        .where((fig) => !inlineVisualIds.contains(fig.id.trim().toLowerCase()))
+        .toList(growable: false);
+
+    if (unplacedFigures.isEmpty) return const SizedBox.shrink();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: report.figures
-          .map((figure) {
-            final assetUri = _assetUri(report, figure.assetPath);
-            return Card(
-              key: ValueKey('reader-figure-${figure.id}'),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    if (figure.tableRows.isNotEmpty)
-                      _buildSourceTable(context, figure.tableRows, state),
-                    if (assetUri != null)
-                      Image.network(
-                        assetUri.toString(),
-                        key: ValueKey('reader-figure-image-${figure.id}'),
-                        fit: BoxFit.contain,
-                        headers: report.assetRequestHeaders,
-                        loadingBuilder: (context, child, progress) {
-                          if (progress == null) return child;
-                          return Semantics(
-                            label: 'Memuat figure ${figure.id}',
-                            child: const Padding(
-                              padding: EdgeInsets.all(16),
-                              child: Center(child: CircularProgressIndicator()),
-                            ),
-                          );
-                        },
-                        errorBuilder: (context, error, stackTrace) => Text(
-                          'Figure tidak tersedia atau akses ditolak: ${figure.caption}',
-                          style: _bodyStyle(state),
-                        ),
-                      ),
-                    if (!figure.available)
-                      Text(
-                        'Figure tidak tersedia: ${figure.caption}',
-                        style: _bodyStyle(state),
-                      ),
-                    if (figure.available)
-                      Text(
-                        'Figure ${figure.id}: ${figure.caption}',
-                        style: _bodyStyle(state),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          })
+      children: unplacedFigures
+          .map(
+            (figure) =>
+                _buildSingleFigureCard(context, report, figure, state),
+          )
           .toList(growable: false),
     );
   }
@@ -398,13 +450,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
           padding: const EdgeInsets.only(bottom: 6),
           child: Row(
             children: [
-              Icon(Icons.table_chart_outlined, size: 16, color: theme.colorScheme.primary),
+              Icon(
+                Icons.table_chart_outlined,
+                size: 16,
+                color: theme.colorScheme.primary,
+              ),
               const SizedBox(width: 6),
-              Text(
-                'Tabel Sumber (geser horizontal untuk melihat data penuh ↔)',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.outline,
-                  fontStyle: FontStyle.italic,
+              Expanded(
+                child: Text(
+                  'Tabel Sumber (geser horizontal untuk melihat data penuh ↔)',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                    fontStyle: FontStyle.italic,
+                  ),
                 ),
               ),
             ],
@@ -467,13 +525,97 @@ class _ReaderScreenState extends State<ReaderScreen> {
       return Text(text, key: key, style: baseStyle, textAlign: textAlign);
     }
 
-    final spans = <InlineSpan>[];
-    final regex = RegExp(r'\\(\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\])');
+    final mathRegex = RegExp(r'\\(\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\])');
+    final matches = mathRegex.allMatches(text).toList(growable: false);
+    if (matches.isEmpty) {
+      return Text(text, key: key, style: baseStyle, textAlign: textAlign);
+    }
+
+    // Check if there are display formulas or long/complex equations
+    bool isBlockFormula(RegExpMatch match) {
+      final isDisplay = match.group(0)!.startsWith(r'\[');
+      if (isDisplay) return true;
+      final rawFormula = (match.group(2) ?? '').trim();
+      return rawFormula.length > 28 ||
+          rawFormula.contains(r'\sum') ||
+          rawFormula.contains(r'\int') ||
+          rawFormula.contains(r'\prod') ||
+          rawFormula.contains(r'\frac') ||
+          rawFormula.contains(r'\qquad') ||
+          rawFormula.contains(r'\begin') ||
+          rawFormula.contains(r'\\');
+    }
+
+    final hasBlock = matches.any(isBlockFormula);
+
+    if (!hasBlock) {
+      // Purely inline with short formulas
+      final spans = <InlineSpan>[];
+      var lastIndex = 0;
+      for (final match in matches) {
+        if (match.start > lastIndex) {
+          spans.add(
+            TextSpan(
+              text: text.substring(lastIndex, match.start),
+              style: baseStyle,
+            ),
+          );
+        }
+        final rawFormula = (match.group(2) ?? '').trim();
+        final formatted = _formatMathLatex(rawFormula);
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: Math.tex(
+              rawFormula,
+              textStyle: baseStyle,
+              mathStyle: MathStyle.text,
+              onErrorFallback: (err) => Text(
+                formatted,
+                style: baseStyle.copyWith(
+                  fontFamily: 'serif',
+                  fontStyle: FontStyle.italic,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        );
+        lastIndex = match.end;
+      }
+      if (lastIndex < text.length) {
+        spans.add(
+          TextSpan(text: text.substring(lastIndex), style: baseStyle),
+        );
+      }
+      return Text.rich(
+        TextSpan(children: spans),
+        key: key,
+        textAlign: textAlign,
+      );
+    }
+
+    // Contains block/long formulas: build a Column of inline text segments and scrollable formula cards
+    final widgets = <Widget>[];
+    var currentInlineSpans = <InlineSpan>[];
     var lastIndex = 0;
 
-    for (final match in regex.allMatches(text)) {
+    void flushInline() {
+      if (currentInlineSpans.isNotEmpty) {
+        widgets.add(
+          Text.rich(
+            TextSpan(children: List<InlineSpan>.from(currentInlineSpans)),
+            textAlign: textAlign,
+          ),
+        );
+        currentInlineSpans = <InlineSpan>[];
+      }
+    }
+
+    for (final match in matches) {
       if (match.start > lastIndex) {
-        spans.add(
+        currentInlineSpans.add(
           TextSpan(
             text: text.substring(lastIndex, match.start),
             style: baseStyle,
@@ -483,114 +625,248 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
       final isDisplay = match.group(0)!.startsWith(r'\[');
       final rawFormula = (isDisplay ? match.group(3) : match.group(2)) ?? '';
-      final formatted = _formatMathLatex(rawFormula);
+      final cleanFormula = rawFormula.trim();
+      final formatted = _formatMathLatex(cleanFormula);
 
-      spans.add(
-        WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: isDisplay ? 12 : 4,
-              vertical: isDisplay ? 6 : 1,
-            ),
-            decoration: isDisplay
-                ? BoxDecoration(
-                    color: Colors.grey.withAlpha(30),
-                    borderRadius: BorderRadius.circular(6),
-                  )
-                : null,
-            child: Text(
-              formatted,
-              style: baseStyle.copyWith(
-                fontFamily: 'serif',
-                fontStyle: FontStyle.italic,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.5,
+      if (isBlockFormula(match)) {
+        flushInline();
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Center(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withAlpha(20),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.withAlpha(40)),
+                  ),
+                  child: Math.tex(
+                    cleanFormula,
+                    textStyle: baseStyle.copyWith(
+                      fontSize: (baseStyle.fontSize ?? 14) * 1.05,
+                    ),
+                    mathStyle: MathStyle.display,
+                    onErrorFallback: (err) => Text(
+                      formatted,
+                      style: baseStyle.copyWith(
+                        fontFamily: 'serif',
+                        fontStyle: FontStyle.italic,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
+      } else {
+        currentInlineSpans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: Math.tex(
+              cleanFormula,
+              textStyle: baseStyle,
+              mathStyle: MathStyle.text,
+              onErrorFallback: (err) => Text(
+                formatted,
+                style: baseStyle.copyWith(
+                  fontFamily: 'serif',
+                  fontStyle: FontStyle.italic,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
 
       lastIndex = match.end;
     }
 
     if (lastIndex < text.length) {
-      spans.add(
-        TextSpan(
-          text: text.substring(lastIndex),
-          style: baseStyle,
-        ),
+      currentInlineSpans.add(
+        TextSpan(text: text.substring(lastIndex), style: baseStyle),
       );
     }
+    flushInline();
 
-    return Text.rich(
-      TextSpan(children: spans),
+    return Column(
       key: key,
-      textAlign: textAlign,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: widgets,
     );
   }
 
   static String _formatMathLatex(String formula) {
     var result = formula.trim();
-    result = result.replaceAll(r'\mathbb{R}', 'ℝ');
-    result = result.replaceAll(r'\mathbb{N}', 'ℕ');
-    result = result.replaceAll(r'\mathbb{Z}', 'ℤ');
-    result = result.replaceAll(r'\mathbb{C}', 'ℂ');
-    result = result.replaceAll(r'\mathbb{Q}', 'ℚ');
 
-    result = result.replaceAll(r'\alpha', 'α');
-    result = result.replaceAll(r'\beta', 'β');
-    result = result.replaceAll(r'\gamma', 'γ');
-    result = result.replaceAll(r'\delta', 'δ');
-    result = result.replaceAll(r'\epsilon', 'ε');
-    result = result.replaceAll(r'\theta', 'θ');
-    result = result.replaceAll(r'\lambda', 'λ');
-    result = result.replaceAll(r'\mu', 'μ');
-    result = result.replaceAll(r'\pi', 'π');
-    result = result.replaceAll(r'\sigma', 'σ');
-    result = result.replaceAll(r'\phi', 'φ');
-    result = result.replaceAll(r'\omega', 'ω');
-    result = result.replaceAll(r'\ell', 'ℓ');
+    // 1. Text wrappers (\text{...}, \mathrm{...}, \mathbf{...}, etc.)
+    result = result.replaceAllMapped(
+      RegExp(r'\\(?:text|mathrm|mathbf|mathit|operatorname|textbf|textit)\{([^}]*)\}'),
+      (m) => m.group(1) ?? '',
+    );
 
-    result = result.replaceAll(r'\in', ' ∈ ');
-    result = result.replaceAll(r'\notin', ' ∉ ');
-    result = result.replaceAll(r'\le', ' ≤ ');
-    result = result.replaceAll(r'\leq', ' ≤ ');
-    result = result.replaceAll(r'\ge', ' ≥ ');
-    result = result.replaceAll(r'\geq', ' ≥ ');
-    result = result.replaceAll(r'\neq', ' ≠ ');
-    result = result.replaceAll(r'\approx', ' ≈ ');
-    result = result.replaceAll(r'\sim', ' ~ ');
-    result = result.replaceAll(r'\times', ' × ');
-    result = result.replaceAll(r'\cdot', ' · ');
-    result = result.replaceAll(r'\pm', ' ± ');
-    result = result.replaceAll(r'\to', ' → ');
-    result = result.replaceAll(r'\rightarrow', ' → ');
-    result = result.replaceAll(r'\leftarrow', ' ← ');
-    result = result.replaceAll(r'\Rightarrow', ' ⇒ ');
-    result = result.replaceAll(r'\forall', ' ∀ ');
-    result = result.replaceAll(r'\exists', ' ∃ ');
-    result = result.replaceAll(r'\infty', ' ∞ ');
-    result = result.replaceAll(r'\%', '%');
+    // 2. Blackboard bold
+    result = result
+        .replaceAll(r'\mathbb{R}', 'ℝ')
+        .replaceAll(r'\mathbb{N}', 'ℕ')
+        .replaceAll(r'\mathbb{Z}', 'ℤ')
+        .replaceAll(r'\mathbb{C}', 'ℂ')
+        .replaceAll(r'\mathbb{Q}', 'ℚ')
+        .replaceAll(r'\mathbb{E}', '𝔼');
 
-    result = result.replaceAll(r'^{2}', '²').replaceAll(r'^2', '²');
-    result = result.replaceAll(r'^{3}', '³').replaceAll(r'^3', '³');
-    result = result.replaceAll(r'^{d}', 'ᵈ').replaceAll(r'^d', 'ᵈ');
-    result = result.replaceAll(r'^{n}', 'ⁿ').replaceAll(r'^n', 'ⁿ');
-    result = result.replaceAll(r'^{T}', 'ᵀ').replaceAll(r'^T', 'ᵀ');
-    result = result.replaceAll(r'^{+}', '⁺').replaceAll(r'^+', '⁺');
-    result = result.replaceAll(r'^{-}', '⁻').replaceAll(r'^-', '⁻');
+    // 3. Greek Uppercase
+    result = result
+        .replaceAll(r'\Delta', 'Δ')
+        .replaceAll(r'\Gamma', 'Γ')
+        .replaceAll(r'\Theta', 'Θ')
+        .replaceAll(r'\Lambda', 'Λ')
+        .replaceAll(r'\Xi', 'Ξ')
+        .replaceAll(r'\Pi', 'Π')
+        .replaceAll(r'\Sigma', 'Σ')
+        .replaceAll(r'\Upsilon', 'Υ')
+        .replaceAll(r'\Phi', 'Φ')
+        .replaceAll(r'\Psi', 'Ψ')
+        .replaceAll(r'\Omega', 'Ω');
 
-    result = result.replaceAll(r'_{1}', '₁').replaceAll(r'_1', '₁');
-    result = result.replaceAll(r'_{2}', '₂').replaceAll(r'_2', '₂');
-    result = result.replaceAll(r'_{3}', '₃').replaceAll(r'_3', '₃');
-    result = result.replaceAll(r'_{i}', 'ᵢ').replaceAll(r'_i', 'ᵢ');
-    result = result.replaceAll(r'_{j}', 'ⱼ').replaceAll(r'_j', 'ⱼ');
-    result = result.replaceAll(r'_{t}', 'ₜ').replaceAll(r'_t', 'ₜ');
+    // 4. Greek Lowercase
+    result = result
+        .replaceAll(r'\alpha', 'α')
+        .replaceAll(r'\beta', 'β')
+        .replaceAll(r'\gamma', 'γ')
+        .replaceAll(r'\delta', 'δ')
+        .replaceAll(r'\varepsilon', 'ε')
+        .replaceAll(r'\epsilon', 'ε')
+        .replaceAll(r'\zeta', 'ζ')
+        .replaceAll(r'\eta', 'η')
+        .replaceAll(r'\vartheta', 'θ')
+        .replaceAll(r'\theta', 'θ')
+        .replaceAll(r'\iota', 'ι')
+        .replaceAll(r'\kappa', 'κ')
+        .replaceAll(r'\lambda', 'λ')
+        .replaceAll(r'\mu', 'μ')
+        .replaceAll(r'\nu', 'ν')
+        .replaceAll(r'\xi', 'ξ')
+        .replaceAll(r'\pi', 'π')
+        .replaceAll(r'\varrho', 'ρ')
+        .replaceAll(r'\rho', 'ρ')
+        .replaceAll(r'\sigma', 'σ')
+        .replaceAll(r'\tau', 'τ')
+        .replaceAll(r'\upsilon', 'υ')
+        .replaceAll(r'\varphi', 'φ')
+        .replaceAll(r'\phi', 'φ')
+        .replaceAll(r'\chi', 'χ')
+        .replaceAll(r'\psi', 'ψ')
+        .replaceAll(r'\omega', 'ω')
+        .replaceAll(r'\ell', 'ℓ');
 
+    // 5. Fractions & Roots
+    result = result.replaceAllMapped(
+      RegExp(r'\\frac\{([^}]*)\}\{([^}]*)\}'),
+      (m) => '(${m.group(1)} / ${m.group(2)})',
+    );
+    result = result.replaceAllMapped(
+      RegExp(r'\\sqrt\{([^}]*)\}'),
+      (m) => '√(${m.group(1)})',
+    );
+
+    // 6. Delimiters & Operators
+    result = result
+        .replaceAll(r'\left(', '(')
+        .replaceAll(r'\right)', ')')
+        .replaceAll(r'\left[', '[')
+        .replaceAll(r'\right]', ']')
+        .replaceAll(r'\left\{', '{')
+        .replaceAll(r'\right\}', '}')
+        .replaceAll(r'\left|', '|')
+        .replaceAll(r'\right|', '|')
+        .replaceAll(r'\langle', '⟨')
+        .replaceAll(r'\rangle', '⟩')
+        .replaceAll(r'\sum', '∑')
+        .replaceAll(r'\prod', '∏')
+        .replaceAll(r'\int', '∫')
+        .replaceAll(r'\partial', '∂')
+        .replaceAll(r'\nabla', '∇')
+        .replaceAll(r'\infty', '∞')
+        .replaceAll(r'\approx', ' ≈ ')
+        .replaceAll(r'\sim', ' ~ ')
+        .replaceAll(r'\neq', ' ≠ ')
+        .replaceAll(r'\leq', ' ≤ ')
+        .replaceAll(r'\le', ' ≤ ')
+        .replaceAll(r'\geq', ' ≥ ')
+        .replaceAll(r'\ge', ' ≥ ')
+        .replaceAll(r'\ll', ' ≪ ')
+        .replaceAll(r'\gg', ' ≫ ')
+        .replaceAll(r'\notin', ' ∉ ')
+        .replaceAll(r'\in', ' ∈ ')
+        .replaceAll(r'\times', ' × ')
+        .replaceAll(r'\cdot', ' · ')
+        .replaceAll(r'\pm', ' ± ')
+        .replaceAll(r'\mp', ' ∓ ')
+        .replaceAll(r'\div', ' ÷ ')
+        .replaceAll(r'\to', ' → ')
+        .replaceAll(r'\rightarrow', ' → ')
+        .replaceAll(r'\leftarrow', ' ← ')
+        .replaceAll(r'\Rightarrow', ' ⇒ ')
+        .replaceAll(r'\forall', ' ∀ ')
+        .replaceAll(r'\exists', ' ∃ ')
+        .replaceAll(r'\%', '%')
+        .replaceAll(RegExp(r'\\[,;!]|\\quad|\\qquad'), ' ');
+
+    // 7. Superscripts
+    const superscripts = {
+      '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
+      '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+      '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾',
+      'a': 'ᵃ', 'b': 'ᵇ', 'c': 'ᶜ', 'd': 'ᵈ', 'e': 'ᵉ',
+      'i': 'ⁱ', 'j': 'ʲ', 'k': 'ᵏ', 'm': 'ᵐ', 'n': 'ⁿ',
+      'p': 'ᵖ', 'r': 'ʳ', 's': 'ˢ', 't': 'ᵗ', 'x': 'ˣ',
+      'y': 'ʸ', 'z': 'ᶻ', 'T': 'ᵀ', 'A': 'ᴬ', 'B': 'ᴮ',
+    };
+    result = result.replaceAllMapped(
+      RegExp(r'\^\{([^}]+)\}|\^([0-9a-zA-Z+-])'),
+      (match) {
+        final content = match.group(1) ?? match.group(2) ?? '';
+        final converted = content.split('').map((c) => superscripts[c] ?? c).join();
+        return converted;
+      },
+    );
+
+    // 8. Subscripts
+    const subscripts = {
+      '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+      '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+      '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
+      'a': 'ₐ', 'e': 'ₑ', 'h': 'ₕ', 'i': 'ᵢ', 'j': 'ⱼ',
+      'k': 'ₖ', 'l': 'ₗ', 'm': 'ₘ', 'n': 'ₙ', 'o': 'ₒ',
+      'p': 'ₚ', 'r': 'ᵣ', 's': 'ₛ', 't': 'ₜ', 'u': 'ᵤ',
+      'v': 'ᵥ', 'x': 'ₓ',
+    };
+    result = result.replaceAllMapped(
+      RegExp(r'_\{([^}]+)\}|_([0-9a-zA-Z+-])'),
+      (match) {
+        final content = match.group(1) ?? match.group(2) ?? '';
+        final converted = content.split('').map((c) => subscripts[c] ?? c).join();
+        if (content.split('').any((c) => !subscripts.containsKey(c))) {
+          return '_$content';
+        }
+        return converted;
+      },
+    );
+
+    // 9. Remove stray curly braces
     result = result.replaceAll(RegExp(r'[{}]'), '');
-    return result;
+
+    // 10. Clean spaces
+    return result.replaceAll(RegExp(r' +'), ' ').trim();
   }
 
   Widget _buildSignal(ReaderReport report, ReaderViewState state) {

@@ -229,7 +229,13 @@ class CoreWorkflowRepository {
   }) async {
     final normalized = input.trim();
     if (!_isArxivReference(normalized)) {
-      return CoreWorkflowResult<ManualArxivOutcome>.failure(ApiError.fromStatusCode(422));
+      return CoreWorkflowResult<ManualArxivOutcome>.failure(
+        ApiError.fromStatusCode(
+          422,
+          serverMessage:
+              'Format Arxiv tidak valid. Masukkan ID (cth: 2401.12345) atau URL https://arxiv.org/abs/...',
+        ),
+      );
     }
     final result = await _client.send<Object?>(
       ApiCommand<Object?>(

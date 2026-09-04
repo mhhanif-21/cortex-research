@@ -130,7 +130,7 @@ class ApiError {
   final int statusCode;
   final String message;
 
-  factory ApiError.fromStatusCode(int statusCode) {
+  factory ApiError.fromStatusCode(int statusCode, {String? serverMessage}) {
     if (statusCode == 401) {
       return const ApiError(
         kind: ApiErrorKind.unauthorized,
@@ -167,10 +167,14 @@ class ApiError {
       );
     }
     if (statusCode == 422 || statusCode == 400) {
-      return const ApiError(
+      final effectiveMessage =
+          (serverMessage != null && serverMessage.trim().isNotEmpty)
+              ? serverMessage.trim()
+              : null;
+      return ApiError(
         kind: ApiErrorKind.validation,
         statusCode: 422,
-        message: 'The request could not be validated.',
+        message: effectiveMessage ?? 'The request could not be validated.',
       );
     }
     return const ApiError(

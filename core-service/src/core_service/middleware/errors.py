@@ -60,14 +60,17 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     # Error envelopes must remain JSON-safe and never expose implementation
     # objects while returning the validation result to the route client.
     errors = []
+    first_msg = None
     for item in exc.errors():
         safe_item = dict(item)
         # ``ctx`` can retain a Python exception object (not JSON serializable).
         safe_item.pop("ctx", None)
         errors.append(safe_item)
+        if not first_msg and safe_item.get("msg"):
+            first_msg = safe_item["msg"]
     return ApiErrorMapper.to_response(
         error_code="VALIDATION_ERROR",
-        message="Request validation failed",
+        message=first_msg or "Request validation failed",
         status_code=422,
         details={"errors": errors}
     )

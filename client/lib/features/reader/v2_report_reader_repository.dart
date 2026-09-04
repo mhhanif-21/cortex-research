@@ -66,9 +66,13 @@ class CoreV2ReaderRepository
   }
 
   Map<String, String> _assetRequestHeaders(ApiRequestMetadata metadata) {
+    final headers = <String, String>{
+      'X-Correlation-Id': metadata.correlationId,
+    };
     final authorization = metadata.toHeaders()['Authorization'];
-    return authorization == null
-        ? const <String, String>{}
-        : <String, String>{'Authorization': authorization};
+    if (authorization != null && authorization.isNotEmpty) {
+      headers['Authorization'] = authorization;
+    }
+    return headers;
   }
 }

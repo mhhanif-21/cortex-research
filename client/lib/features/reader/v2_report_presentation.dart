@@ -21,7 +21,7 @@ class V2ReportPresentation {
       id: artifact.reportId,
       title: title,
       authors: 'Report sumber tunggal · ${artifact.pipelineVersion}',
-      markdown: artifact.markdownContent.replaceAll(_visualMarker, ''),
+      markdown: artifact.markdownContent,
       sourceUri: '',
       pdfUri: '',
       figures: figures,

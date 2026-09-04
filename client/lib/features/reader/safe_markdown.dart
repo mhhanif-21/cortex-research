@@ -10,6 +10,7 @@ enum SafeMarkdownNodeType {
   table,
   link,
   notice,
+  visual,
 }
 
 class SafeMarkdownNode {
@@ -54,6 +55,9 @@ class SafeMarkdownParser {
     caseSensitive: false,
   );
   static final RegExp _htmlTag = RegExp(r'<[^>]*>');
+  static final RegExp _visualMarker = RegExp(
+    r'^<!--\s*cortex-visual:([A-Za-z0-9._:-]+)\s*-->$',
+  );
 
   static List<SafeMarkdownNode> parse(String markdown) {
     final lines = markdown.replaceAll('\r\n', '\n').split('\n');
@@ -83,6 +87,18 @@ class SafeMarkdownParser {
       }
       if (inCode) {
         codeLines.add(rawLine);
+        index++;
+        continue;
+      }
+
+      final visualMatch = _visualMarker.firstMatch(line.trim());
+      if (visualMatch != null) {
+        nodes.add(
+          SafeMarkdownNode(
+            type: SafeMarkdownNodeType.visual,
+            text: visualMatch.group(1)!,
+          ),
+        );
         index++;
         continue;
       }

@@ -26,18 +26,6 @@ COPY compute-worker/src ./src
 COPY contracts ./contracts
 RUN mkdir -p /app/private-artifacts
 
-FROM base AS runtime
-
-# Test fixtures are synthetic development inputs and are not part of the
-# deployable Worker image boundary.
-RUN rm -rf /app/src/compute_worker/adapters/fixtures \
-    && chown -R worker:worker /app
-
-USER worker
-
-# One bounded invocation is the local equivalent of an ACA Job execution.
-CMD ["python", "-m", "compute_worker.job_runner"]
-
 FROM base AS test
 
 COPY compute-worker/tests/requirements.txt ./tests/requirements.txt
@@ -50,3 +38,15 @@ RUN chown -R worker:worker /app
 
 USER worker
 CMD ["pytest", "-q", "smoke"]
+
+FROM base AS runtime
+
+# Test fixtures are synthetic development inputs and are not part of the
+# deployable Worker image boundary.
+RUN rm -rf /app/src/compute_worker/adapters/fixtures \
+    && chown -R worker:worker /app
+
+USER worker
+
+# One bounded invocation is the local equivalent of an ACA Job execution.
+CMD ["python", "-m", "compute_worker.job_runner"]

@@ -68,6 +68,7 @@ class ProductionClientRuntime {
 
     ApiRequestMetadata metadata({String? idempotencyKey}) {
       return ApiRequestMetadata(
+        accessToken: auth.accessToken,
         correlationId: newCorrelationId(),
         idempotencyKey: idempotencyKey,
       );

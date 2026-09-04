@@ -164,7 +164,13 @@ class HttpCoreApiClient implements CoreApiClient, MultipartCoreApiClient {
       final response = await _transport.execute(request);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return ApiResult<T>.failure(
-          ApiError.fromStatusCode(response.statusCode),
+          ApiError.fromStatusCode(
+            response.statusCode,
+            serverMessage:
+                (response.statusCode == 400 || response.statusCode == 422)
+                    ? _extractServerMessage(response.body)
+                    : null,
+          ),
         );
       }
       return ApiResult<T>.success(response.body as T?);
@@ -177,5 +183,32 @@ class HttpCoreApiClient implements CoreApiClient, MultipartCoreApiClient {
     } on FormatException {
       return ApiResult<T>.failure(ApiError.fromStatusCode(500));
     }
+  }
+
+  static String? _extractServerMessage(Object? body) {
+    if (body is Map) {
+      final error = body['error'];
+      if (error is Map) {
+        final details = error['details'];
+        if (details is Map) {
+          final errors = details['errors'];
+          if (errors is List && errors.isNotEmpty && errors.first is Map) {
+            final firstMsg = errors.first['msg'];
+            if (firstMsg is String && firstMsg.trim().isNotEmpty) {
+              return firstMsg.trim();
+            }
+          }
+        }
+        final msg = error['message'];
+        if (msg is String && msg.trim().isNotEmpty) {
+          return msg.trim();
+        }
+      }
+      final msg = body['message'] ?? body['detail'];
+      if (msg is String && msg.trim().isNotEmpty) {
+        return msg.trim();
+      }
+    }
+    return null;
   }
 }
