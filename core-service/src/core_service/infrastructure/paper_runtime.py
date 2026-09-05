@@ -155,6 +155,9 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
     async def get_recent_rejected_papers(self, tenant_id: str, user_id: str, cursor: str | None, page_size: int) -> PaperPage:
         return await self._page(tenant_id=tenant_id, user_id=user_id, cursor=cursor, page_size=page_size, status="rejected", rejected_since=True)
 
+    async def list_papers_by_status(self, tenant_id: str, user_id: str, status: str, cursor: str | None = None, page_size: int = 25) -> PaperPage:
+        return await self._page(tenant_id=tenant_id, user_id=user_id, cursor=cursor, page_size=page_size, status=status)
+
     async def save_canonical_paper(
         self,
         *,

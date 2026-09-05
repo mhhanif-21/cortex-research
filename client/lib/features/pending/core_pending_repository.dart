@@ -23,10 +23,18 @@ class CorePendingRepository implements PendingRepository {
   List<PendingPaper> _cache = const <PendingPaper>[];
 
   @override
-  Future<PendingLoadResult> loadPending() async {
+  Future<PendingLoadResult> loadPending() => _loadFromEndpoint('/v1/papers?status=deferred&page_size=100');
+
+  @override
+  Future<PendingLoadResult> loadProcessing() => _loadFromEndpoint('/v1/papers?status=processing&page_size=100');
+
+  @override
+  Future<PendingLoadResult> loadCompleted() => _loadFromEndpoint('/v1/papers?status=report_ready&page_size=100');
+
+  Future<PendingLoadResult> _loadFromEndpoint(String path) async {
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(
-        path: '/v1/papers?status=deferred&page_size=100',
+        path: path,
         metadata: _metadataFactory(),
       ),
     );
@@ -34,15 +42,15 @@ class CorePendingRepository implements PendingRepository {
       return _cache.isNotEmpty
           ? PendingLoadResult.offline(papers: _cache)
           : PendingLoadResult.failure(
-              result.error?.message ?? 'Pending belum dapat dimuat dari Core API.',
+              result.error?.message ?? 'Daftar paper belum dapat dimuat dari Core API.',
             );
     }
     try {
-      final papers = _pendingFromPayload(result.value);
+      final papers = _papersFromPayload(result.value);
       _cache = List<PendingPaper>.unmodifiable(papers);
       return PendingLoadResult.success(_cache);
     } on FormatException {
-      return PendingLoadResult.failure('Pending menerima data yang tidak valid.');
+      return PendingLoadResult.failure('Daftar paper menerima data yang tidak valid.');
     }
   }
 
@@ -68,16 +76,20 @@ class CorePendingRepository implements PendingRepository {
     );
   }
 
-  static List<PendingPaper> _pendingFromPayload(Object? payload) {
+  static List<PendingPaper> _papersFromPayload(Object? payload) {
     final value = _objectMap(payload);
     final items = value['items'];
     if (items is! List) throw const FormatException();
     return items.map((item) {
       final paper = _objectMap(item);
-      final status = _requiredString(paper, 'status').toUpperCase();
-      if (status != 'DEFERRED') throw const FormatException();
-      final timestamp = DateTime.tryParse(_requiredString(paper, 'updated_at'));
-      if (timestamp == null) throw const FormatException();
+      final rawStatus = _requiredString(paper, 'status').toUpperCase();
+      final status = switch (rawStatus) {
+        'DEFERRED' => PaperStatus.deferred,
+        'PROCESSING' => PaperStatus.accepted,
+        'REPORT_READY' => PaperStatus.accepted,
+        _ => PaperStatus.deferred,
+      };
+      final timestamp = DateTime.tryParse(_requiredString(paper, 'updated_at')) ?? DateTime.now();
       return PendingPaper(
         paper: DailyPaper(
           id: _requiredString(paper, 'id'),
@@ -89,7 +101,7 @@ class CorePendingRepository implements PendingRepository {
               _requiredString(paper, 'abstract_en'),
           category: '',
           sourceUrl: _sourceUrl(_requiredString(paper, 'arxiv_id')),
-          status: PaperStatus.deferred,
+          status: status,
         ),
         deferredAtUtc: timestamp.toUtc(),
       );

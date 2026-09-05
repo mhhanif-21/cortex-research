@@ -19,15 +19,38 @@ class PendingViewModel extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    final result = await repository.loadPending();
-    final papers = List<PendingPaper>.from(
-      result.papers,
-    )..sort((left, right) => right.deferredAtUtc.compareTo(left.deferredAtUtc));
+    final results = await Future.wait([
+      repository.loadPending(),
+      repository.loadProcessing(),
+      repository.loadCompleted(),
+    ]);
+
+    final deferredResult = results[0];
+    final processingResult = results[1];
+    final completedResult = results[2];
+
+    final deferred = List<PendingPaper>.from(deferredResult.papers)
+      ..sort((left, right) => right.deferredAtUtc.compareTo(left.deferredAtUtc));
+
+    final processing = List<PendingPaper>.from(processingResult.papers)
+      ..sort((left, right) => right.deferredAtUtc.compareTo(left.deferredAtUtc));
+
+    final completed = List<PendingPaper>.from(completedResult.papers)
+      ..sort((left, right) => right.deferredAtUtc.compareTo(left.deferredAtUtc));
+
     state = state.copyWith(
-      papers: papers,
-      syncState: result.syncState,
-      message: result.message,
+      deferredPapers: deferred,
+      processingPapers: processing,
+      completedPapers: completed,
+      syncState: deferredResult.syncState,
+      message: deferredResult.message,
     );
+    notifyListeners();
+  }
+
+  void setTab(PendingTab tab) {
+    if (state.currentTab == tab) return;
+    state = state.copyWith(currentTab: tab);
     notifyListeners();
   }
 

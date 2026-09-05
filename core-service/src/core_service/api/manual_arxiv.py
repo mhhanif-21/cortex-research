@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Header
-from contracts.api.v1.f134 import ManualArxivRequest
+from contracts.api.v1.f134 import ManualArxivPreviewRequest, ManualArxivPreviewResponse, ManualArxivRequest
 from contracts.context import RequestContext
 from core_service.api.dependencies import get_request_context
 from core_service.api.reports import get_tenant_id
@@ -13,6 +13,22 @@ def set_manual_arxiv_service(service: ManualArxivService | None) -> None:
 def get_manual_arxiv_service() -> ManualArxivService:
     if _service is None: raise ApplicationError(code="unavailable",message="Manual Arxiv generation is not configured",status_code=503)
     return _service
+
+@router.post("/preview", response_model=ManualArxivPreviewResponse)
+async def preview_manual_arxiv(
+    command: ManualArxivPreviewRequest,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    try:
+        tenant_id = get_tenant_id(ctx)
+        return await get_manual_arxiv_service().preview(
+            tenant_id=tenant_id,
+            user_id=ctx.principal.user_id,
+            arxiv_input=command.arxiv_input,
+        )
+    except ArxivNotFoundError as exc: raise ApplicationError(code="not_found",message=str(exc),status_code=404) from exc
+    except ManualArxivError as exc: raise ApplicationError(code="validation_error",message=str(exc),status_code=422) from exc
+
 @router.post("/manual", status_code=202)
 async def submit_manual_arxiv(
     command: ManualArxivRequest,

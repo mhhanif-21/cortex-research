@@ -63,6 +63,8 @@ class ReportPipelineStatus(_PublicApiContract):
     can_retry_now: bool | None = None
     error_reason: str | None = None
     updated_at: datetime
+    paper_title: str | None = None
+    paper_authors: list[str] | None = None
 
 
 class ReportArtifactRead(_PublicApiContract):

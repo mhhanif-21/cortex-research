@@ -34,6 +34,8 @@ class ReportGenerationState {
     this.maxAttemptsPerDay,
     this.canRetryNow,
     this.errorReason,
+    this.paperTitle,
+    this.paperAuthors = const <String>[],
   });
 
   final String jobId;
@@ -48,6 +50,8 @@ class ReportGenerationState {
   final int? maxAttemptsPerDay;
   final bool? canRetryNow;
   final String? errorReason;
+  final String? paperTitle;
+  final List<String> paperAuthors;
 
   bool get isTerminal =>
       status == ReportGenerationStatus.succeeded ||

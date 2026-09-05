@@ -13,6 +13,8 @@ from contracts.api.v1.f134 import (
     GEMINI_MODEL_IDS,
     MODEL_ROUTE_KEYS,
     InactivityDecision,
+    ManualArxivPreviewRequest,
+    ManualArxivPreviewResponse,
     ManualArxivSubmission,
     ModelRoute,
     ModelRouteFallbackDecision,
@@ -137,6 +139,29 @@ def test_inactivity_and_manual_arxiv_contracts_are_fail_closed() -> None:
             arxiv_input="https://arxiv.org/abs/not-an-id",
             idempotency_key="manual-arxiv-request-001",
         )
+
+
+def test_manual_arxiv_preview_contract_validation() -> None:
+    req = ManualArxivPreviewRequest(arxiv_input="2401.12345")
+    assert req.arxiv_input == "2401.12345"
+
+    with pytest.raises(ValidationError):
+        ManualArxivPreviewRequest(arxiv_input="not-valid")
+
+    resp = ManualArxivPreviewResponse(
+        identifier="2401.12345",
+        revision="v1",
+        title="Sample Paper",
+        authors=["Author One"],
+        abstract_en="Abstract",
+        published_at=datetime.now(timezone.utc),
+        withdrawn=False,
+        has_html_source=True,
+        source_mode="native_arxiv_html",
+        existing_status="none",
+    )
+    assert resp.has_html_source is True
+    assert resp.existing_status == "none"
 
 
 def test_profile_asset_and_onnx_contracts_enforce_scope_and_private_metadata() -> None:

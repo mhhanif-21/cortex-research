@@ -182,6 +182,46 @@ class ManualArxivRequest(F134ContractModel):
         return normalized
 
 
+class ManualArxivPreviewRequest(F134ContractModel):
+    """Request to preview Arxiv paper metadata, availability, and duplicate status."""
+
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    arxiv_input: str = Field(min_length=5, max_length=256)
+
+    @field_validator("arxiv_input")
+    @classmethod
+    def require_arxiv_identifier_or_url(cls, value: str) -> str:
+        normalized = value.strip()
+        if "?" in normalized:
+            normalized = normalized.split("?", 1)[0]
+        if "#" in normalized:
+            normalized = normalized.split("#", 1)[0]
+        normalized = normalized.rstrip("/")
+        match = re.search(r"(\d{4}\.\d{4,5})(?:v(\d+))?", normalized)
+        if not normalized or match is None:
+            raise ValueError("arxiv_input must be an Arxiv identifier or https://arxiv.org URL")
+        return normalized
+
+
+class ManualArxivPreviewResponse(F134ContractModel):
+    """Safe metadata preview with HTML source availability and duplicate validation."""
+
+    identifier: str
+    revision: str
+    title: str
+    authors: list[str]
+    abstract_en: str
+    published_at: datetime
+    withdrawn: bool
+    has_html_source: bool
+    source_mode: Literal["native_arxiv_html", "ar5iv_html"] | None = None
+    existing_status: Literal["none", "ready", "processing", "deferred"] = "none"
+    report_id: UUID | None = None
+    paper_id: UUID | None = None
+    job_id: UUID | None = None
+    message: str | None = None
+
+
 class OwnerProfileSeedManifest(F134ContractModel):
     """Immutable F134 owner bootstrap declaration."""
 

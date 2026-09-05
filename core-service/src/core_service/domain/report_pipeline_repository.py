@@ -380,13 +380,18 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
                 """
                 SELECT j.job_id, j.business_key, j.status, j.error_reason, j.next_attempt_at,
                        j.updated_at, j.attempt_count, r.id AS report_id,
-                       r.paper_id, r.pipeline_version,
+                       COALESCE(r.paper_id, p.id) AS paper_id, r.pipeline_version,
+                       p.title AS paper_title, p.authors AS paper_authors,
                        (SELECT count(*) FROM job_attempts a
                         WHERE a.job_id = j.job_id
                           AND a.started_at >= $4
                           AND a.started_at < $5) AS attempts_today
                 FROM job_queue j
                 LEFT JOIN reports r ON r.job_id = j.job_id AND r.deleted_at IS NULL
+                LEFT JOIN papers p ON (
+                    (r.paper_id IS NOT NULL AND p.id = r.paper_id)
+                    OR (r.paper_id IS NULL AND j.business_key LIKE 'report:html_single_paper_v2:%' AND p.id = substring(j.business_key from 29)::uuid)
+                )
                 WHERE j.job_id = $1 AND j.tenant_id = $2 AND j.user_id = $3
                 """,
                 report_id, tenant_uuid, user_uuid, day_start, day_end,
@@ -419,6 +424,8 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
             can_retry_now=can_retry_now,
             error_reason=row["error_reason"],
             updated_at=row["updated_at"],
+            paper_title=str(row["paper_title"]) if row["paper_title"] else None,
+            paper_authors=list(row["paper_authors"]) if row["paper_authors"] else None,
         )
 
     async def retry_job(

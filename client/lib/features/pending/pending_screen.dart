@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_routes.dart';
+import '../today/today_models.dart';
 import 'pending_models.dart';
 import 'pending_view_model.dart';
 
@@ -51,7 +52,7 @@ class _PendingScreenState extends State<PendingScreen> {
         actions: <Widget>[
           IconButton(
             key: const ValueKey('pending-refresh-button'),
-            tooltip: 'Refresh pending',
+            tooltip: 'Perbarui daftar',
             onPressed: viewModel.refresh,
             icon: const Icon(Icons.refresh),
           ),
@@ -62,6 +63,36 @@ class _PendingScreenState extends State<PendingScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: <Widget>[
+            // Tab Selector
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SegmentedButton<PendingTab>(
+                segments: <ButtonSegment<PendingTab>>[
+                  ButtonSegment<PendingTab>(
+                    value: PendingTab.deferred,
+                    label: Text('Tertunda (${state.deferredPapers.length})'),
+                    icon: const Icon(Icons.pause_circle_outline, size: 16),
+                  ),
+                  ButtonSegment<PendingTab>(
+                    value: PendingTab.processing,
+                    label: Text('Sedang Diproses (${state.processingPapers.length})'),
+                    icon: const Icon(Icons.sync, size: 16),
+                  ),
+                  ButtonSegment<PendingTab>(
+                    value: PendingTab.completed,
+                    label: Text('Selesai (${state.completedPapers.length})'),
+                    icon: const Icon(Icons.check_circle_outline, size: 16),
+                  ),
+                ],
+                selected: <PendingTab>{state.currentTab},
+                onSelectionChanged: (selected) {
+                  if (selected.isNotEmpty) {
+                    viewModel.setTab(selected.first);
+                  }
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
             Semantics(
               liveRegion: true,
               label: _statusLabel(state),
@@ -88,18 +119,16 @@ class _PendingScreenState extends State<PendingScreen> {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(32),
-          child: Text('Memuat paper tertunda...'),
+          child: Text('Memuat daftar paper...'),
         ),
       );
     }
     if (state.papers.isEmpty) {
-      return const Card(
-        key: ValueKey('pending-empty'),
+      return Card(
+        key: const ValueKey('pending-empty'),
         child: Padding(
-          padding: EdgeInsets.all(20),
-          child: Text(
-            'Belum ada paper tertunda. Kembali ke Today untuk meninjau paper.',
-          ),
+          padding: const EdgeInsets.all(20),
+          child: Text(_emptyMessage(state.currentTab)),
         ),
       );
     }
@@ -108,6 +137,17 @@ class _PendingScreenState extends State<PendingScreen> {
           .map((pending) => _buildPaperCard(context, state, pending))
           .toList(growable: false),
     );
+  }
+
+  String _emptyMessage(PendingTab tab) {
+    return switch (tab) {
+      PendingTab.deferred =>
+        'Belum ada paper tertunda. Kembali ke Today untuk meninjau paper.',
+      PendingTab.processing =>
+        'Tidak ada paper yang sedang diproses oleh worker saat ini.',
+      PendingTab.completed =>
+        'Belum ada laporan paper yang selesai dibuat.',
+    };
   }
 
   Widget _buildPaperCard(
@@ -128,51 +168,155 @@ class _PendingScreenState extends State<PendingScreen> {
       key: ValueKey('pending-semantic-${paper.id}'),
       container: true,
       label:
-          '${paper.title}, ${paper.authors}, status ditunda, deferred ${pending.deferredAtUtc.toIso8601String()}',
+          '${paper.title}, ${paper.authors}, status ${_tabTitle(state.currentTab)}',
       child: Card(
         key: ValueKey('pending-card-${paper.id}'),
         margin: const EdgeInsets.only(bottom: 12),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
                 paper.title,
-                style: const TextStyle(fontWeight: FontWeight.bold),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
               ),
               const SizedBox(height: 4),
-              Text('Penulis: ${paper.authors}'),
-              Text('Ditunda: ${pending.deferredAtUtc.toIso8601String()}'),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: <Widget>[
-                  OutlinedButton(
-                    key: ValueKey('pending-open-${paper.id}'),
-                    onPressed: () => Navigator.of(
-                      context,
-                    ).pushNamed(AppRoutes.triage(paper.id)),
-                    child: const Text('Buka paper'),
-                  ),
-                  FilledButton(
-                    key: ValueKey('pending-generate-${paper.id}'),
-                    onPressed: isProcessing
-                        ? null
-                        : () => viewModel.generateReport(paper.id),
-                    child: Text(
-                      isProcessing
-                          ? 'Memproses...'
-                          : (isRetry ? 'Coba lagi' : 'Generate report'),
-                    ),
-                  ),
-                ],
+              Text(
+                'Penulis: ${paper.authors}',
+                style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
               ),
+              const SizedBox(height: 2),
+              Text(
+                'Waktu: ${_formatTimestamp(pending.deferredAtUtc)}',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              _buildTabActions(context, state, paper, isProcessing, isRetry),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Widget _buildTabActions(
+    BuildContext context,
+    PendingViewState state,
+    DailyPaper paper,
+    bool isProcessing,
+    bool isRetry,
+  ) {
+    if (state.currentTab == PendingTab.processing) {
+      return Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: Colors.blue.shade200),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Sedang Dianalisis',
+                  style: TextStyle(fontSize: 12, color: Colors.blue.shade800, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+          const Spacer(),
+          FilledButton.tonal(
+            onPressed: () => Navigator.of(context).pushNamed(
+              AppRoutes.reportGenerate(paper.id),
+            ),
+            child: const Text('Lihat Progress'),
+          ),
+        ],
+      );
+    }
+
+    if (state.currentTab == PendingTab.completed) {
+      return Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.green.shade50,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: Colors.green.shade200),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.check_circle, size: 14, color: Colors.green.shade700),
+                const SizedBox(width: 6),
+                Text(
+                  'Laporan Siap',
+                  style: TextStyle(fontSize: 12, color: Colors.green.shade800, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+          const Spacer(),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pushNamed(
+              AppRoutes.report(paper.id),
+            ),
+            child: const Text('Buka Laporan'),
+          ),
+        ],
+      );
+    }
+
+    // Default: Pending / Deferred
+    return Wrap(
+      spacing: 8,
+      children: <Widget>[
+        OutlinedButton(
+          key: ValueKey('pending-open-${paper.id}'),
+          onPressed: () => Navigator.of(context).pushNamed(AppRoutes.triage(paper.id)),
+          child: const Text('Buka paper'),
+        ),
+        FilledButton(
+          key: ValueKey('pending-generate-${paper.id}'),
+          onPressed: isProcessing
+              ? null
+              : () => viewModel.generateReport(paper.id),
+          child: Text(
+            isProcessing
+                ? 'Memproses...'
+                : (isRetry ? 'Coba lagi' : 'Generate report'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _tabTitle(PendingTab tab) {
+    return switch (tab) {
+      PendingTab.deferred => 'tertunda',
+      PendingTab.processing => 'sedang diproses',
+      PendingTab.completed => 'selesai',
+    };
+  }
+
+  String _formatTimestamp(DateTime time) {
+    final local = time.toLocal();
+    final y = local.year;
+    final m = local.month.toString().padLeft(2, '0');
+    final d = local.day.toString().padLeft(2, '0');
+    final h = local.hour.toString().padLeft(2, '0');
+    final min = local.minute.toString().padLeft(2, '0');
+    return '$y-$m-$d $h:$min';
   }
 
   Widget _buildJobBanner(PendingViewState state) {
@@ -204,15 +348,26 @@ class _PendingScreenState extends State<PendingScreen> {
   String _statusLabel(PendingViewState state) {
     switch (state.syncState) {
       case PendingSyncState.loading:
-        return 'Memuat daftar pending';
+        return 'Memuat daftar paper...';
       case PendingSyncState.ready:
-        return '${state.papers.length} paper menunggu generasi report';
+        return switch (state.currentTab) {
+          PendingTab.deferred =>
+            '${state.deferredPapers.length} paper menunggu pembuatan laporan.',
+          PendingTab.processing =>
+            '${state.processingPapers.length} paper sedang diproses oleh worker.',
+          PendingTab.completed =>
+            '${state.completedPapers.length} laporan paper telah selesai dibuat.',
+        };
       case PendingSyncState.offline:
-        return 'Offline - pending lokal ditampilkan';
+        return 'Mode offline - data lokal ditampilkan.';
       case PendingSyncState.failure:
-        return 'Daftar pending gagal dimuat: ${state.message}';
+        return 'Daftar paper belum dapat dimuat: ${state.message}';
       case PendingSyncState.empty:
-        return 'Tidak ada paper pending';
+        return switch (state.currentTab) {
+          PendingTab.deferred => 'Tidak ada paper pending',
+          PendingTab.processing => 'Tidak ada paper yang sedang diproses',
+          PendingTab.completed => 'Tidak ada laporan paper yang selesai',
+        };
     }
   }
 

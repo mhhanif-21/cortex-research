@@ -66,17 +66,18 @@ class V2ReportJobHandler(JobHandler):
         try:
             service = await self._get_service()
             return await service.handle(job, context)
-        except (FullTextHtmlUnavailableError, HtmlNormalizationError) as exc:
-            failure_code = (
-                "FULL_TEXT_HTML_UNAVAILABLE"
-                if isinstance(exc, FullTextHtmlUnavailableError)
-                else "SOURCE_NORMALIZATION_FAILED"
-            )
+        except FullTextHtmlUnavailableError as exc:
             LOGGER.warning(
-                "V2 source acquisition/normalization is retryable",
-                extra={"job_id": str(job.id), "error_category": failure_code},
+                "V2 source acquisition permanently failed: no HTML source available",
+                extra={"job_id": str(job.id), "error_category": "FULL_TEXT_HTML_UNAVAILABLE"},
             )
-            return JobExecutionResult.retryable_failure(failure_code=failure_code)
+            return JobExecutionResult.terminal_failure(failure_code="FULL_TEXT_HTML_UNAVAILABLE")
+        except HtmlNormalizationError as exc:
+            LOGGER.warning(
+                "V2 source normalization is retryable",
+                extra={"job_id": str(job.id), "error_category": "SOURCE_NORMALIZATION_FAILED"},
+            )
+            return JobExecutionResult.retryable_failure(failure_code="SOURCE_NORMALIZATION_FAILED")
         except (V2ArtifactValidationError, ValueError) as exc:
             if "model route" in str(exc).lower():
                 failure_code = "MODEL_ROUTE_INVALID"

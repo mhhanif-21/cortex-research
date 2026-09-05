@@ -42,11 +42,17 @@ class AsyncPaperReadRepository(ABC):
     ) -> PaperPage:
         raise NotImplementedError
 
+    @abstractmethod
+    async def list_papers_by_status(
+        self, tenant_id: str, user_id: str, status: str, cursor: Optional[str] = None, page_size: int = 25
+    ) -> PaperPage:
+        raise NotImplementedError
+
 class PaperRepository(ABC):
     @abstractmethod
     def list_papers(self, tenant_id: str, cursor: Optional[str], page_size: int) -> PaperPage:
         pass
-        
+
     @abstractmethod
     def get_paper(self, tenant_id: str, paper_id: str) -> Optional[Paper]:
         pass

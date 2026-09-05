@@ -105,8 +105,14 @@ class ReportGenerationOutcome {
   }
 }
 
+enum PendingTab { deferred, processing, completed }
+
 abstract interface class PendingRepository {
   Future<PendingLoadResult> loadPending();
+
+  Future<PendingLoadResult> loadProcessing();
+
+  Future<PendingLoadResult> loadCompleted();
 
   Future<ReportGenerationOutcome> generateReport({required String paperId});
 }
@@ -136,6 +142,16 @@ class FakePendingRepository implements PendingRepository {
   }
 
   @override
+  Future<PendingLoadResult> loadProcessing() async {
+    return PendingLoadResult.success(const <PendingPaper>[]);
+  }
+
+  @override
+  Future<PendingLoadResult> loadCompleted() async {
+    return PendingLoadResult.success(const <PendingPaper>[]);
+  }
+
+  @override
   Future<ReportGenerationOutcome> generateReport({
     required String paperId,
   }) async {
@@ -148,6 +164,10 @@ class FakePendingRepository implements PendingRepository {
 class PendingViewState {
   const PendingViewState({
     this.papers = const <PendingPaper>[],
+    this.deferredPapers = const <PendingPaper>[],
+    this.processingPapers = const <PendingPaper>[],
+    this.completedPapers = const <PendingPaper>[],
+    this.currentTab = PendingTab.deferred,
     this.syncState = PendingSyncState.loading,
     this.generationState = ReportGenerationState.idle,
     this.activePaperId,
@@ -157,6 +177,10 @@ class PendingViewState {
   });
 
   final List<PendingPaper> papers;
+  final List<PendingPaper> deferredPapers;
+  final List<PendingPaper> processingPapers;
+  final List<PendingPaper> completedPapers;
+  final PendingTab currentTab;
   final PendingSyncState syncState;
   final ReportGenerationState generationState;
   final String? activePaperId;
@@ -166,6 +190,10 @@ class PendingViewState {
 
   PendingViewState copyWith({
     List<PendingPaper>? papers,
+    List<PendingPaper>? deferredPapers,
+    List<PendingPaper>? processingPapers,
+    List<PendingPaper>? completedPapers,
+    PendingTab? currentTab,
     PendingSyncState? syncState,
     ReportGenerationState? generationState,
     String? activePaperId,
@@ -175,8 +203,21 @@ class PendingViewState {
     bool clearJobId = false,
     bool? retryAllowed,
   }) {
+    final activeTab = currentTab ?? this.currentTab;
+    final def = deferredPapers ?? this.deferredPapers;
+    final proc = processingPapers ?? this.processingPapers;
+    final comp = completedPapers ?? this.completedPapers;
+    final resolvedPapers = papers ?? switch (activeTab) {
+      PendingTab.deferred => def,
+      PendingTab.processing => proc,
+      PendingTab.completed => comp,
+    };
     return PendingViewState(
-      papers: papers ?? this.papers,
+      papers: resolvedPapers,
+      deferredPapers: def,
+      processingPapers: proc,
+      completedPapers: comp,
+      currentTab: activeTab,
       syncState: syncState ?? this.syncState,
       generationState: generationState ?? this.generationState,
       activePaperId: clearActivePaper

@@ -85,6 +85,40 @@ class ManualArxivOutcome {
   final String? reportId;
 }
 
+class ManualArxivPreview {
+  const ManualArxivPreview({
+    required this.identifier,
+    required this.revision,
+    required this.title,
+    required this.authors,
+    required this.abstractEn,
+    required this.publishedAt,
+    required this.withdrawn,
+    required this.hasHtmlSource,
+    required this.existingStatus,
+    this.sourceMode,
+    this.reportId,
+    this.paperId,
+    this.jobId,
+    this.message,
+  });
+
+  final String identifier;
+  final String revision;
+  final String title;
+  final List<String> authors;
+  final String abstractEn;
+  final DateTime publishedAt;
+  final bool withdrawn;
+  final bool hasHtmlSource;
+  final String existingStatus;
+  final String? sourceMode;
+  final String? reportId;
+  final String? paperId;
+  final String? jobId;
+  final String? message;
+}
+
 class AuditRecord {
   const AuditRecord({
     required this.id,
@@ -221,6 +255,60 @@ class CoreWorkflowRepository {
     return result.isSuccess
         ? CoreWorkflowResult<void>.ready(null)
         : CoreWorkflowResult<void>.failure(result.error);
+  }
+
+  Future<CoreWorkflowResult<ManualArxivPreview>> previewManualArxiv({
+    required String input,
+  }) async {
+    final normalized = input.trim();
+    if (!_isArxivReference(normalized)) {
+      return CoreWorkflowResult<ManualArxivPreview>.failure(
+        ApiError.fromStatusCode(
+          422,
+          serverMessage:
+              'Format Arxiv tidak valid. Masukkan ID (cth: 2401.12345) atau URL https://arxiv.org/abs/...',
+        ),
+      );
+    }
+    final result = await _client.send<Object?>(
+      ApiCommand<Object?>(
+        path: '/v1/papers/preview',
+        metadata: _metadataFactory(),
+        body: <String, Object?>{
+          'arxiv_input': normalized,
+        },
+      ),
+    );
+    if (!result.isSuccess) {
+      return CoreWorkflowResult<ManualArxivPreview>.failure(result.error);
+    }
+    try {
+      final value = _objectMap(result.value);
+      final authorsList = value['authors'] is List
+          ? (value['authors'] as List).map((e) => e.toString()).toList(growable: false)
+          : const <String>[];
+      final publishedAt = DateTime.tryParse(_requiredString(value, 'published_at')) ?? DateTime.now();
+      return CoreWorkflowResult.ready(
+        ManualArxivPreview(
+          identifier: _requiredString(value, 'identifier'),
+          revision: _requiredString(value, 'revision'),
+          title: _requiredString(value, 'title'),
+          authors: authorsList,
+          abstractEn: _requiredString(value, 'abstract_en'),
+          publishedAt: publishedAt,
+          withdrawn: value['withdrawn'] == true,
+          hasHtmlSource: value['has_html_source'] == true,
+          sourceMode: _optionalString(value, 'source_mode'),
+          existingStatus: _optionalString(value, 'existing_status') ?? 'none',
+          reportId: _optionalUuid(value, 'report_id'),
+          paperId: _optionalUuid(value, 'paper_id'),
+          jobId: _optionalUuid(value, 'job_id'),
+          message: _optionalString(value, 'message'),
+        ),
+      );
+    } on FormatException {
+      return CoreWorkflowResult<ManualArxivPreview>.failure(ApiError.fromStatusCode(500));
+    }
   }
 
   Future<CoreWorkflowResult<ManualArxivOutcome>> submitManualArxiv({

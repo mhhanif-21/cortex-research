@@ -368,6 +368,11 @@ ReportGenerationState _statusFromJson(Map<String, Object?> value) {
   final maxAttemptsPerDay = value['max_attempts_per_day'] is int ? value['max_attempts_per_day'] as int : null;
   final canRetryNow = value['can_retry_now'] is bool ? value['can_retry_now'] as bool : null;
   final errorReason = _optionalString(value, 'error_reason');
+  final paperTitle = _optionalString(value, 'paper_title');
+  final rawAuthors = value['paper_authors'];
+  final paperAuthors = rawAuthors is List
+      ? rawAuthors.map((e) => e.toString()).toList(growable: false)
+      : const <String>[];
 
   return ReportGenerationState(
     jobId: _uuid(value, 'job_id'),
@@ -382,6 +387,8 @@ ReportGenerationState _statusFromJson(Map<String, Object?> value) {
     canRetryNow: canRetryNow,
     errorReason: errorReason,
     updatedAt: _timestamp(value, 'updated_at'),
+    paperTitle: paperTitle,
+    paperAuthors: paperAuthors,
   );
 }
 

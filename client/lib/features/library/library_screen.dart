@@ -284,7 +284,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               ),
               DropdownButtonFormField<int?>(
-                value: minimumRating,
+                initialValue: minimumRating,
                 decoration: const InputDecoration(labelText: 'Rating minimum'),
                 items: <DropdownMenuItem<int?>>[
                   const DropdownMenuItem<int?>(
@@ -335,7 +335,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     ValueChanged<String?> onChanged,
   ) {
     return DropdownButtonFormField<String>(
-      value: selected,
+      initialValue: selected,
       decoration: InputDecoration(labelText: label),
       items: values
           .map(

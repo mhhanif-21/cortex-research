@@ -16,6 +16,8 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
 
+from contracts.api.v1.f134 import ManualArxivPreviewResponse
+
 _ID = re.compile(r"^(\d{4}\.\d{4,5})(?:v(\d+))?$")
 _URL = re.compile(r"^https://arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5})(?:v(\d+))?(?:\.pdf)?$")
 _ATOM = "{http://www.w3.org/2005/Atom}"
@@ -106,6 +108,30 @@ class ArxivLiveMetadataAdapter:
         with urllib.request.urlopen(url, timeout=10) as response:
             return response.read(1_000_000)
 
+    async def check_html_availability(self, identifier: str, revision: str | None = None) -> tuple[bool, str | None]:
+        headers = {"User-Agent": "cortex-research/2.0 (+source-precheck)"}
+        rev_suffix = revision if revision else ""
+        for mode, host in [("native_arxiv_html", "arxiv.org"), ("ar5iv_html", "ar5iv.labs.arxiv.org")]:
+            url = f"https://{host}/html/{identifier}{rev_suffix}"
+            try:
+                sample = await asyncio.to_thread(self._fetch_sample, url, headers)
+                if sample and "<html" in sample.lower() and ("ltx_document" in sample or "<article" in sample or "ltx_page_main" in sample):
+                    return True, mode
+            except Exception:
+                continue
+        return False, None
+
+    @staticmethod
+    def _fetch_sample(url: str, headers: dict[str, str]) -> str | None:
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if resp.status == 200:
+                    return resp.read(8192).decode("utf-8", errors="ignore")
+        except Exception:
+            return None
+        return None
+
 class AsyncpgManualArxivRepository:
     def __init__(self, pool: Any, daily_limit: int) -> None:
         if not 1 <= daily_limit <= 100:
@@ -153,10 +179,94 @@ class AsyncpgManualArxivRepository:
                 await conn.execute("INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units,correlation_id) VALUES($1,$2,$3,'manual-report-generation','gemini',CURRENT_DATE,1,$4)",uuid4(),tenant,user,correlation_id)
                 return ManualArxivResult(outcome="queued",paper_id=paper_id,job_id=row["job_id"],resolved_revision=metadata.revision,status="queued")
 
+    async def find_existing(self, *, tenant_id: str, user_id: str, identifier: str, revision: str) -> dict[str, Any] | None:
+        tenant, user = UUID(tenant_id), UUID(user_id)
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow("""
+                SELECT p.id AS paper_id, p.status::text AS paper_status,
+                       (SELECT r.id FROM reports r
+                        WHERE r.paper_id = p.id AND r.status = 'report_ready' AND r.deleted_at IS NULL
+                        LIMIT 1) AS report_id,
+                       (SELECT j.job_id FROM job_queue j
+                        WHERE j.tenant_id = $1 AND j.user_id = $2
+                          AND j.job_type = 'report_generation_v2'
+                          AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
+                          AND j.status IN ('queued', 'running', 'retryable')
+                        ORDER BY j.created_at DESC LIMIT 1) AS job_id
+                FROM papers p
+                WHERE p.tenant_id = $1 AND p.user_id = $2 AND p.arxiv_id = $3 AND p.source_revision = $4
+                LIMIT 1
+            """, tenant, user, identifier, revision)
+            return dict(row) if row else None
+
 class ManualArxivService:
-    def __init__(self, repository: AsyncpgManualArxivRepository, adapter: ArxivLiveMetadataAdapter) -> None: self._repository,self._adapter=repository,adapter
+    def __init__(self, repository: AsyncpgManualArxivRepository, adapter: ArxivLiveMetadataAdapter) -> None:
+        self._repository, self._adapter = repository, adapter
+
+    async def preview(self, *, tenant_id: str, user_id: str, arxiv_input: str) -> ManualArxivPreviewResponse:
+        ref = parse_arxiv_reference(arxiv_input)
+        metadata = await self._adapter.resolve(ref)
+        has_html = True
+        source_mode = "native_arxiv_html"
+        if hasattr(self._adapter, "check_html_availability"):
+            has_html, source_mode = await self._adapter.check_html_availability(metadata.identifier, metadata.revision)
+
+        existing = await self._repository.find_existing(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            identifier=metadata.identifier,
+            revision=metadata.revision,
+        )
+        existing_status = "none"
+        report_id = None
+        paper_id = None
+        job_id = None
+        message = None
+
+        if existing:
+            paper_id = existing.get("paper_id")
+            report_id = existing.get("report_id")
+            job_id = existing.get("job_id")
+            p_status = existing.get("paper_status")
+            if report_id:
+                existing_status = "ready"
+                message = "Laporan untuk paper ini sudah selesai dibuat dan siap dibaca."
+            elif job_id or p_status == "processing":
+                existing_status = "processing"
+                message = "Paper ini sedang dalam proses pengerjaan oleh worker."
+            elif p_status == "deferred":
+                existing_status = "deferred"
+                message = "Paper ini sudah tersimpan dalam daftar tertunda Anda."
+
+        if not has_html and existing_status == "none":
+            message = "Paper ini tidak memiliki format teks HTML lengkap (arXiv HTML maupun ar5iv). Laporan analisis hanya dapat dibuat dari paper berformat HTML."
+
+        return ManualArxivPreviewResponse(
+            identifier=metadata.identifier,
+            revision=metadata.revision,
+            title=metadata.title,
+            authors=metadata.authors,
+            abstract_en=metadata.abstract_en,
+            published_at=metadata.published_at,
+            withdrawn=metadata.withdrawn,
+            has_html_source=has_html,
+            source_mode=source_mode,
+            existing_status=existing_status,
+            report_id=report_id,
+            paper_id=paper_id,
+            job_id=job_id,
+            message=message,
+        )
+
     async def submit(self, *, tenant_id:str,user_id:str,arxiv_input:str,idempotency_key:str,withdrawn_confirmation:bool,correlation_id:UUID)->ManualArxivResult:
-        metadata=await self._adapter.resolve(parse_arxiv_reference(arxiv_input))
-        if metadata.withdrawn and not withdrawn_confirmation: raise WithdrawnConfirmationRequired("withdrawn paper requires explicit confirmation")
-        if metadata.withdrawn: metadata=ArxivMetadata(**{**metadata.__dict__,"withdrawn":False})
+        ref = parse_arxiv_reference(arxiv_input)
+        metadata = await self._adapter.resolve(ref)
+        if hasattr(self._adapter, "check_html_availability"):
+            has_html, _ = await self._adapter.check_html_availability(metadata.identifier, metadata.revision)
+            if not has_html:
+                raise ManualArxivError("Paper tidak dapat diproses karena tidak memiliki format teks HTML (arXiv HTML maupun ar5iv).")
+        if metadata.withdrawn and not withdrawn_confirmation:
+            raise WithdrawnConfirmationRequired("withdrawn paper requires explicit confirmation")
+        if metadata.withdrawn:
+            metadata=ArxivMetadata(**{**metadata.__dict__,"withdrawn":False})
         return await self._repository.submit(tenant_id=tenant_id,user_id=user_id,metadata=metadata,idempotency_key=idempotency_key,correlation_id=correlation_id)

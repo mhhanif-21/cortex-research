@@ -85,31 +85,62 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
   @override
   Widget build(BuildContext context) {
     final state = viewModel.state;
+    final title = state.job?.paperTitle ?? 'Laporan Analisis Riset';
+    final authors = state.job?.paperAuthors ?? const <String>[];
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Buat report')),
+      appBar: AppBar(title: const Text('Status Pembuatan Laporan')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
-          const Text(
-            'Report single-paper v2',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          Text(
+            title,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 8),
-          Text('Paper: ${viewModel.paperId}'),
+          if (authors.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Penulis: ${authors.join(", ")}',
+              style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+            ),
+          ],
+          const SizedBox(height: 16),
+          _buildProcessStepper(state.status),
           const SizedBox(height: 16),
           Semantics(
             liveRegion: true,
             label: state.message,
             child: Card(
+              elevation: 1,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Row(
+                      children: [
+                        Icon(
+                          _statusIcon(state.status),
+                          color: _statusColor(state.status),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _statusBadgeTitle(state.status),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: _statusColor(state.status),
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                     Text(
                       state.message,
                       key: const ValueKey('report-generation-status'),
-                      style: const TextStyle(fontSize: 15),
+                      style: const TextStyle(fontSize: 14),
                     ),
                     if (state.status == ReportGenerationViewStatus.running ||
                         state.status == ReportGenerationViewStatus.submitting) ...[
@@ -125,17 +156,19 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                             ),
                       ),
                     ],
+                    if (state.status == ReportGenerationViewStatus.retryable &&
+                        state.job?.attemptsToday != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Percobaan hari ini: ${state.job!.attemptsToday}/${state.job!.maxAttemptsPerDay ?? 3}',
+                        style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
           ),
-          if (state.job != null) ...<Widget>[
-            Text('Pipeline: ${state.job!.pipelineVersion}'),
-            Text('Job: ${state.job!.jobId}'),
-            if (state.job!.attemptsToday != null)
-              Text('Percobaan hari ini: ${state.job!.attemptsToday}/${state.job!.maxAttemptsPerDay ?? 3}'),
-          ],
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,
@@ -192,6 +225,139 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
         ],
       ),
     );
+  }
+
+  Widget _buildProcessStepper(ReportGenerationViewStatus status) {
+    int activeStep = 0;
+    if (status == ReportGenerationViewStatus.queued ||
+        status == ReportGenerationViewStatus.submitting) {
+      activeStep = 0;
+    } else if (status == ReportGenerationViewStatus.running) {
+      activeStep = 2;
+    } else if (status == ReportGenerationViewStatus.succeeded) {
+      activeStep = 3;
+    } else if (status == ReportGenerationViewStatus.retryable ||
+        status == ReportGenerationViewStatus.failed) {
+      activeStep = 1;
+    }
+
+    final steps = const [
+      ('Antrean', 'Menunggu worker'),
+      ('Ekstraksi', 'Teks, tabel & rumus'),
+      ('Analisis AI', 'Sintesis ilmiah'),
+      ('Selesai', 'Laporan siap'),
+    ];
+
+    return Card(
+      elevation: 0,
+      color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        child: Row(
+          children: List.generate(steps.length * 2 - 1, (index) {
+            if (index.isOdd) {
+              final stepIndex = index ~/ 2;
+              final isPassed = stepIndex < activeStep;
+              return Expanded(
+                child: Container(
+                  height: 2,
+                  color: isPassed ? Colors.green : Colors.grey.shade300,
+                ),
+              );
+            }
+            final stepIndex = index ~/ 2;
+            final isCurrent = stepIndex == activeStep;
+            final isPassed = stepIndex < activeStep;
+
+            Color circleColor = Colors.grey.shade300;
+            Color iconColor = Colors.grey.shade600;
+            IconData icon = Icons.circle;
+
+            if (isPassed || (stepIndex == 3 && status == ReportGenerationViewStatus.succeeded)) {
+              circleColor = Colors.green;
+              iconColor = Colors.white;
+              icon = Icons.check;
+            } else if (isCurrent) {
+              if (status == ReportGenerationViewStatus.failed) {
+                circleColor = Colors.red;
+                iconColor = Colors.white;
+                icon = Icons.error_outline;
+              } else if (status == ReportGenerationViewStatus.retryable) {
+                circleColor = Colors.orange;
+                iconColor = Colors.white;
+                icon = Icons.access_time;
+              } else {
+                circleColor = Theme.of(context).colorScheme.primary;
+                iconColor = Colors.white;
+                icon = Icons.hourglass_top;
+              }
+            }
+
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: 13,
+                  backgroundColor: circleColor,
+                  child: Icon(icon, size: 14, color: iconColor),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  steps[stepIndex].$1,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                    color: isCurrent
+                        ? Theme.of(context).colorScheme.primary
+                        : (isPassed ? Colors.black87 : Colors.grey.shade500),
+                  ),
+                ),
+              ],
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
+  IconData _statusIcon(ReportGenerationViewStatus status) {
+    return switch (status) {
+      ReportGenerationViewStatus.ready => Icons.info_outline,
+      ReportGenerationViewStatus.submitting => Icons.cloud_upload_outlined,
+      ReportGenerationViewStatus.queued => Icons.hourglass_empty,
+      ReportGenerationViewStatus.running => Icons.autorenew,
+      ReportGenerationViewStatus.retryable => Icons.schedule,
+      ReportGenerationViewStatus.succeeded => Icons.check_circle_outline,
+      ReportGenerationViewStatus.failed => Icons.highlight_off,
+      ReportGenerationViewStatus.unavailable => Icons.error_outline,
+    };
+  }
+
+  Color _statusColor(ReportGenerationViewStatus status) {
+    return switch (status) {
+      ReportGenerationViewStatus.ready => Colors.blueGrey,
+      ReportGenerationViewStatus.submitting => Colors.blue,
+      ReportGenerationViewStatus.queued => Colors.indigo,
+      ReportGenerationViewStatus.running => Colors.blue.shade700,
+      ReportGenerationViewStatus.retryable => Colors.orange.shade800,
+      ReportGenerationViewStatus.succeeded => Colors.green.shade700,
+      ReportGenerationViewStatus.failed => Colors.red.shade700,
+      ReportGenerationViewStatus.unavailable => Colors.red.shade800,
+    };
+  }
+
+  String _statusBadgeTitle(ReportGenerationViewStatus status) {
+    return switch (status) {
+      ReportGenerationViewStatus.ready => 'Siap Diproses',
+      ReportGenerationViewStatus.submitting => 'Mengirim Permintaan',
+      ReportGenerationViewStatus.queued => 'Dalam Antrean',
+      ReportGenerationViewStatus.running => 'Sedang Diproses',
+      ReportGenerationViewStatus.retryable => 'Menunggu Jadwal Ulang',
+      ReportGenerationViewStatus.succeeded => 'Laporan Selesai',
+      ReportGenerationViewStatus.failed => 'Proses Terhenti',
+      ReportGenerationViewStatus.unavailable => 'Layanan Belum Siap',
+    };
   }
 
   String _formatTime(DateTime time) {

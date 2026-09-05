@@ -27,7 +27,7 @@ def _tenant_id(ctx: RequestContext) -> str:
 async def list_papers(
     cursor: Optional[str] = Query(None),
     page_size: int = Query(25, ge=1, le=100),
-    status: Literal["deferred", "rejected"] | None = Query(None),
+    status: Literal["deferred", "rejected", "processing", "report_ready"] | None = Query(None),
     ctx: RequestContext = Depends(get_request_context),
 ):
     """List canonical papers for the active tenant/user scope."""
@@ -37,6 +37,8 @@ async def list_papers(
         return await repo.get_pending_papers(tenant_id, ctx.principal.user_id, cursor, page_size)
     if status == "rejected":
         return await repo.get_recent_rejected_papers(tenant_id, ctx.principal.user_id, cursor, page_size)
+    if status in ("processing", "report_ready"):
+        return await repo.list_papers_by_status(tenant_id, ctx.principal.user_id, status, cursor, page_size)
     return await repo.list_papers(tenant_id, ctx.principal.user_id, cursor, page_size)
 
 
