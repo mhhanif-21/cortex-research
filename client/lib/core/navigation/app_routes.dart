@@ -16,6 +16,7 @@ class AppRoutes {
   static const notifications = '/notifications';
   static const manualArxiv = '/papers/manual';
   static const audit = '/audit';
+  static const explore = '/explore';
   static const accessRevoked = '/access-revoked';
   static const reportGenerationPrefix = '/reports/generate/';
 
@@ -87,6 +88,7 @@ class RouteGuard {
     AppRoutes.notifications,
     AppRoutes.manualArxiv,
     AppRoutes.audit,
+    AppRoutes.explore,
   };
 
   RouteDecision resolve(String path, SessionState session) {

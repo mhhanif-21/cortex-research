@@ -24,6 +24,7 @@ import '../../features/report_pipeline/report_pipeline_api.dart';
 import '../../features/settings/core_settings_repository.dart';
 import '../../features/settings/core_settings_workflow_repository.dart';
 import '../../features/today/core_today_repository.dart';
+import '../../features/explore/core_explore_repository.dart';
 
 class ProductionClientRuntime {
   ProductionClientRuntime._({
@@ -41,6 +42,7 @@ class ProductionClientRuntime {
     required this.readerRepository,
     required this.notificationRepository,
     required this.readerPreferencesRepository,
+    required this.exploreRepository,
   });
 
   static Future<ProductionClientRuntime?> create(
@@ -131,6 +133,10 @@ class ProductionClientRuntime {
         client: authenticatedClient,
         metadataFactory: metadata,
       ),
+      exploreRepository: CoreExploreRepository(
+        client: authenticatedClient,
+        metadataFactory: metadata,
+      ),
     );
   }
 
@@ -148,6 +154,7 @@ class ProductionClientRuntime {
   final CoreReaderRepository readerRepository;
   final NotificationRepository notificationRepository;
   final ReaderPreferencesRepository readerPreferencesRepository;
+  final CoreExploreRepository exploreRepository;
 
   bool get isSignedIn => auth.isSignedIn;
 

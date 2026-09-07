@@ -14,6 +14,7 @@ class PrimaryNavigationShell extends StatelessWidget {
     required this.onNotificationsRequested,
     this.onManualArxivRequested,
     this.onAuditRequested,
+    this.onExploreRequested,
   });
 
   final String currentPath;
@@ -21,6 +22,7 @@ class PrimaryNavigationShell extends StatelessWidget {
   final VoidCallback onNotificationsRequested;
   final VoidCallback? onManualArxivRequested;
   final VoidCallback? onAuditRequested;
+  final VoidCallback? onExploreRequested;
 
   static const _paths = <String>[
     AppRoutes.today,
@@ -68,6 +70,13 @@ class PrimaryNavigationShell extends StatelessWidget {
                               tooltip: 'Audit',
                               onPressed: onAuditRequested,
                               icon: const Icon(Icons.history),
+                            ),
+                          if (onExploreRequested != null)
+                            IconButton(
+                              key: const ValueKey('explore-entry'),
+                              tooltip: 'Jelajahi Paper',
+                              onPressed: onExploreRequested,
+                              icon: const Icon(Icons.explore),
                             ),
                           IconButton(
                             key: const ValueKey('notification-bell'),
@@ -158,6 +167,14 @@ class PrimaryNavigationShell extends StatelessWidget {
                         tooltip: 'Audit',
                         onPressed: onAuditRequested,
                         child: const Icon(Icons.history),
+                      ),
+                    if (onExploreRequested != null)
+                      FloatingActionButton.small(
+                        key: const ValueKey('explore-entry'),
+                        heroTag: 'explore-entry',
+                        tooltip: 'Jelajahi Paper',
+                        onPressed: onExploreRequested,
+                        child: const Icon(Icons.explore),
                       ),
                     FloatingActionButton.small(
                       key: const ValueKey('notification-bell'),

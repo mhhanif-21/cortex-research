@@ -57,6 +57,7 @@ _DURABLE_CAPABILITY_BINDINGS = {
     "model-routes": "asyncpg-model-routes",
     "personalization-models": "asyncpg-personalization-models-private-storage",
     "manual-arxiv": "asyncpg-manual-arxiv",
+    "custom-search": "asyncpg-custom-search",
 }
 
 
@@ -164,9 +165,11 @@ def validate_core_runtime_configuration() -> None:
                 f"active Core capability '{capability}' requires {expected_binding}"
             )
     provider_mode = os.getenv("CORE_PROVIDER_MODE", "").strip().casefold()
-    if "manual-arxiv" in capabilities and provider_mode != "arxiv":
-        raise RuntimeConfigurationError("manual-arxiv requires CORE_PROVIDER_MODE=arxiv")
-    if "manual-arxiv" not in capabilities and provider_mode != "disabled":
+    if ("manual-arxiv" in capabilities or "custom-search" in capabilities) and provider_mode != "arxiv":
+        if "manual-arxiv" in capabilities:
+            raise RuntimeConfigurationError("manual-arxiv requires CORE_PROVIDER_MODE=arxiv")
+        raise RuntimeConfigurationError("custom-search requires CORE_PROVIDER_MODE=arxiv")
+    if "manual-arxiv" not in capabilities and "custom-search" not in capabilities and provider_mode != "disabled":
         raise RuntimeConfigurationError("CORE_PROVIDER_MODE must be disabled when no provider capability is enabled")
 
 
@@ -255,6 +258,12 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
         except ValueError as exc:
             raise RuntimeConfigurationError("MANUAL_REPORT_DAILY_QUOTA must be an integer from 1 to 100") from exc
         set_manual_arxiv_service(ManualArxivService(repository, ArxivLiveMetadataAdapter()))
+    if "custom-search" in enabled_core_capabilities():
+        from core_service.infrastructure.custom_search_runtime import AsyncpgCustomSearchRepository, CustomSearchService
+        from core_service.api.custom_search import set_custom_search_service
+        set_custom_search_service(
+            CustomSearchService(AsyncpgCustomSearchRepository(pool), ArxivLiveMetadataAdapter())
+        )
     set_auth_deps(
         token_verifier,
         AsyncpgMembershipRepository(pool),
@@ -276,6 +285,8 @@ def reset_core_runtime() -> None:
     from core_service.infrastructure.onnx_model_runtime import set_personalization_model_service
     set_personalization_model_service(None)
     set_manual_arxiv_service(None)
+    from core_service.api.custom_search import set_custom_search_service
+    set_custom_search_service(None)
 
 
 __all__ = [

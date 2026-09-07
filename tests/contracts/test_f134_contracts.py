@@ -24,6 +24,11 @@ from contracts.api.v1.f134 import (
     OnnxModelUploadCommand,
     OwnerProfileSeedManifest,
     PrivateVisualAssetMetadata,
+    CustomSearchRequest,
+    CustomSearchCandidate,
+    CustomSearchResponse,
+    CustomSearchGenerateRequest,
+    CustomSearchGenerateResponse,
 )
 
 
@@ -222,3 +227,56 @@ def test_f134_json_schema_is_additive_and_forbids_unknown_fields() -> None:
                 "unexpected": "breaking",
             }
         )
+
+
+def test_custom_search_contracts_validation() -> None:
+    req = CustomSearchRequest(category_key="machine-learning", max_results=5)
+    assert req.contract_version == F134_CONTRACT_VERSION
+    assert req.category_key == "machine-learning"
+    assert req.max_results == 5
+
+    with pytest.raises(ValidationError):
+        CustomSearchRequest(category_key="ai", max_results=0)
+
+    with pytest.raises(ValidationError):
+        CustomSearchRequest(category_key="ai", max_results=11)
+
+    candidate_id = UUID("77777777-7777-7777-7777-777777777777")
+    candidate = CustomSearchCandidate(
+        candidate_id=candidate_id,
+        arxiv_id="2501.12345",
+        revision="v1",
+        title="Test Paper",
+        authors=["Author One", "Author Two"],
+        abstract_en="Abstract content",
+        published_at=datetime(2026, 9, 1, tzinfo=timezone.utc),
+        source_url="https://arxiv.org/abs/2501.12345v1",
+        search_rank=1,
+    )
+    session_id = UUID("88888888-8888-8888-8888-888888888888")
+    resp = CustomSearchResponse(
+        session_id=session_id,
+        category_key="machine-learning",
+        category_name="Machine Learning",
+        candidates=[candidate],
+        total_found=10,
+        total_excluded=5,
+        total_no_html=4,
+    )
+    assert resp.session_id == session_id
+    assert len(resp.candidates) == 1
+    assert resp.candidates[0].search_rank == 1
+
+    gen_req = CustomSearchGenerateRequest(selected_candidate_ids=[candidate_id])
+    assert gen_req.selected_candidate_ids == [candidate_id]
+
+    with pytest.raises(ValidationError):
+        CustomSearchGenerateRequest(selected_candidate_ids=[])
+
+    gen_resp = CustomSearchGenerateResponse(
+        generated_count=1,
+        skipped_count=0,
+        generated_papers=[{"paper_id": str(candidate_id), "job_id": str(session_id), "title": "Test Paper"}],
+    )
+    assert gen_resp.generated_count == 1
+

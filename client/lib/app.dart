@@ -43,6 +43,8 @@ import 'core/navigation/app_routes.dart';
 import 'core/runtime/production_client_runtime.dart';
 import 'core/widgets/primary_navigation_shell.dart';
 import 'core/widgets/status_view.dart';
+import 'features/explore/explore_screen.dart';
+import 'features/explore/explore_view_model.dart';
 
 class CortexResearchApp extends StatefulWidget {
   const CortexResearchApp({
@@ -382,6 +384,15 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       if (runtime == null) return _configurationUnavailable();
       return CoreAuditScreen(repository: runtime.workflowRepository);
     }
+    if (path == AppRoutes.explore) {
+      final runtime = widget.productionRuntime;
+      if (runtime == null) return _configurationUnavailable();
+      return ExploreScreen(
+        viewModel: ExploreViewModel(
+          repository: runtime.exploreRepository,
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: Text(_titleFor(path))),
       body: StatusView(
@@ -438,6 +449,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       onAuditRequested: widget.productionRuntime == null
           ? null
           : () => Navigator.of(context).pushNamed(AppRoutes.audit),
+      onExploreRequested: widget.productionRuntime == null
+          ? null
+          : () => Navigator.of(context).pushNamed(AppRoutes.explore),
       child: child,
     );
   }
@@ -497,6 +511,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (path == AppRoutes.pending) return 'Pending';
     if (path == AppRoutes.settings) return 'Settings';
     if (path == AppRoutes.notifications) return 'Notifications';
+    if (path == AppRoutes.explore) return 'Jelajahi Paper';
     return 'Cortex Research';
   }
 

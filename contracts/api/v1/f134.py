@@ -385,6 +385,49 @@ class OnnxModelStatus(F134ContractModel):
     active: bool
     assignment_version: int | None = Field(default=None, ge=1)
 
+class CustomSearchRequest(F134ContractModel):
+    """On-demand paper search scoped to a single arXiv category."""
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    category_key: str = Field(min_length=1, max_length=64)
+    max_results: int = Field(ge=1, le=10, default=10)
+
+
+class CustomSearchCandidate(F134ContractModel):
+    """A single candidate paper returned from a custom search."""
+    candidate_id: UUID
+    arxiv_id: str
+    revision: str
+    title: str
+    authors: list[str]
+    abstract_en: str
+    published_at: datetime
+    source_url: str
+    search_rank: int
+
+
+class CustomSearchResponse(F134ContractModel):
+    """Result of a custom paper search with filtered, HTML-available candidates."""
+    session_id: UUID
+    category_key: str
+    category_name: str
+    candidates: list[CustomSearchCandidate]
+    total_found: int
+    total_excluded: int
+    total_no_html: int
+
+
+class CustomSearchGenerateRequest(F134ContractModel):
+    """User selects candidate IDs to generate reports for."""
+    contract_version: Literal["f134.v1"] = F134_CONTRACT_VERSION
+    selected_candidate_ids: list[UUID] = Field(min_length=1, max_length=10)
+
+
+class CustomSearchGenerateResponse(F134ContractModel):
+    """Result after generating reports from selected custom search candidates."""
+    generated_count: int
+    skipped_count: int
+    generated_papers: list[dict]
+
 
 __all__ = [
     "F134_CONTRACT_VERSION",
@@ -407,4 +450,9 @@ __all__ = [
     "OnnxModelUploadCommand",
     "OwnerProfileSeedManifest",
     "PrivateVisualAssetMetadata",
+    "CustomSearchRequest",
+    "CustomSearchCandidate",
+    "CustomSearchResponse",
+    "CustomSearchGenerateRequest",
+    "CustomSearchGenerateResponse",
 ]

@@ -108,6 +108,45 @@ class ArxivLiveMetadataAdapter:
         with urllib.request.urlopen(url, timeout=10) as response:
             return response.read(1_000_000)
 
+    async def search_by_category(self, category: str, max_results: int = 30) -> list[ArxivMetadata]:
+        query = urllib.parse.urlencode({
+            "search_query": f"cat:{category}",
+            "sortBy": "submittedDate",
+            "sortOrder": "descending",
+            "max_results": max_results
+        })
+        url = f"https://export.arxiv.org/api/query?{query}"
+        try:
+            payload = await asyncio.to_thread(self._fetch, url)
+        except (OSError, TimeoutError) as exc:
+            raise ManualArxivError("Arxiv metadata is temporarily unavailable") from exc
+        try:
+            root = ET.fromstring(payload)
+        except ET.ParseError as exc:
+            raise ManualArxivError("Arxiv returned invalid metadata") from exc
+        
+        results = []
+        for entry in root.findall(f"{_ATOM}entry"):
+            identifier = (entry.findtext(f"{_ATOM}id") or "").rstrip("/").rsplit("/", 1)[-1]
+            parsed = _ID.fullmatch(identifier)
+            if parsed is None:
+                continue
+            revision = f"v{parsed.group(2) or '1'}"
+            title = " ".join((entry.findtext(f"{_ATOM}title") or "").split())
+            abstract = " ".join((entry.findtext(f"{_ATOM}summary") or "").split())
+            try:
+                published = datetime.fromisoformat(
+                    (entry.findtext(f"{_ATOM}published") or "").replace("Z", "+00:00")
+                )
+            except ValueError:
+                continue
+            if not title or not abstract:
+                continue
+            authors = [" ".join((a.findtext(f"{_ATOM}name") or "").split()) for a in entry.findall(f"{_ATOM}author")]
+            withdrawn = "withdrawn" in abstract.casefold() or "withdrawn" in title.casefold()
+            results.append(ArxivMetadata(parsed.group(1), revision, title, abstract, [a for a in authors if a], published, withdrawn))
+        return results
+
     async def check_html_availability(self, identifier: str, revision: str | None = None) -> tuple[bool, str | None]:
         headers = {"User-Agent": "cortex-research/2.0 (+source-precheck)"}
         rev_suffix = revision if revision else ""
