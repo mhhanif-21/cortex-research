@@ -196,4 +196,58 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('pending screen processing tab calls onReportGenerationRequested with jobId', (
+    tester,
+  ) async {
+    final pending = PendingPaper(
+      paper: DailyPaper(
+        id: '99999999-9999-9999-9999-999999999999',
+        title: 'Processing Paper A',
+        authors: 'Author Test',
+        topic: 'NLP',
+        abstractSnippet: 'Abstract test',
+        category: 'cs.CL',
+        sourceUrl: 'https://arxiv.org/abs/2501.99999',
+        status: PaperStatus.accepted,
+      ),
+      deferredAtUtc: DateTime.utc(2026, 9, 8),
+      jobId: 'job-processing-123',
+    );
+    String? capturedPaperId;
+    String? capturedJobId;
+
+    final viewModel = PendingViewModel(
+      repository: FakePendingRepository(processingPapers: <PendingPaper>[pending]),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PendingScreen(
+          viewModel: viewModel,
+          onReportGenerationRequested: (paperId, jobId) {
+            capturedPaperId = paperId;
+            capturedJobId = jobId;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Switch to processing tab
+    await tester.tap(find.textContaining('Sedang Diproses'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Sedang Dianalisis'), findsOneWidget);
+    expect(find.text('Lihat Progress'), findsOneWidget);
+
+    await tester.tap(find.text('Lihat Progress'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(capturedPaperId, '99999999-9999-9999-9999-999999999999');
+    expect(capturedJobId, 'job-processing-123');
+    viewModel.dispose();
+  });
 }

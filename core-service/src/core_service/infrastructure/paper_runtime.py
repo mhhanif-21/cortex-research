@@ -67,6 +67,7 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
             status=str(row["status"]).upper(),
             version=int(row["version"]),
             updated_at=row["updated_at"] if "updated_at" in row else None,
+            active_job_id=str(row["active_job_id"]) if "active_job_id" in row and row["active_job_id"] is not None else None,
         )
 
     async def _page(
@@ -95,7 +96,17 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
         rows = await self._pool.fetch(
             f"""
             SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en,
-                   p.abstract_id, p.translation_status, p.published_at, p.status, p.version, p.updated_at
+                   p.abstract_id, p.translation_status, p.published_at, p.status, p.version, p.updated_at,
+                   (
+                       SELECT j.job_id::text
+                       FROM job_queue j
+                       WHERE j.tenant_id = p.tenant_id
+                         AND j.user_id = p.user_id
+                         AND j.job_type = 'report_generation_v2'
+                         AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
+                       ORDER BY j.created_at DESC
+                       LIMIT 1
+                   ) AS active_job_id
             FROM papers p
             WHERE {' AND '.join(conditions)}
             ORDER BY p.updated_at DESC, p.id DESC
@@ -113,7 +124,17 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
         row = await self._pool.fetchrow(
             """
             SELECT id, arxiv_id, source_revision, title, authors, abstract_en, abstract_id,
-                   translation_status, published_at, status, version, updated_at
+                   translation_status, published_at, status, version, updated_at,
+                   (
+                       SELECT j.job_id::text
+                       FROM job_queue j
+                       WHERE j.tenant_id = papers.tenant_id
+                         AND j.user_id = papers.user_id
+                         AND j.job_type = 'report_generation_v2'
+                         AND j.business_key = CONCAT('report:html_single_paper_v2:', papers.id)
+                       ORDER BY j.created_at DESC
+                       LIMIT 1
+                   ) AS active_job_id
             FROM papers
             WHERE id = $1 AND tenant_id = $2 AND user_id = $3
             """,
@@ -135,7 +156,17 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
         rows = await self._pool.fetch(
             """
             SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en,
-                   p.abstract_id, p.translation_status, p.published_at, p.status, p.version, p.updated_at
+                   p.abstract_id, p.translation_status, p.published_at, p.status, p.version, p.updated_at,
+                   (
+                       SELECT j.job_id::text
+                       FROM job_queue j
+                       WHERE j.tenant_id = p.tenant_id
+                         AND j.user_id = p.user_id
+                         AND j.job_type = 'report_generation_v2'
+                         AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
+                       ORDER BY j.created_at DESC
+                       LIMIT 1
+                   ) AS active_job_id
             FROM daily_list_items item
             JOIN papers p ON p.id = item.paper_id
             WHERE item.daily_list_id = $1 AND item.tenant_id = $2 AND item.user_id = $3

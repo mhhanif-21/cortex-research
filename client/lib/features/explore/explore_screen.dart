@@ -30,6 +30,28 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   void _onViewModelChanged() {
+    if (widget.viewModel.state == ExploreScreenState.generated) {
+      final genResult = widget.viewModel.generateResult;
+      if (genResult != null && genResult.generatedPapers.isNotEmpty) {
+        final first = genResult.generatedPapers.first;
+        if (mounted) {
+          if (genResult.generatedCount > 1) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  '${genResult.generatedCount} paper masuk antrean. Paper lainnya dapat dilihat di menu Pending.',
+                ),
+              ),
+            );
+          }
+          Navigator.of(context).pushReplacementNamed(
+            AppRoutes.reportGenerate(first.paperId),
+            arguments: first.jobId,
+          );
+          return;
+        }
+      }
+    }
     setState(() {});
   }
 

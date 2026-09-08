@@ -295,12 +295,15 @@ class CustomSearchService:
                 continue
             valid_metadata.append(m)
 
-        # Check HTML availability in parallel
+        # Check HTML availability in parallel with bounded concurrency
         if valid_metadata and hasattr(self._adapter, "check_html_availability"):
-            check_tasks = [
-                self._adapter.check_html_availability(m.identifier, m.revision)
-                for m in valid_metadata
-            ]
+            sem = asyncio.Semaphore(10)
+
+            async def _check_candidate(m: Any) -> tuple[bool, str | None]:
+                async with sem:
+                    return await self._adapter.check_html_availability(m.identifier, m.revision)
+
+            check_tasks = [_check_candidate(m) for m in valid_metadata]
             html_results = await asyncio.gather(*check_tasks, return_exceptions=True)
         else:
             html_results = [(True, "native_arxiv_html")] * len(valid_metadata)

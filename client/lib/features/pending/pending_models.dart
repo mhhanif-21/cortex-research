@@ -4,10 +4,15 @@
 import '../today/today_models.dart';
 
 class PendingPaper {
-  const PendingPaper({required this.paper, required this.deferredAtUtc});
+  const PendingPaper({
+    required this.paper,
+    required this.deferredAtUtc,
+    this.jobId,
+  });
 
   final DailyPaper paper;
   final DateTime deferredAtUtc;
+  final String? jobId;
 }
 
 enum PendingSyncState { loading, ready, offline, failure, empty }
@@ -124,14 +129,24 @@ typedef PendingGenerationHandler =
 class FakePendingRepository implements PendingRepository {
   FakePendingRepository({
     List<PendingPaper>? papers,
+    List<PendingPaper>? processingPapers,
+    List<PendingPaper>? completedPapers,
     PendingLoadResult? loadResult,
     this.generationHandler,
   }) : papers = List<PendingPaper>.unmodifiable(
          papers ?? PendingFixtures.papers(),
        ),
+       _processingPapers = processingPapers != null
+           ? List<PendingPaper>.unmodifiable(processingPapers)
+           : const <PendingPaper>[],
+       _completedPapers = completedPapers != null
+           ? List<PendingPaper>.unmodifiable(completedPapers)
+           : const <PendingPaper>[],
        loadResult = loadResult;
 
   final List<PendingPaper> papers;
+  final List<PendingPaper> _processingPapers;
+  final List<PendingPaper> _completedPapers;
   final PendingLoadResult? loadResult;
   final PendingGenerationHandler? generationHandler;
   final List<String> generatedPaperIds = <String>[];
@@ -143,12 +158,12 @@ class FakePendingRepository implements PendingRepository {
 
   @override
   Future<PendingLoadResult> loadProcessing() async {
-    return PendingLoadResult.success(const <PendingPaper>[]);
+    return PendingLoadResult.success(_processingPapers);
   }
 
   @override
   Future<PendingLoadResult> loadCompleted() async {
-    return PendingLoadResult.success(const <PendingPaper>[]);
+    return PendingLoadResult.success(_completedPapers);
   }
 
   @override

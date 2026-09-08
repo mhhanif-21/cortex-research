@@ -57,13 +57,27 @@ class ExploreSearchResult {
   final int totalNoHtml;
 }
 
+class GeneratedPaperItem {
+  const GeneratedPaperItem({
+    required this.paperId,
+    required this.jobId,
+    required this.title,
+  });
+
+  final String paperId;
+  final String jobId;
+  final String title;
+}
+
 class ExploreGenerateResult {
   const ExploreGenerateResult({
     required this.generatedCount,
     required this.skippedCount,
+    this.generatedPapers = const <GeneratedPaperItem>[],
   });
   final int generatedCount;
   final int skippedCount;
+  final List<GeneratedPaperItem> generatedPapers;
 }
 
 enum ExploreScreenState { initial, loading, results, empty, generating, generated, error }

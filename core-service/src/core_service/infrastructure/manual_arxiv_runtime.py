@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -105,8 +106,16 @@ class ArxivLiveMetadataAdapter:
         return ArxivMetadata(parsed.group(1), revision, title, abstract, [a for a in authors if a], published, withdrawn)
     @staticmethod
     def _fetch(url: str) -> bytes:
-        with urllib.request.urlopen(url, timeout=10) as response:
-            return response.read(1_000_000)
+        for attempt in range(2):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "cortex-research/2.0"})
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    return response.read(1_000_000)
+            except (OSError, TimeoutError):
+                if attempt == 0:
+                    time.sleep(2)
+                    continue
+                raise
 
     async def search_by_category(self, category: str, max_results: int = 30) -> list[ArxivMetadata]:
         query = urllib.parse.urlencode({
@@ -151,22 +160,48 @@ class ArxivLiveMetadataAdapter:
         headers = {"User-Agent": "cortex-research/2.0 (+source-precheck)"}
         rev_suffix = revision if revision else ""
         for mode, host in [("native_arxiv_html", "arxiv.org"), ("ar5iv_html", "ar5iv.labs.arxiv.org")]:
-            url = f"https://{host}/html/{identifier}{rev_suffix}"
-            try:
-                sample = await asyncio.to_thread(self._fetch_sample, url, headers)
-                if sample and "<html" in sample.lower() and ("ltx_document" in sample or "<article" in sample or "ltx_page_main" in sample):
-                    return True, mode
-            except Exception:
-                continue
+            urls = [f"https://{host}/html/{identifier}{rev_suffix}"]
+            if rev_suffix:
+                urls.append(f"https://{host}/html/{identifier}")
+            for url in urls:
+                try:
+                    sample = await asyncio.to_thread(self._fetch_sample, url, headers)
+                    if sample:
+                        lower = sample.lower()
+                        if "<html" in lower and (
+                            "ltx_document" in lower
+                            or "<article" in lower
+                            or "ltx_page_main" in lower
+                        ):
+                            return True, mode
+                except Exception:
+                    continue
         return False, None
 
     @staticmethod
     def _fetch_sample(url: str, headers: dict[str, str]) -> str | None:
         try:
             req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 if resp.status == 200:
-                    return resp.read(8192).decode("utf-8", errors="ignore")
+                    chunks = []
+                    total = 0
+                    max_sample = 131072  # Read up to 128 KB
+                    while total < max_sample:
+                        chunk = resp.read(min(32768, max_sample - total))
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                        total += len(chunk)
+                        decoded = b"".join(chunks).decode("utf-8", errors="ignore")
+                        lower = decoded.lower()
+                        if "<html" in lower and (
+                            "ltx_document" in lower
+                            or "<article" in lower
+                            or "ltx_page_main" in lower
+                        ):
+                            return decoded
+                    return b"".join(chunks).decode("utf-8", errors="ignore")
         except Exception:
             return None
         return None

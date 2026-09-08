@@ -192,7 +192,7 @@ class _PendingScreenState extends State<PendingScreen> {
                 style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
               ),
               const SizedBox(height: 10),
-              _buildTabActions(context, state, paper, isProcessing, isRetry),
+              _buildTabActions(context, state, pending, isProcessing, isRetry),
             ],
           ),
         ),
@@ -203,10 +203,11 @@ class _PendingScreenState extends State<PendingScreen> {
   Widget _buildTabActions(
     BuildContext context,
     PendingViewState state,
-    DailyPaper paper,
+    PendingPaper pending,
     bool isProcessing,
     bool isRetry,
   ) {
+    final paper = pending.paper;
     if (state.currentTab == PendingTab.processing) {
       return Row(
         children: [
@@ -235,9 +236,16 @@ class _PendingScreenState extends State<PendingScreen> {
           ),
           const Spacer(),
           FilledButton.tonal(
-            onPressed: () => Navigator.of(context).pushNamed(
-              AppRoutes.reportGenerate(paper.id),
-            ),
+            onPressed: () {
+              if (widget.onReportGenerationRequested != null && pending.jobId != null) {
+                widget.onReportGenerationRequested!(paper.id, pending.jobId!);
+              } else {
+                Navigator.of(context).pushNamed(
+                  AppRoutes.reportGenerate(paper.id),
+                  arguments: pending.jobId,
+                );
+              }
+            },
             child: const Text('Lihat Progress'),
           ),
         ],

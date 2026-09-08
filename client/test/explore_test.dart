@@ -168,7 +168,13 @@ void main() {
         ApiResult.success(<String, Object?>{
           'generated_count': 1,
           'skipped_count': 0,
-          'generated_papers': <Map<String, Object?>>[],
+          'generated_papers': <Map<String, Object?>>[
+            <String, Object?>{
+              'paper_id': 'paper-uuid-1',
+              'job_id': 'job-uuid-1',
+              'title': 'Paper 1',
+            },
+          ],
         }),
       );
 
@@ -178,6 +184,9 @@ void main() {
 
       expect(viewModel.state, ExploreScreenState.generated);
       expect(viewModel.generateResult!.generatedCount, 1);
+      expect(viewModel.generateResult!.generatedPapers.length, 1);
+      expect(viewModel.generateResult!.generatedPapers.first.paperId, 'paper-uuid-1');
+      expect(viewModel.generateResult!.generatedPapers.first.jobId, 'job-uuid-1');
     });
 
     test('resetToForm retains last category and maxResults', () async {

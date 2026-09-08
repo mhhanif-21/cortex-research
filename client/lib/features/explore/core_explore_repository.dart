@@ -89,9 +89,20 @@ class CoreExploreRepository {
       );
     }
     final data = _toMap(result.value);
+    final rawPapers = (data['generated_papers'] as List?) ?? const <Object?>[];
+    final generatedPapers = rawPapers.map((item) {
+      final p = _toMap(item);
+      return GeneratedPaperItem(
+        paperId: p['paper_id'] as String,
+        jobId: p['job_id'] as String,
+        title: (p['title'] as String?) ?? '',
+      );
+    }).toList(growable: false);
+
     return ExploreGenerateResult(
       generatedCount: (data['generated_count'] as int?) ?? 0,
       skippedCount: (data['skipped_count'] as int?) ?? 0,
+      generatedPapers: generatedPapers,
     );
   }
 

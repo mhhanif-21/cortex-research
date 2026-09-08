@@ -15,6 +15,7 @@ class Paper(BaseModel):
     status: str
     version: int
     updated_at: Optional[datetime] = None
+    active_job_id: Optional[str] = None
 
 class PaperPage(BaseModel):
     items: List[Paper]

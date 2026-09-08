@@ -104,6 +104,7 @@ class CorePendingRepository implements PendingRepository {
           status: status,
         ),
         deferredAtUtc: timestamp.toUtc(),
+        jobId: _optionalString(paper, 'active_job_id'),
       );
     }).toList(growable: false);
   }
