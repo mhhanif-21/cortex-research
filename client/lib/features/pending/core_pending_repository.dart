@@ -105,6 +105,8 @@ class CorePendingRepository implements PendingRepository {
         ),
         deferredAtUtc: timestamp.toUtc(),
         jobId: _optionalString(paper, 'active_job_id'),
+        reportId: _optionalString(paper, 'report_id'),
+        nextAttemptAt: _optionalDateTime(paper, 'next_attempt_at'),
       );
     }).toList(growable: false);
   }
@@ -124,6 +126,12 @@ class CorePendingRepository implements PendingRepository {
     final item = value[key];
     if (item == null) return null;
     return _requiredString(value, key);
+  }
+
+  static DateTime? _optionalDateTime(Map<String, Object?> value, String key) {
+    final item = value[key];
+    if (item == null || item is! String) return null;
+    return DateTime.tryParse(item);
   }
 
   static String _authors(Object? value) {

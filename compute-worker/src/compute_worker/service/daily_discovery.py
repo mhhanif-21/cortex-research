@@ -291,6 +291,40 @@ class AsyncpgDailyDiscoveryRepository:
                     """UPDATE daily_discovery_runs SET status='ranked',updated_at=now(),version=version+1 WHERE id=$1""",
                     run_id,
                 )
+                settings_row = await connection.fetchrow(
+                    "SELECT timezone, fetch_time FROM user_settings WHERE tenant_id = $1 AND user_id = $2",
+                    job.tenant_id, job.user_id,
+                )
+                tz = ZoneInfo(settings_row["timezone"]) if settings_row and settings_row["timezone"] else JAKARTA
+                fetch_time = settings_row["fetch_time"] if settings_row and settings_row["fetch_time"] is not None else time(6, 0)
+                tomorrow_date = local_date + timedelta(days=1)
+                tomorrow_fetch_utc = datetime.combine(tomorrow_date, fetch_time, tzinfo=tz).astimezone(timezone.utc)
+                await connection.execute(
+                    """
+                    INSERT INTO job_queue (
+                        job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
+                        payload_ref, contract_version, status, priority, next_attempt_at,
+                        correlation_id, created_at, updated_at, version
+                    ) VALUES (
+                        $1, $2, $3, 'daily_fetch', $4, 'v1',
+                        $5, 'f134.v1', 'queued', 0, $6,
+                        $7, now(), now(), 1
+                    )
+                    ON CONFLICT (user_id, job_type, business_key, idempotency_key)
+                    DO UPDATE SET
+                        next_attempt_at = EXCLUDED.next_attempt_at,
+                        updated_at = now(),
+                        version = job_queue.version + 1
+                    WHERE job_queue.status = 'queued'
+                    """,
+                    uuid4(),
+                    job.tenant_id,
+                    job.user_id,
+                    f"daily_fetch:{tomorrow_date.isoformat()}",
+                    f"postgres://daily_fetch/{tomorrow_date.isoformat()}",
+                    tomorrow_fetch_utc,
+                    job.correlation_id,
+                )
                 return DailyDiscoveryResult(local_date=local_date, selected_count=len(selected))
 
 

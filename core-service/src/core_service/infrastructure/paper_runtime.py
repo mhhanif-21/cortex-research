@@ -68,6 +68,8 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
             version=int(row["version"]),
             updated_at=row["updated_at"] if "updated_at" in row else None,
             active_job_id=str(row["active_job_id"]) if "active_job_id" in row and row["active_job_id"] is not None else None,
+            report_id=str(row["report_id"]) if "report_id" in row and row["report_id"] is not None else None,
+            next_attempt_at=row["next_attempt_at"] if "next_attempt_at" in row and row["next_attempt_at"] is not None else None,
         )
 
     async def _page(
@@ -106,7 +108,27 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
                          AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
                        ORDER BY j.created_at DESC
                        LIMIT 1
-                   ) AS active_job_id
+                   ) AS active_job_id,
+                   (
+                       SELECT r.id::text
+                       FROM reports r
+                       WHERE r.tenant_id = p.tenant_id
+                         AND r.user_id = p.user_id
+                         AND r.paper_id = p.id
+                         AND r.deleted_at IS NULL
+                       ORDER BY r.created_at DESC
+                       LIMIT 1
+                   ) AS report_id,
+                   (
+                       SELECT j.next_attempt_at
+                       FROM job_queue j
+                       WHERE j.tenant_id = p.tenant_id
+                         AND j.user_id = p.user_id
+                         AND j.job_type = 'report_generation_v2'
+                         AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
+                       ORDER BY j.created_at DESC
+                       LIMIT 1
+                   ) AS next_attempt_at
             FROM papers p
             WHERE {' AND '.join(conditions)}
             ORDER BY p.updated_at DESC, p.id DESC
@@ -134,7 +156,27 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
                          AND j.business_key = CONCAT('report:html_single_paper_v2:', papers.id)
                        ORDER BY j.created_at DESC
                        LIMIT 1
-                   ) AS active_job_id
+                   ) AS active_job_id,
+                   (
+                       SELECT r.id::text
+                       FROM reports r
+                       WHERE r.tenant_id = papers.tenant_id
+                         AND r.user_id = papers.user_id
+                         AND r.paper_id = papers.id
+                         AND r.deleted_at IS NULL
+                       ORDER BY r.created_at DESC
+                       LIMIT 1
+                   ) AS report_id,
+                   (
+                       SELECT j.next_attempt_at
+                       FROM job_queue j
+                       WHERE j.tenant_id = papers.tenant_id
+                         AND j.user_id = papers.user_id
+                         AND j.job_type = 'report_generation_v2'
+                         AND j.business_key = CONCAT('report:html_single_paper_v2:', papers.id)
+                       ORDER BY j.created_at DESC
+                       LIMIT 1
+                   ) AS next_attempt_at
             FROM papers
             WHERE id = $1 AND tenant_id = $2 AND user_id = $3
             """,
@@ -166,7 +208,27 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
                          AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
                        ORDER BY j.created_at DESC
                        LIMIT 1
-                   ) AS active_job_id
+                   ) AS active_job_id,
+                   (
+                       SELECT r.id::text
+                       FROM reports r
+                       WHERE r.tenant_id = p.tenant_id
+                         AND r.user_id = p.user_id
+                         AND r.paper_id = p.id
+                         AND r.deleted_at IS NULL
+                       ORDER BY r.created_at DESC
+                       LIMIT 1
+                   ) AS report_id,
+                   (
+                       SELECT j.next_attempt_at
+                       FROM job_queue j
+                       WHERE j.tenant_id = p.tenant_id
+                         AND j.user_id = p.user_id
+                         AND j.job_type = 'report_generation_v2'
+                         AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
+                       ORDER BY j.created_at DESC
+                       LIMIT 1
+                   ) AS next_attempt_at
             FROM daily_list_items item
             JOIN papers p ON p.id = item.paper_id
             WHERE item.daily_list_id = $1 AND item.tenant_id = $2 AND item.user_id = $3

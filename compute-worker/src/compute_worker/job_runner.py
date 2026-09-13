@@ -22,6 +22,7 @@ from contracts.runtime_guard import (
 from compute_worker.app import get_job_router
 from compute_worker.repository.job_repository import WorkerJobRepository
 from compute_worker.service.lease_manager import LeaseManager
+from compute_worker.service.schedule_reconciler import reconcile_active_schedules
 
 LOGGER = logging.getLogger(__name__)
 DEFAULT_MAX_WAKE_JOBS = 5
@@ -126,6 +127,7 @@ async def run_once() -> int:
     pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
 
     try:
+        await reconcile_active_schedules(pool)
         repository = WorkerJobRepository(pool)
         async def pool_provider():
             return pool

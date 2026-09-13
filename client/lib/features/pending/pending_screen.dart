@@ -209,28 +209,49 @@ class _PendingScreenState extends State<PendingScreen> {
   ) {
     final paper = pending.paper;
     if (state.currentTab == PendingTab.processing) {
+      final isScheduled = pending.nextAttemptAt != null &&
+          pending.nextAttemptAt!.isAfter(DateTime.now());
       return Row(
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: Colors.blue.shade50,
+              color: isScheduled ? Colors.amber.shade50 : Colors.blue.shade50,
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: Colors.blue.shade200),
+              border: Border.all(
+                color: isScheduled ? Colors.amber.shade200 : Colors.blue.shade200,
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(
-                  width: 12,
-                  height: 12,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'Sedang Dianalisis',
-                  style: TextStyle(fontSize: 12, color: Colors.blue.shade800, fontWeight: FontWeight.bold),
-                ),
+                if (isScheduled) ...[
+                  Icon(Icons.schedule, size: 14, color: Colors.amber.shade800),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Antrean (${_formatTimeOnly(pending.nextAttemptAt!)})',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.amber.shade900,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ] else ...[
+                  const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Sedang Dianalisis',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.blue.shade800,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -276,9 +297,17 @@ class _PendingScreenState extends State<PendingScreen> {
           ),
           const Spacer(),
           FilledButton(
-            onPressed: () => Navigator.of(context).pushNamed(
-              AppRoutes.report(paper.id),
-            ),
+            onPressed: () {
+              final reportId = pending.reportId;
+              if (reportId != null && reportId.isNotEmpty) {
+                Navigator.of(context).pushNamed(AppRoutes.report(reportId));
+              } else {
+                Navigator.of(context).pushNamed(
+                  AppRoutes.reportGenerate(paper.id),
+                  arguments: pending.jobId,
+                );
+              }
+            },
             child: const Text('Buka Laporan'),
           ),
         ],
@@ -315,6 +344,13 @@ class _PendingScreenState extends State<PendingScreen> {
       PendingTab.processing => 'sedang diproses',
       PendingTab.completed => 'selesai',
     };
+  }
+
+  String _formatTimeOnly(DateTime time) {
+    final local = time.toLocal();
+    final h = local.hour.toString().padLeft(2, '0');
+    final min = local.minute.toString().padLeft(2, '0');
+    return '$h:$min';
   }
 
   String _formatTimestamp(DateTime time) {

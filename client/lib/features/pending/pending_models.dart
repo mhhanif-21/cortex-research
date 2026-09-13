@@ -8,11 +8,15 @@ class PendingPaper {
     required this.paper,
     required this.deferredAtUtc,
     this.jobId,
+    this.reportId,
+    this.nextAttemptAt,
   });
 
   final DailyPaper paper;
   final DateTime deferredAtUtc;
   final String? jobId;
+  final String? reportId;
+  final DateTime? nextAttemptAt;
 }
 
 enum PendingSyncState { loading, ready, offline, failure, empty }

@@ -249,7 +249,9 @@ class ReportGenerationViewModel extends ChangeNotifier {
   static String _statusMessage(ReportGenerationState state) {
     return switch (state.status) {
       ReportGenerationStatus.queued =>
-        'Dalam antrean (menunggu giliran worker).',
+        state.nextAttemptAt != null && state.nextAttemptAt!.isAfter(DateTime.now())
+            ? 'Dalam antrean: Dijadwalkan diproses pada ${_formatLocalTime(state.nextAttemptAt!)} (jeda antrean).'
+            : 'Dalam antrean (menunggu giliran worker).',
       ReportGenerationStatus.running =>
         'Sedang berjalan: memproses dokumen ArXiv...',
       ReportGenerationStatus.retryable =>

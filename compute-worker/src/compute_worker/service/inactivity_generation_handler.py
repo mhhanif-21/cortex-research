@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime, time, timedelta, timezone
+from uuid import uuid4
+from zoneinfo import ZoneInfo
 import os
 from collections.abc import Awaitable, Callable
 
@@ -34,6 +37,7 @@ class InactivityGenerationJobHandler(JobHandler):
             await router.prepare_job(job)
             try:
                 await service.generate(job)
+                await self._schedule_next_inactivity(job)
             finally:
                 router.release_job(job)
             return JobOutcome.SUCCEEDED
@@ -41,6 +45,50 @@ class InactivityGenerationJobHandler(JobHandler):
             return JobOutcome.FAILED
         except Exception:
             return JobOutcome.RETRYABLE
+
+    async def _schedule_next_inactivity(self, job: Job) -> None:
+        pool = await self._pool_provider()
+        async with pool.acquire() as conn:
+            settings_row = await conn.fetchrow(
+                "SELECT timezone, fetch_time FROM user_settings WHERE tenant_id = $1 AND user_id = $2",
+                job.tenant_id, job.user_id,
+            )
+            tz_name = settings_row["timezone"] if settings_row and settings_row["timezone"] else "Asia/Jakarta"
+            try:
+                tz = ZoneInfo(tz_name)
+            except Exception:
+                tz = ZoneInfo("Asia/Jakarta")
+            fetch_time = settings_row["fetch_time"] if settings_row and settings_row["fetch_time"] is not None else time(6, 0)
+            local_now = datetime.now(timezone.utc).astimezone(tz)
+            tomorrow_date = local_now.date() + timedelta(days=1)
+            tomorrow_fetch_dt = datetime.combine(tomorrow_date, fetch_time, tzinfo=tz)
+            tomorrow_inactivity_utc = (tomorrow_fetch_dt - timedelta(minutes=15)).astimezone(timezone.utc)
+            await conn.execute(
+                """
+                INSERT INTO job_queue (
+                    job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
+                    payload_ref, contract_version, status, priority, next_attempt_at,
+                    correlation_id, created_at, updated_at, version
+                ) VALUES (
+                    $1, $2, $3, 'inactivity_autonomous_generation', $4, 'v1',
+                    $5, 'f134.v1', 'queued', 0, $6,
+                    $7, now(), now(), 1
+                )
+                ON CONFLICT (user_id, job_type, business_key, idempotency_key)
+                DO UPDATE SET
+                    next_attempt_at = EXCLUDED.next_attempt_at,
+                    updated_at = now(),
+                    version = job_queue.version + 1
+                WHERE job_queue.status = 'queued'
+                """,
+                uuid4(),
+                job.tenant_id,
+                job.user_id,
+                f"inactivity_autonomous_generation:{tomorrow_date.isoformat()}",
+                f"postgres://inactivity_autonomous_generation/{tomorrow_date.isoformat()}",
+                tomorrow_inactivity_utc,
+                job.correlation_id,
+            )
 
     async def _components(self) -> tuple[AsyncpgInactivityRepository, InactivityGenerationService, GeminiRouteRouter]:
         if self._service is None or self._repository is None or self._router is None:

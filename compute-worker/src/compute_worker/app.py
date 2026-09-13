@@ -49,6 +49,7 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
     router = JobRouter()
     if os.getenv("WORKER_RUNTIME_MODE", "local").strip().casefold() == "production":
         from compute_worker.service.daily_discovery_handler import DailyDiscoveryJobHandler
+        from compute_worker.service.daily_reminder_handler import DailyReminderJobHandler
         from compute_worker.service.inactivity_generation_handler import InactivityGenerationJobHandler
 
         if pool_provider is None:
@@ -56,10 +57,12 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
                 return await get_db_pool()
         inactivity_handler = InactivityGenerationJobHandler(pool_provider)
         daily_handler = DailyDiscoveryJobHandler(pool_provider)
+        reminder_handler = DailyReminderJobHandler(pool_provider)
         router.register("inactivity_autonomous_generation", inactivity_handler)
         router.register("inactivity_summary", inactivity_handler)
         router.register("daily_fetch", daily_handler)
         router.register("rank_candidates", daily_handler)
+        router.register("daily_reminder", reminder_handler)
         v2_handler = V2ReportJobHandler(
             pool_provider,
             worker_id=(worker_id or os.getenv("WORKER_ID", "").strip() or "worker-runtime"),

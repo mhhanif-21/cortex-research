@@ -572,3 +572,83 @@ def test_v2_prompt_registry_separates_trusted_prompt_from_untrusted_source() -> 
     metadata = request["trusted_prompt"]
     assert isinstance(metadata, Mapping)
     assert metadata["output_schema_id"] == "report-section-bodies@2.0"
+
+
+def test_quality_gate_rejects_placeholder_boilerplate() -> None:
+    bodies = SectionBodiesOutput(
+        section_bodies=[
+            {
+                "source_section_id": "S1",
+                "prose_indonesian": "Bagian ini membahas ringkasan dan analisis mengenai Abstract berdasarkan temuan makalah penelitian.",
+                "evidence_refs": ["source:S1"],
+            },
+            {
+                "source_section_id": "S2",
+                "prose_indonesian": "Metode ini membatasi proses berdasarkan bukti sumber.",
+                "visual_leads": [
+                    {
+                        "visual_id": "FIG.S2.F1",
+                        "lead_indonesian": "Visual berikut (FIG.S2.F1) menyajikan visualisasi data atau arsitektur yang relevan dengan bagian ini.",
+                        "evidence_refs": ["source:S2"],
+                    }
+                ],
+                "evidence_refs": ["source:S2"],
+            },
+        ]
+    )
+    report = HtmlReportMaterializer().materialize(
+        paper=_paper(),
+        content_plan=_content_plan(),
+        structure_plan=_structure_plan(),
+        section_bodies=bodies,
+    )
+    gate_result = V2DeterministicQualityGate().evaluate(
+        paper=_paper(),
+        content_plan=_content_plan(),
+        structure_plan=_structure_plan(),
+        section_bodies=bodies,
+        report=report,
+    )
+    assert gate_result.persist_allowed is False
+    codes = [f.code for f in gate_result.quality.deterministic_findings]
+    assert "PLACEHOLDER_BOILERPLATE_DETECTED" in codes
+
+
+def test_quality_gate_rejects_short_content_section_prose() -> None:
+    bodies = SectionBodiesOutput(
+        section_bodies=[
+            {
+                "source_section_id": "S1",
+                "prose_indonesian": "Pendek.",
+                "evidence_refs": ["source:S1"],
+            },
+            {
+                "source_section_id": "S2",
+                "prose_indonesian": "Metode ini membatasi proses berdasarkan bukti sumber dengan analisis mendalam.",
+                "visual_leads": [
+                    {
+                        "visual_id": "FIG.S2.F1",
+                        "lead_indonesian": "Gambar berikut menjelaskan alur metode yang diuji.",
+                        "evidence_refs": ["source:S2"],
+                    }
+                ],
+                "evidence_refs": ["source:S2"],
+            },
+        ]
+    )
+    report = HtmlReportMaterializer().materialize(
+        paper=_paper(),
+        content_plan=_content_plan(),
+        structure_plan=_structure_plan(),
+        section_bodies=bodies,
+    )
+    gate_result = V2DeterministicQualityGate().evaluate(
+        paper=_paper(),
+        content_plan=_content_plan(),
+        structure_plan=_structure_plan(),
+        section_bodies=bodies,
+        report=report,
+    )
+    assert gate_result.persist_allowed is False
+    codes = [f.code for f in gate_result.quality.deterministic_findings]
+    assert "SECTION_PROSE_TOO_SHORT" in codes

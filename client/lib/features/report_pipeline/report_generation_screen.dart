@@ -181,14 +181,11 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                   icon: const Icon(Icons.refresh),
                   label: const Text('Buat ulang report'),
                 )
-              else
+              else if (state.status == ReportGenerationViewStatus.ready ||
+                       state.status == ReportGenerationViewStatus.unavailable)
                 FilledButton(
                   key: const ValueKey('report-generation-submit'),
-                  onPressed:
-                      state.status == ReportGenerationViewStatus.ready ||
-                          state.status == ReportGenerationViewStatus.unavailable
-                      ? viewModel.submit
-                      : null,
+                  onPressed: viewModel.submit,
                   child: const Text('Buat report'),
                 ),
               if (state.canRetryNow)

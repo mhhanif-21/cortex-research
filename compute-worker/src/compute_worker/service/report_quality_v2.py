@@ -66,7 +66,7 @@ class V2DeterministicQualityGate:
             for placement in section.visual_placements
         )
 
-        findings.extend(self._contract_findings(section_bodies))
+        findings.extend(self._contract_findings(section_bodies, structure_plan))
         findings.extend(self._source_and_plan_findings(
             paper=paper,
             content_plan=content_plan,
@@ -106,8 +106,11 @@ class V2DeterministicQualityGate:
         )
 
     @staticmethod
-    def _contract_findings(section_bodies: SectionBodiesOutput) -> list[QualityFindingV2]:
-        """Revalidate dumped content to catch unsafe ``model_construct`` callers."""
+    def _contract_findings(
+        section_bodies: SectionBodiesOutput,
+        structure_plan: StructurePlanOutput | None = None,
+    ) -> list[QualityFindingV2]:
+        """Revalidate dumped content to catch unsafe ``model_construct`` callers and placeholders."""
 
         try:
             SectionBodiesOutput.model_validate(section_bodies.model_dump())
@@ -117,7 +120,37 @@ class V2DeterministicQualityGate:
                 category="schema",
                 message="Section bodies failed the canonical writer contract.",
             )]
-        return []
+
+        findings: list[QualityFindingV2] = []
+        body_by_id = {b.source_section_id: b for b in section_bodies.section_bodies}
+
+        if structure_plan is not None:
+            for sec in structure_plan.report_sections:
+                if sec.section_kind == "content_section":
+                    b = body_by_id.get(sec.source_section_id)
+                    if not b or len(b.prose_indonesian.strip()) < 20:
+                        findings.append(_finding(
+                            code="SECTION_PROSE_TOO_SHORT",
+                            category="grounding",
+                            message=f"Content section '{sec.source_section_id}' has missing or insufficient prose.",
+                        ))
+
+        for body in section_bodies.section_bodies:
+            prose = body.prose_indonesian.strip()
+            if "Bagian ini membahas ringkasan dan analisis mengenai" in prose:
+                findings.append(_finding(
+                    code="PLACEHOLDER_BOILERPLATE_DETECTED",
+                    category="grounding",
+                    message=f"Section '{body.source_section_id}' contains detected placeholder boilerplate text.",
+                ))
+            for lead in body.visual_leads:
+                if "menyajikan visualisasi data atau arsitektur yang relevan dengan bagian ini" in lead.lead_indonesian:
+                    findings.append(_finding(
+                        code="PLACEHOLDER_BOILERPLATE_DETECTED",
+                        category="grounding",
+                        message=f"Visual lead for '{lead.visual_id}' contains detected placeholder boilerplate text.",
+                    ))
+        return findings
 
     @staticmethod
     def _source_and_plan_findings(

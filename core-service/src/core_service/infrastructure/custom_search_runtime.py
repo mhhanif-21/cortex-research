@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -142,6 +143,7 @@ class AsyncpgCustomSearchRepository:
                     ORDER BY search_rank
                 """, session_id)
 
+                now = datetime.now(timezone.utc)
                 selected_set = set(selected_candidate_ids)
 
                 for c in candidates:
@@ -189,18 +191,21 @@ class AsyncpgCustomSearchRepository:
                             ON CONFLICT(user_id, client_mutation_id) DO NOTHING
                         """, uuid4(), tenant, user, paper_id, f"{idempotency_key}_{candidate_id}")
 
-                        # Enqueue report generation job
+                        # Enqueue report generation job with staggered delay (3 minutes for subsequent papers)
                         job_id = uuid4()
                         job_key = f"report:html_single_paper_v2:{paper_id}"
                         ik = f"{idempotency_key}_{paper_id}"
+                        delay_minutes = generated_count * 3
+                        next_attempt_at = now + timedelta(minutes=delay_minutes)
                         await conn.execute("""
                             INSERT INTO job_queue (
                                 job_id, tenant_id, user_id, job_type, business_key,
-                                idempotency_key, contract_version, status, correlation_id
-                            ) VALUES ($1,$2,$3,'report_generation_v2',$4,$5,'f134.v1','queued',$6)
+                                idempotency_key, contract_version, status, correlation_id,
+                                next_attempt_at
+                            ) VALUES ($1,$2,$3,'report_generation_v2',$4,$5,'f134.v1','queued',$6,$7)
                             ON CONFLICT(user_id, job_type, business_key, idempotency_key)
                             DO UPDATE SET updated_at=job_queue.updated_at
-                        """, job_id, tenant, user, job_key, ik, correlation_id)
+                        """, job_id, tenant, user, job_key, ik, correlation_id, next_attempt_at)
 
                         # Audit log
                         await conn.execute("""

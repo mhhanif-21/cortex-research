@@ -16,6 +16,8 @@ class Paper(BaseModel):
     version: int
     updated_at: Optional[datetime] = None
     active_job_id: Optional[str] = None
+    report_id: Optional[str] = None
+    next_attempt_at: Optional[datetime] = None
 
 class PaperPage(BaseModel):
     items: List[Paper]

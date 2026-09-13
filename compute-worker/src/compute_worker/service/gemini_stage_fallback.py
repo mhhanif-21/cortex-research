@@ -27,10 +27,10 @@ LOGGER = logging.getLogger(__name__)
 
 
 GEMINI_MODEL_FALLBACK_SEQUENCE: tuple[str, ...] = (
-    "gemini-3.7-flash",
-    "gemini-3.6-flash",
-    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.7-flash",
 )
 PLAN_TIMEOUT_SECONDS = 90.0
 WRITE_REPAIR_TIMEOUT_SECONDS = 150.0
@@ -293,7 +293,7 @@ def _normalize_section_bodies(decoded_dict: dict[str, Any], untrusted_input: Any
             else:
                 prose = str(gem.get("prose_indonesian") or "").strip()
                 if not prose:
-                    prose = f"Bagian ini membahas ringkasan dan analisis mengenai {heading or 'topik terkait'} berdasarkan temuan makalah penelitian."
+                    raise ValueError(f"Missing required prose_indonesian for content section '{sec_id}' ({heading})")
 
                 expected_placements = p_sec.get("visual_placements", [])
                 expected_vids = [
@@ -311,7 +311,9 @@ def _normalize_section_bodies(decoded_dict: dict[str, Any], untrusted_input: Any
                 norm_leads: list[dict[str, Any]] = []
                 for vid in expected_vids:
                     l_entry = lead_map.get(vid, {})
-                    lead_text = str(l_entry.get("lead_indonesian") or "").strip() or f"Visual berikut ({vid}) menyajikan visualisasi data atau arsitektur yang relevan dengan bagian ini."
+                    lead_text = str(l_entry.get("lead_indonesian") or "").strip()
+                    if not lead_text:
+                        raise ValueError(f"Missing required visual lead for visual '{vid}' in section '{sec_id}'")
                     raw_l_ev = l_entry.get("evidence_refs")
                     if isinstance(raw_l_ev, list) and raw_l_ev:
                         l_ev = [str(r) for r in raw_l_ev if str(r).strip()] or [vid]
@@ -504,21 +506,21 @@ class GeminiStageFallbackClient:
                 if not decoded_dict.get("schema_version"):
                     decoded_dict["schema_version"] = expected_ver
 
-            untrusted_input = request_payload.get("untrusted_input")
-            if stage == "1b_structure_plan":
-                _normalize_structure_plan(decoded_dict, untrusted_input)
-            elif stage in {"3_write", "4b_repair"}:
-                _normalize_section_bodies(decoded_dict, untrusted_input)
-            elif stage == "4_evaluate":
-                if isinstance(untrusted_input, Mapping):
-                    expected_hash = untrusted_input.get("materialized_hash")
-                    if expected_hash and not decoded_dict.get("materialized_hash"):
-                        decoded_dict["materialized_hash"] = expected_hash
-            elif stage == "5_signal":
-                if not decoded_dict.get("evidence_refs"):
-                    decoded_dict["evidence_refs"] = ["section-1"]
-
             try:
+                untrusted_input = request_payload.get("untrusted_input")
+                if stage == "1b_structure_plan":
+                    _normalize_structure_plan(decoded_dict, untrusted_input)
+                elif stage in {"3_write", "4b_repair"}:
+                    _normalize_section_bodies(decoded_dict, untrusted_input)
+                elif stage == "4_evaluate":
+                    if isinstance(untrusted_input, Mapping):
+                        expected_hash = untrusted_input.get("materialized_hash")
+                        if expected_hash and not decoded_dict.get("materialized_hash"):
+                            decoded_dict["materialized_hash"] = expected_hash
+                elif stage == "5_signal":
+                    if not decoded_dict.get("evidence_refs"):
+                        decoded_dict["evidence_refs"] = ["section-1"]
+
                 payload = validator(decoded_dict)
             except (ValidationError, TypeError, ValueError) as exc:
                 LOGGER.warning("Stage %s model %s output validation failed: %s", stage, model, exc)

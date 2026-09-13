@@ -126,6 +126,25 @@ class AsyncpgTriageRepository:
                        VALUES ($1,$2,$3,$4,$5,$6,'f134-t05',$7,$7)""",
                     uuid4(), tenant, user, str(paper), score, source, now,
                 )
+                if action == "accept":
+                    report_job_id = uuid4()
+                    business_key = f"report:html_single_paper_v2:{paper}"
+                    accept_idempotency = f"triage-accept:{paper}"
+                    await conn.execute(
+                        """INSERT INTO job_queue (
+                            job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
+                            payload_ref, contract_version, status, priority, correlation_id,
+                            next_attempt_at, created_at, updated_at, version
+                        ) VALUES (
+                            $1, $2, $3, 'report_generation_v2', $4, $5,
+                            $6, 'f134.v1', 'queued', 10, $7,
+                            $8, $8, $8, 1
+                        )
+                        ON CONFLICT (user_id, job_type, business_key, idempotency_key)
+                        DO UPDATE SET updated_at = now()""",
+                        report_job_id, tenant, user, business_key, accept_idempotency,
+                        f"postgres://triage/{decision_id}", correlation_id, now,
+                    )
                 if action == "reject":
                     await conn.execute(
                         "INSERT INTO exclusions (id, tenant_id, user_id, paper_id, reason, created_at, updated_at) VALUES ($1,$2,$3,$4,'user_rejected',$5,$5) ON CONFLICT (user_id,paper_id) DO NOTHING",

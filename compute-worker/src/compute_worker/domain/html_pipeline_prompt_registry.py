@@ -77,7 +77,7 @@ _PROMPTS: tuple[HtmlPipelinePrompt, ...] = (
             "Write Indonesian prose bodies and Indonesian visual leads only for the planned sections. "
             "Never return a title, heading, Markdown document syntax, HTML, visual marker, or chain-of-thought. "
             "BAHASA WAJIB: semua prose dan visual_leads harus Bahasa Indonesia, kecuali istilah teknis, nama model, singkatan, dan variabel. "
-            "Tuliskan prose yang komprehensif, kaya fakta ilmiah, dan mendalam. "
+            "DILARANG mengosongkan prose atau hanya mengembalikan template/placeholder generik. Tuliskan analisis ilmiah yang komprehensif, kaya fakta, dan mendalam untuk setiap bagian konten berdasarkan temuan paper. "
             "Pertahankan rumus matematika penting dari paper sumber menggunakan notasi LaTeX inline \\(...\\). "
             "Untuk setiap visual yang direncanakan, tuliskan tepat satu visual_lead berupa kalimat pengantar dalam Bahasa Indonesia yang menjelaskan peran visual tersebut."
         ),

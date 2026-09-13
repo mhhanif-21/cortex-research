@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 from contracts.api.v1 import UserSettings, UserSettingsPatch
 from core_service.domain.settings_repository import ConflictError, SettingsRepository
+from core_service.infrastructure.daily_schedule_coordinator import sync_user_schedules
 
 
 DEFAULT_TIMEZONE = "Asia/Jakarta"
@@ -205,17 +206,7 @@ class AsyncpgSettingsRepository(SettingsRepository):
                 )
                 if updated is None:
                     raise RuntimeError("user settings update was not persisted")
-                for schedule_name in ("fetch", "notification", "reminder"):
-                    await conn.execute(
-                        "INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,"
-                        "contract_version,status,next_attempt_at) VALUES($1,$2,$3,'settings.reschedule',$4,$5,'1.0',"
-                        "'queued',now()) ON CONFLICT (user_id,job_type,business_key,idempotency_key) DO NOTHING",
-                        uuid4(),
-                        tenant_uuid,
-                        user_uuid,
-                        schedule_name,
-                        f"settings-v{next_settings.version}-{schedule_name}",
-                    )
+                await sync_user_schedules(conn, tenant_uuid, user_uuid)
                 return _settings_from_row(updated)
 
 
