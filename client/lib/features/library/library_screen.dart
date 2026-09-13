@@ -137,7 +137,32 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
+  String _humanizeCategory(String category) {
+    return switch (category.toLowerCase()) {
+      'machine-learning' || 'cs.lg' => 'Machine Learning',
+      'computer-vision' || 'cs.cv' => 'Computer Vision',
+      'nlp' || 'cs.cl' => 'Natural Language Processing',
+      'ai' || 'cs.ai' => 'Artificial Intelligence',
+      'information-retrieval' || 'cs.ir' => 'Information Retrieval',
+      'statistical-ml' || 'stat.ml' => 'Statistical ML',
+      _ => category.replaceAll('-', ' ').split(' ').map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}').join(' '),
+    };
+  }
+
+  String _humanizeContribution(String contribution) {
+    return switch (contribution.toLowerCase()) {
+      'methodological' || 'method' => 'Metodologis',
+      'empirical' => 'Empiris',
+      'theoretical' || 'theory' => 'Teoretis',
+      'application' || 'applied' => 'Aplikasi',
+      'survey' || 'review' => 'Tinjauan / Survei',
+      _ => contribution,
+    };
+  }
+
   Widget _buildReportCard(BuildContext context, LibraryReport report) {
+    final catName = _humanizeCategory(report.category);
+    final contribName = _humanizeContribution(report.contributionType);
     return Semantics(
       key: ValueKey('library-semantic-${report.id}'),
       container: true,
@@ -146,41 +171,115 @@ class _LibraryScreenState extends State<LibraryScreen> {
           'rating ${report.rating ?? 'belum ada'}',
       child: Card(
         key: ValueKey('library-card-${report.id}'),
-        margin: const EdgeInsets.only(bottom: 12),
+        margin: const EdgeInsets.only(bottom: 14),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
                 report.title,
-                style: const TextStyle(fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                  height: 1.3,
+                ),
               ),
-              const SizedBox(height: 4),
-              Text(report.authors),
-              Text('Kategori: ${report.category}'),
-              Text('Kontribusi: ${report.contributionType}'),
-              Text('Rating: ${report.rating ?? '-'} / 10'),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(Icons.person_outline, size: 14, color: Colors.grey.shade600),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      report.authors,
+                      style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer.withAlpha(40),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Theme.of(context).colorScheme.primary.withAlpha(50)),
+                    ),
+                    child: Text(
+                      catName,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(90),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      contribName,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade800,
+                      ),
+                    ),
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        report.rating != null ? Icons.star_rounded : Icons.star_outline_rounded,
+                        size: 16,
+                        color: report.rating != null ? Colors.amber.shade700 : Colors.grey.shade400,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        report.rating != null ? '${report.rating}/10' : 'Belum dinilai',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: report.rating != null ? Colors.amber.shade900 : Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Divider(height: 1),
+              const SizedBox(height: 10),
+              Row(
                 children: <Widget>[
-                  OutlinedButton(
+                  FilledButton.tonalIcon(
                     key: ValueKey('library-open-${report.id}'),
+                    icon: const Icon(Icons.chrome_reader_mode_outlined, size: 16),
                     onPressed: () => Navigator.of(
                       context,
                     ).pushNamed(AppRoutes.report(report.id)),
-                    child: const Text('Buka report'),
+                    label: const Text('Buka report'),
                   ),
-                  TextButton(
+                  const Spacer(),
+                  TextButton.icon(
                     key: ValueKey('library-rate-${report.id}'),
+                    icon: const Icon(Icons.star_outline, size: 16),
                     onPressed: () => _showRatingDialog(context, report.id),
-                    child: const Text('Beri rating'),
+                    label: const Text('Beri rating'),
                   ),
-                  TextButton(
+                  IconButton(
                     key: ValueKey('library-delete-${report.id}'),
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    tooltip: 'Hapus',
                     onPressed: () => viewModel.deleteReport(report.id),
-                    child: const Text('Hapus'),
                   ),
                 ],
               ),

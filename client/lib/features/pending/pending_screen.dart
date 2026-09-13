@@ -61,11 +61,13 @@ class _PendingScreenState extends State<PendingScreen> {
       body: RefreshIndicator(
         onRefresh: viewModel.refresh,
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: <Widget>[
             // Tab Selector
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
+              physics: const ClampingScrollPhysics(),
               child: SegmentedButton<PendingTab>(
                 segments: <ButtonSegment<PendingTab>>[
                   ButtonSegment<PendingTab>(
@@ -355,12 +357,11 @@ class _PendingScreenState extends State<PendingScreen> {
 
   String _formatTimestamp(DateTime time) {
     final local = time.toLocal();
-    final y = local.year;
-    final m = local.month.toString().padLeft(2, '0');
-    final d = local.day.toString().padLeft(2, '0');
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    final mStr = (local.month >= 1 && local.month <= 12) ? months[local.month - 1] : local.month.toString();
     final h = local.hour.toString().padLeft(2, '0');
     final min = local.minute.toString().padLeft(2, '0');
-    return '$y-$m-$d $h:$min';
+    return '${local.day} $mStr ${local.year}, $h:$min WIB';
   }
 
   Widget _buildJobBanner(PendingViewState state) {

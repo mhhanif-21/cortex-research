@@ -60,18 +60,84 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
             emptyLabel: 'Today kosong',
             emptyMessage: 'Belum ada paper untuk hari ini.',
             builder: (papers) => ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              physics: const AlwaysScrollableScrollPhysics(),
               children: <Widget>[
-                Text('${papers.length} paper tersedia', key: const ValueKey('core-today-progress')),
+                Row(
+                  children: [
+                    Icon(Icons.auto_stories_outlined, size: 18, color: Theme.of(context).colorScheme.primary),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${papers.length} paper tersedia',
+                      key: const ValueKey('core-today-progress'),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 12),
                 ...papers.map(
                   (paper) => Card(
                     key: ValueKey('core-today-card-${paper.id}'),
-                    child: ListTile(
-                      title: Text(paper.title),
-                      subtitle: Text(_paperSubtitle(paper)),
-                      trailing: const Icon(Icons.chevron_right),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
                       onTap: () => widget.onTriageRequested(paper.id),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              paper.title,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                height: 1.3,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Icon(Icons.people_outline, size: 15, color: Colors.grey.shade600),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    _paperSubtitle(paper),
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: Colors.grey.shade700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Text(
+                                  'Tinjau Paper',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: Theme.of(context).colorScheme.primary,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.chevron_right,
+                                  size: 18,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -172,53 +238,137 @@ class _CoreTriageWorkflowScreenState extends State<CoreTriageWorkflowScreen> {
         emptyLabel: 'Paper tidak ditemukan',
         emptyMessage: 'Paper tidak tersedia di ruang kerja ini.',
         builder: (paper) => ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          physics: const AlwaysScrollableScrollPhysics(),
           children: <Widget>[
-            Text(paper.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Text('Penulis: ${paper.authors.join(', ')}'),
-            const SizedBox(height: 12),
-            Text(paper.abstractText),
-            const SizedBox(height: 16),
-            SwitchListTile(
-              key: const ValueKey('core-triage-proxy-toggle'),
-              value: _useProxy,
-              onChanged: _busy ? null : (value) => setState(() => _useProxy = value),
-              title: const Text('Gunakan skor proxy'),
-            ),
-            if (!_useProxy)
-              TextField(
-                key: const ValueKey('core-triage-score'),
-                controller: _score,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Skor minat (1-10)'),
+            Text(
+              paper.title,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+                height: 1.3,
               ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(Icons.people_outline, size: 16, color: Colors.grey.shade600),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Penulis: ${paper.authors.join(', ')}',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.grey.shade700,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Card(
+              elevation: 0,
+              color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(40),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.description_outlined, size: 16, color: Theme.of(context).colorScheme.primary),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'Abstrak Makalah',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      paper.abstractText,
+                      style: const TextStyle(fontSize: 14, height: 1.5),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Card(
+              elevation: 0,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      key: const ValueKey('core-triage-proxy-toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      value: _useProxy,
+                      onChanged: _busy ? null : (value) => setState(() => _useProxy = value),
+                      title: const Text('Gunakan skor minat proxy otomatis'),
+                      subtitle: const Text('Sistem memperkirakan relevansi paper berdasarkan profil riset Anda.'),
+                    ),
+                    if (!_useProxy) ...[
+                      const SizedBox(height: 8),
+                      TextField(
+                        key: const ValueKey('core-triage-score'),
+                        controller: _score,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Skor minat (1-10)',
+                          hintText: 'Masukkan angka 1 sampai 10',
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
             const SizedBox(height: 12),
-            Semantics(liveRegion: true, child: Text(_message, key: const ValueKey('core-triage-status'))),
-            const SizedBox(height: 12),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _message,
+                key: const ValueKey('core-triage-status'),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             Wrap(
-              spacing: 8,
+              spacing: 10,
+              runSpacing: 8,
               children: <Widget>[
-                FilledButton(
+                FilledButton.icon(
                   key: const ValueKey('core-triage-accept'),
+                  icon: const Icon(Icons.check_circle_outline, size: 18),
                   onPressed: _busy ? null : () => _submit('accept'),
-                  child: const Text('Terima'),
+                  label: const Text('Terima'),
                 ),
-                OutlinedButton(
+                OutlinedButton.icon(
                   key: const ValueKey('core-triage-defer'),
+                  icon: const Icon(Icons.pause_circle_outline, size: 18),
                   onPressed: _busy ? null : () => _submit('defer'),
-                  child: const Text('Tunda'),
+                  label: const Text('Tunda'),
                 ),
-                OutlinedButton(
+                OutlinedButton.icon(
                   key: const ValueKey('core-triage-reject'),
+                  icon: const Icon(Icons.close_rounded, size: 18),
                   onPressed: _busy ? null : () => _submit('reject'),
-                  child: const Text('Tolak'),
+                  label: const Text('Tolak'),
                 ),
                 if (_undoToken != null)
-                  TextButton(
+                  TextButton.icon(
                     key: const ValueKey('core-triage-undo'),
+                    icon: const Icon(Icons.undo, size: 18),
                     onPressed: _busy ? null : _undo,
-                    child: const Text('Undo'),
+                    label: const Text('Undo'),
                   ),
               ],
             ),
@@ -819,9 +969,21 @@ class _CoreResultSurface<T> extends StatelessWidget {
   };
 }
 
+String _humanizeStatus(String status) {
+  return switch (status.toLowerCase()) {
+    'offered' || 'discovered' || 'pending_triage' => 'Siap Ditinjau',
+    'accepted' => 'Diterima',
+    'deferred' => 'Ditunda',
+    'rejected' => 'Ditolak',
+    'completed' => 'Laporan Siap',
+    _ => status,
+  };
+}
+
 String _paperSubtitle(WorkflowPaper paper) {
-  final authors = paper.authors.isEmpty ? '' : paper.authors.join(', ');
-  return authors.isEmpty ? paper.status : '$authors · ${paper.status}';
+  final authors = paper.authors.isEmpty ? 'Penulis tidak tertera' : paper.authors.join(', ');
+  final statusLabel = _humanizeStatus(paper.status);
+  return '$authors · $statusLabel';
 }
 
 String _messageFor<T>(CoreWorkflowResult<T> result) {

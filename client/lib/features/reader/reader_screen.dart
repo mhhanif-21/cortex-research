@@ -37,6 +37,17 @@ class ReaderScreen extends StatefulWidget {
 class _ReaderScreenState extends State<ReaderScreen> {
   ReaderViewModel get viewModel => widget.viewModel;
 
+  String? _lastParsedMarkdown;
+  List<SafeMarkdownNode> _cachedNodes = const [];
+
+  List<SafeMarkdownNode> _getNodes(String markdown) {
+    if (_lastParsedMarkdown != markdown) {
+      _lastParsedMarkdown = markdown;
+      _cachedNodes = SafeMarkdownParser.parse(markdown);
+    }
+    return _cachedNodes;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -99,7 +110,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ),
         body: ListView(
           key: const ValueKey('reader-scroll'),
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          physics: const AlwaysScrollableScrollPhysics(),
           children: <Widget>[
             Semantics(
               header: true,
@@ -107,20 +119,48 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 report.title,
                 style: TextStyle(
                   fontSize: 24 * state.fontScale,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                  height: 1.3,
                 ),
               ),
             ),
-            Text(report.authors, style: _bodyStyle(state)),
-            Text(
-              state.message,
-              key: const ValueKey('reader-status'),
-              semanticsLabel: state.message,
-              style: TextStyle(
-                fontSize: 14 * state.fontScale,
-                color: Theme.of(context).colorScheme.primary,
-              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(Icons.person_outline, size: 16, color: Colors.grey.shade600),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    report.authors,
+                    style: TextStyle(
+                      fontSize: 14 * state.fontScale,
+                      color: Colors.grey.shade700,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
             ),
+            if (state.message.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  state.message,
+                  key: const ValueKey('reader-status'),
+                  semanticsLabel: state.message,
+                  style: TextStyle(
+                    fontSize: 13 * state.fontScale,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              )
+            else
+              Text(
+                '',
+                key: const ValueKey('reader-status'),
+                style: const TextStyle(fontSize: 0),
+              ),
             _buildPipelineMetadata(report, state),
             _buildReaderControls(context, state),
             const Divider(),
@@ -146,52 +186,126 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Widget _buildPipelineMetadata(ReaderReport report, ReaderViewState state) {
     if (report.pipelineVersion == 'legacy') return const SizedBox.shrink();
-    return Card(
+    return Container(
       key: const ValueKey('reader-pipeline-metadata'),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              'Versi report: ${report.pipelineVersion}',
-              style: _bodyStyle(state),
-            ),
-            Text(
-              report.offlineMathAvailable
-                  ? 'Formula offline tersedia.'
-                  : 'Formula offline tidak tersedia.',
-              key: const ValueKey('reader-offline-math-status'),
-              style: _bodyStyle(state),
-            ),
-            if (report.renderedHtmlHash != null)
-              Text(
-                'Render tervalidasi: ${report.renderedHtmlHash}',
-                style: _bodyStyle(state),
-              ),
-          ],
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(80),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outlineVariant.withAlpha(70),
+          width: 1,
         ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: [
+              Icon(Icons.verified, size: 15, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Versi report: ${report.pipelineVersion}',
+                  style: TextStyle(
+                    fontSize: 13 * state.fontScale,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Icon(
+                report.offlineMathAvailable ? Icons.check_circle_outline : Icons.info_outline,
+                size: 14,
+                color: report.offlineMathAvailable ? Colors.green.shade700 : Colors.amber.shade800,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  report.offlineMathAvailable
+                      ? 'Formula offline tersedia.'
+                      : 'Formula offline tidak tersedia.',
+                  key: const ValueKey('reader-offline-math-status'),
+                  style: TextStyle(
+                    fontSize: 12 * state.fontScale,
+                    color: Theme.of(context).textTheme.bodySmall?.color,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (report.renderedHtmlHash != null) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Icon(Icons.shield_outlined, size: 13, color: Colors.grey.shade600),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Render tervalidasi: ${report.renderedHtmlHash}',
+                    style: TextStyle(
+                      fontSize: 11 * state.fontScale,
+                      fontFamily: 'monospace',
+                      color: Colors.grey.shade600,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
 
   Widget _buildReaderControls(BuildContext context, ReaderViewState state) {
-    return Wrap(
-      key: const ValueKey('reader-controls'),
-      spacing: 8,
-      children: <Widget>[
-        OutlinedButton(
-          key: const ValueKey('reader-font-decrease'),
-          onPressed: () => viewModel.setFontScale(state.fontScale - 0.25),
-          child: const Text('A-'),
-        ),
-        OutlinedButton(
-          key: const ValueKey('reader-font-increase'),
-          onPressed: () => viewModel.setFontScale(state.fontScale + 0.25),
-          child: const Text('A+'),
-        ),
-        Text('Tema: ${state.theme.name}'),
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Wrap(
+        key: const ValueKey('reader-controls'),
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: <Widget>[
+          OutlinedButton(
+            key: const ValueKey('reader-font-decrease'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: const Size(34, 30),
+            ),
+            onPressed: () => viewModel.setFontScale(state.fontScale - 0.25),
+            child: const Text('A-'),
+          ),
+          OutlinedButton(
+            key: const ValueKey('reader-font-increase'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: const Size(34, 30),
+            ),
+            onPressed: () => viewModel.setFontScale(state.fontScale + 0.25),
+            child: const Text('A+'),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(90),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              'Tema: ${state.theme.name}',
+              style: TextStyle(fontSize: 12 * state.fontScale),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -200,7 +314,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     ReaderReport report,
     ReaderViewState state,
   ) {
-    return SafeMarkdownParser.parse(report.markdown)
+    return _getNodes(report.markdown)
         .asMap()
         .entries
         .map(
@@ -266,6 +380,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         return SingleChildScrollView(
           key: ValueKey('reader-table-$index'),
           scrollDirection: Axis.horizontal,
+          physics: const ClampingScrollPhysics(),
           child: Table(
             defaultColumnWidth: const IntrinsicColumnWidth(),
             border: TableBorder.all(color: Theme.of(context).dividerColor),
@@ -636,6 +751,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             child: Center(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
+                physics: const ClampingScrollPhysics(),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
@@ -869,25 +985,85 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return result.replaceAll(RegExp(r' +'), ' ').trim();
   }
 
+  String _signalKeyTitle(String key) {
+    switch (key.toLowerCase()) {
+      case 'problem_statement':
+      case 'problem':
+        return 'Masalah Inti Riset';
+      case 'approach':
+      case 'methodology':
+        return 'Pendekatan & Metode';
+      case 'findings':
+      case 'key_findings':
+      case 'results':
+        return 'Hasil & Temuan Utama';
+      case 'limitations':
+      case 'gaps':
+        return 'Celah & Keterbatasan';
+      case 'contribution':
+      case 'core_contribution':
+        return 'Kontribusi Utama';
+      default:
+        return key.replaceAll('_', ' ').split(' ').map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}').join(' ');
+    }
+  }
+
   Widget _buildSignal(ReaderReport report, ReaderViewState state) {
     if (report.signal.isEmpty) return const SizedBox.shrink();
     final entries = report.signal.entries.toList(growable: false)
       ..sort((left, right) => left.key.compareTo(right.key));
     return Card(
       key: const ValueKey('reader-signal'),
+      elevation: 0,
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      color: Theme.of(context).colorScheme.primaryContainer.withAlpha(25),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Theme.of(context).colorScheme.primary.withAlpha(50)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const Text(
-              'Signal research',
-              style: TextStyle(fontWeight: FontWeight.bold),
+            Row(
+              children: [
+                Icon(Icons.auto_awesome, size: 18, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Sinyal & Ringkasan Riset',
+                    style: TextStyle(
+                      fontSize: 16 * state.fontScale,
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ],
             ),
+            const SizedBox(height: 12),
             ...entries.map(
-              (entry) => Text(
-                '${entry.key}: ${_safeSignalValue(entry.value)}',
-                style: _bodyStyle(state),
+              (entry) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _signalKeyTitle(entry.key),
+                      style: TextStyle(
+                        fontSize: 13 * state.fontScale,
+                        fontWeight: FontWeight.w700,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _safeSignalValue(entry.value),
+                      style: _bodyStyle(state).copyWith(height: 1.45),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -917,23 +1093,41 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Padding(
-          padding: EdgeInsets.only(top: 16, bottom: 4),
-          child: Text(
-            'Evidence',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        Padding(
+          padding: const EdgeInsets.only(top: 20, bottom: 8),
+          child: Row(
+            children: [
+              Icon(Icons.menu_book_outlined, size: 20, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Bukti & Kutipan Rujukan',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
           ),
         ),
         ...report.evidence.map((evidence) {
           final expanded = state.expandedEvidenceId == evidence.id;
+          final cleanId = evidence.id.replaceAll(RegExp(r'^(evidence-|e)'), '');
           return Card(
+            margin: const EdgeInsets.only(bottom: 8),
             child: Column(
               children: <Widget>[
                 ListTile(
                   key: ValueKey('reader-evidence-${evidence.id}'),
-                  title: Text('Evidence ${evidence.id}'),
+                  leading: Icon(
+                    Icons.format_quote_rounded,
+                    color: Theme.of(context).colorScheme.primary.withAlpha(180),
+                  ),
+                  title: Text(
+                    'Rujukan #$cleanId (${evidence.relationLabel})',
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  ),
                   subtitle: Text(
-                    '${evidence.relationLabel} · ${evidence.sourceId}',
+                    'Kutipan teks asli · Bagian ${evidence.sourceId}',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   ),
                   trailing: Icon(
                     expanded ? Icons.expand_less : Icons.expand_more,
@@ -943,12 +1137,29 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 if (expanded)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Text(
-                      evidence.available
-                          ? '“${evidence.quote}”'
-                          : 'Evidence tidak tersedia atau sudah kedaluwarsa.',
-                      key: ValueKey('reader-evidence-content-${evidence.id}'),
-                      style: _bodyStyle(state),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(50),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border(
+                          left: BorderSide(
+                            color: Theme.of(context).colorScheme.primary,
+                            width: 3,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        evidence.available
+                            ? '“${evidence.quote}”'
+                            : 'Evidence tidak tersedia atau sudah kedaluwarsa.',
+                        key: ValueKey('reader-evidence-content-${evidence.id}'),
+                        style: _bodyStyle(state).copyWith(
+                          fontStyle: FontStyle.italic,
+                          fontSize: 14 * state.fontScale,
+                        ),
+                      ),
                     ),
                   ),
               ],

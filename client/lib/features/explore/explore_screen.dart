@@ -212,6 +212,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         const Divider(height: 1),
         Expanded(
           child: ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
             itemCount: result.candidates.length,
             separatorBuilder: (context, index) => const Divider(height: 1),
             itemBuilder: (context, index) {
@@ -250,14 +251,19 @@ class _ExploreScreenState extends State<ExploreScreen> {
                               _ExpandableAbstract(abstractEn: candidate.abstractEn),
                               const SizedBox(height: 8),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(4),
+                                  color: Theme.of(context).colorScheme.primaryContainer.withAlpha(50),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: Theme.of(context).colorScheme.primary.withAlpha(60)),
                                 ),
                                 child: Text(
                                   'arXiv:${candidate.arxivId}',
-                                  style: Theme.of(context).textTheme.labelSmall,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Theme.of(context).colorScheme.primary,
+                                  ),
                                 ),
                               ),
                             ],

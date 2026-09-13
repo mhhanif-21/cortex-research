@@ -124,8 +124,54 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     return MaterialApp(
       title: 'Cortex Research',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF31473A)),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF1E3A2F),
+          primary: const Color(0xFF1E3A2F),
+        ),
         useMaterial3: true,
+        appBarTheme: const AppBarTheme(
+          elevation: 0,
+          scrolledUnderElevation: 1,
+          centerTitle: false,
+          titleTextStyle: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+            color: Color(0xFF1E3A2F),
+          ),
+        ),
+        cardTheme: CardThemeData(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: Colors.grey.withAlpha(50),
+              width: 1,
+            ),
+          ),
+          margin: const EdgeInsets.symmetric(vertical: 6),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.grey.withAlpha(15),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: Colors.grey.withAlpha(60)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: Colors.grey.withAlpha(60)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Color(0xFF1E3A2F), width: 1.5),
+          ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        ),
+        dividerTheme: DividerThemeData(
+          color: Colors.grey.withAlpha(40),
+          thickness: 1,
+        ),
       ),
       initialRoute: widget.initialPath,
       navigatorObservers: widget.navigatorObservers,
