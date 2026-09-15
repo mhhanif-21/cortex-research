@@ -82,7 +82,7 @@ void main() {
     );
     await tester.pump();
     expect(
-      find.text('Figure tidak tersedia: Figure yang belum tersedia.'),
+      find.text('Gambar tidak tersedia: Figure yang belum tersedia.'),
       findsOneWidget,
     );
     expect(

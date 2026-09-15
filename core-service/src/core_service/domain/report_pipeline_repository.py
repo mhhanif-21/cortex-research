@@ -425,7 +425,7 @@ class AsyncpgReportPipelineRepository(ReportPipelineRepository):
             error_reason=row["error_reason"],
             updated_at=row["updated_at"],
             paper_title=str(row["paper_title"]) if row["paper_title"] else None,
-            paper_authors=list(row["paper_authors"]) if row["paper_authors"] else None,
+            paper_authors=_string_list(row["paper_authors"]) if row["paper_authors"] else None,
         )
 
     async def retry_job(

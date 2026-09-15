@@ -122,7 +122,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Tema: dark'), findsOneWidget);
+    expect(find.text('Tema: Gelap'), findsOneWidget);
     expect(find.text(report.title), findsWidgets);
     expect(tester.takeException(), isNull);
     viewModel.dispose();

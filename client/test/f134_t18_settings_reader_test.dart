@@ -316,7 +316,7 @@ void main() {
 
     final readerScroll = find.byType(Scrollable).first;
     final missingFigure = find.text(
-      'Figure tidak tersedia: Missing figure',
+      'Gambar tidak tersedia: Missing figure',
       skipOffstage: false,
     );
     await tester.scrollUntilVisible(

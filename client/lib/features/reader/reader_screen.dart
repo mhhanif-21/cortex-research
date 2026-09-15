@@ -69,12 +69,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Widget build(BuildContext context) {
     final state = viewModel.state;
     if (state.syncState == ReaderSyncState.loading) {
-      return const Scaffold(body: Center(child: Text('Memuat report...')));
+      return const Scaffold(body: Center(child: Text('Memuat laporan...')));
     }
     if (state.syncState == ReaderSyncState.notFound ||
         state.syncState == ReaderSyncState.deleted) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Reader')),
+        appBar: AppBar(title: const Text('Laporan Riset')),
         body: Center(
           child: Text(state.message, key: const ValueKey('reader-status')),
         ),
@@ -92,17 +92,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
       data: _themeData(state.theme),
       child: Scaffold(
         appBar: AppBar(
-          title: Text(report.title),
+          title: Text(report.title, maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: <Widget>[
             IconButton(
               key: const ValueKey('reader-theme'),
-              tooltip: 'Ganti tema reader',
+              tooltip: 'Ganti tema tampilan',
               onPressed: _cycleTheme,
               icon: const Icon(Icons.palette_outlined),
             ),
             IconButton(
               key: const ValueKey('reader-delete'),
-              tooltip: 'Hapus report',
+              tooltip: 'Hapus laporan',
               onPressed: () => _confirmDelete(context),
               icon: const Icon(Icons.delete_outline),
             ),
@@ -110,7 +110,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ),
         body: ListView(
           key: const ValueKey('reader-scroll'),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          addAutomaticKeepAlives: false,
+          padding: EdgeInsets.only(left: 20, right: 20, top: 16, bottom: 16 + MediaQuery.of(context).padding.bottom),
           physics: const AlwaysScrollableScrollPhysics(),
           children: <Widget>[
             Semantics(
@@ -207,7 +208,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Versi report: ${report.pipelineVersion}',
+                  'Versi laporan: ${_humanizePipelineVersion(report.pipelineVersion)}',
                   style: TextStyle(
                     fontSize: 13 * state.fontScale,
                     fontWeight: FontWeight.w600,
@@ -244,15 +245,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
             const SizedBox(height: 4),
             Row(
               children: [
-                Icon(Icons.shield_outlined, size: 13, color: Colors.grey.shade600),
+                Icon(Icons.check_circle, size: 13, color: Colors.green.shade600),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Render tervalidasi: ${report.renderedHtmlHash}',
+                    'Integritas render terverifikasi',
                     style: TextStyle(
-                      fontSize: 11 * state.fontScale,
-                      fontFamily: 'monospace',
-                      color: Colors.grey.shade600,
+                      fontSize: 12 * state.fontScale,
+                      color: Colors.green.shade700,
+                      fontWeight: FontWeight.w500,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -300,7 +301,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
-              'Tema: ${state.theme.name}',
+              'Tema: ${_humanizeTheme(state.theme)}',
               style: TextStyle(fontSize: 12 * state.fontScale),
             ),
           ),
@@ -333,6 +334,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final textStyle = _bodyStyle(state);
     switch (node.type) {
       case SafeMarkdownNodeType.heading:
+        // Skip first H1 to avoid duplicate with body header
+        if (node.level == 1 && index == 0) return const SizedBox.shrink();
         return Padding(
           padding: const EdgeInsets.only(top: 12, bottom: 4),
           child: Text(
@@ -462,39 +465,42 @@ class _ReaderScreenState extends State<ReaderScreen> {
             if (figure.tableRows.isNotEmpty)
               _buildSourceTable(context, figure.tableRows, state),
             if (assetUri != null)
-              Image.network(
-                assetUri.toString(),
-                key: ValueKey('reader-figure-image-${figure.id}'),
-                fit: BoxFit.contain,
-                headers: report.assetRequestHeaders,
-                loadingBuilder: (context, child, progress) {
-                  if (progress == null) return child;
-                  return Semantics(
-                    label: 'Memuat figure ${figure.id}',
-                    child: const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                  );
-                },
-                errorBuilder: (context, error, stackTrace) => Text(
-                  'Figure tidak tersedia atau akses ditolak: ${figure.caption}',
-                  style: _bodyStyle(state),
+              GestureDetector(
+                onTap: () => _showFullScreenImage(context, assetUri, report.assetRequestHeaders, figure.caption),
+                child: Image.network(
+                  assetUri.toString(),
+                  key: ValueKey('reader-figure-image-${figure.id}'),
+                  fit: BoxFit.contain,
+                  headers: report.assetRequestHeaders,
+                  loadingBuilder: (context, child, progress) {
+                    if (progress == null) return child;
+                    return Semantics(
+                      label: 'Memuat gambar...',
+                      child: const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    );
+                  },
+                  errorBuilder: (context, error, stackTrace) => Text(
+                    'Gambar tidak tersedia atau akses ditolak: ${figure.caption}',
+                    style: _bodyStyle(state),
+                  ),
                 ),
               ),
             if (!figure.available &&
                 figure.tableRows.isEmpty &&
                 assetUri == null)
               Text(
-                'Figure tidak tersedia: ${figure.caption}',
+                'Gambar tidak tersedia: ${figure.caption}',
                 style: _bodyStyle(state),
               ),
             if (figure.caption.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  '${figure.id}: ${figure.caption}',
-                  style: _bodyStyle(state).copyWith(
+                child: _buildMathRichText(
+                  figure.caption,
+                  _bodyStyle(state).copyWith(
                     fontWeight: FontWeight.w600,
                     fontSize: 14 * state.fontScale,
                   ),
@@ -513,7 +519,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   ) {
     if (report.figures.isEmpty) return const SizedBox.shrink();
 
-    final inlineVisualIds = SafeMarkdownParser.parse(report.markdown)
+    final inlineVisualIds = _getNodes(report.markdown)
         .where((node) => node.type == SafeMarkdownNodeType.visual)
         .map((node) => node.text.trim().toLowerCase())
         .toSet();
@@ -1153,7 +1159,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       child: Text(
                         evidence.available
                             ? '“${evidence.quote}”'
-                            : 'Evidence tidak tersedia atau sudah kedaluwarsa.',
+                            : 'Kutipan tidak tersedia atau sudah kedaluwarsa.',
                         key: ValueKey('reader-evidence-content-${evidence.id}'),
                         style: _bodyStyle(state).copyWith(
                           fontStyle: FontStyle.italic,
@@ -1202,7 +1208,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       key: const ValueKey('reader-rate'),
       onPressed: () => _showRatingDialog(context),
       icon: const Icon(Icons.star_border),
-      label: Text('Rating: ${report.rating ?? '-'} / 10'),
+      label: Text('Penilaian: ${report.rating ?? '-'} / 10'),
     );
   }
 
@@ -1219,7 +1225,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final rating = await showDialog<int>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Beri rating 1-10'),
+        title: const Text('Beri penilaian 1-10'),
         content: Wrap(
           spacing: 4,
           children: List<int>.generate(10, (index) => index + 1)
@@ -1241,8 +1247,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Hapus report?'),
-        content: const Text('Report akan dihapus dari Library lokal.'),
+        title: const Text('Hapus laporan?'),
+        content: const Text('Laporan akan dihapus dari pustaka lokal.'),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -1257,5 +1263,44 @@ class _ReaderScreenState extends State<ReaderScreen> {
       ),
     );
     if (confirmed == true) await viewModel.deleteReport();
+  }
+
+  String _humanizePipelineVersion(String v) => switch (v) {
+        'html_single_paper_v2' => 'Analisis HTML v2',
+        'legacy' => 'Legacy',
+        _ => v,
+      };
+
+  String _humanizeTheme(ReaderTheme t) => switch (t) {
+        ReaderTheme.light => 'Terang',
+        ReaderTheme.dark => 'Gelap',
+        ReaderTheme.sepia => 'Sepia',
+      };
+
+  void _showFullScreenImage(BuildContext context, Uri imageUri, Map<String, String>? headers, String caption) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog.fullscreen(
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            foregroundColor: Colors.white,
+            title: Text(caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
+          ),
+          body: InteractiveViewer(
+            minScale: 0.5,
+            maxScale: 5.0,
+            child: Center(
+              child: Image.network(
+                imageUri.toString(),
+                headers: headers,
+                fit: BoxFit.contain,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
