@@ -44,7 +44,7 @@ void main() {
       );
 
       await tester.pumpAndSettle();
-      expect(find.text('Today'), findsWidgets);
+      expect(find.text('Hari Ini'), findsWidgets);
       expect(find.text('Daftar paper hari ini'), findsOneWidget);
       expect(
         tester

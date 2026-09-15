@@ -3,6 +3,7 @@
 // this shell owns only allowlisted primary navigation.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../navigation/app_routes.dart';
 
@@ -47,144 +48,158 @@ class PrimaryNavigationShell extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final useRail = constraints.maxWidth >= 840;
-        return Scaffold(
-          body: useRail
-              ? Row(
-                  children: <Widget>[
-                    NavigationRail(
-                      selectedIndex: _selectedIndex,
-                      onDestinationSelected: (index) => _select(context, index),
-                      leading: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          if (onManualArxivRequested != null)
-                            IconButton(
-                              key: const ValueKey('manual-arxiv-entry'),
-                              tooltip: 'Tambah Arxiv',
-                              onPressed: onManualArxivRequested,
-                              icon: const Icon(Icons.add_link),
-                            ),
-                          if (onAuditRequested != null)
-                            IconButton(
-                              key: const ValueKey('audit-entry'),
-                              tooltip: 'Audit',
-                              onPressed: onAuditRequested,
-                              icon: const Icon(Icons.history),
-                            ),
-                          if (onExploreRequested != null)
-                            IconButton(
-                              key: const ValueKey('explore-entry'),
-                              tooltip: 'Jelajahi Paper',
-                              onPressed: onExploreRequested,
-                              icon: const Icon(Icons.explore),
-                            ),
-                          IconButton(
-                            key: const ValueKey('notification-bell'),
-                            tooltip: 'Notifications',
-                            onPressed: onNotificationsRequested,
-                            icon: const Icon(Icons.notifications_outlined),
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (currentPath != AppRoutes.today) {
+              Navigator.of(context).pushReplacementNamed(AppRoutes.today);
+            } else {
+              SystemNavigator.pop();
+            }
+          },
+          child: Scaffold(
+            body: SafeArea(
+              bottom: false,
+              child: useRail
+                  ? Row(
+                      children: <Widget>[
+                        NavigationRail(
+                          selectedIndex: _selectedIndex,
+                          onDestinationSelected: (index) => _select(context, index),
+                          leading: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              if (onManualArxivRequested != null)
+                                IconButton(
+                                  key: const ValueKey('manual-arxiv-entry'),
+                                  tooltip: 'Tambah Arxiv',
+                                  onPressed: onManualArxivRequested,
+                                  icon: const Icon(Icons.add_link),
+                                ),
+                              if (onAuditRequested != null)
+                                IconButton(
+                                  key: const ValueKey('audit-entry'),
+                                  tooltip: 'Riwayat Aktivitas',
+                                  onPressed: onAuditRequested,
+                                  icon: const Icon(Icons.history),
+                                ),
+                              if (onExploreRequested != null)
+                                IconButton(
+                                  key: const ValueKey('explore-entry'),
+                                  tooltip: 'Jelajahi Paper',
+                                  onPressed: onExploreRequested,
+                                  icon: const Icon(Icons.explore),
+                                ),
+                              IconButton(
+                                key: const ValueKey('notification-bell'),
+                                tooltip: 'Notifikasi',
+                                onPressed: onNotificationsRequested,
+                                icon: const Icon(Icons.notifications_outlined),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      labelType: NavigationRailLabelType.all,
-                      destinations: const <NavigationRailDestination>[
-                        NavigationRailDestination(
-                          icon: Icon(Icons.today_outlined),
-                          selectedIcon: Icon(Icons.today),
-                          label: Text('Today'),
+                          labelType: NavigationRailLabelType.all,
+                          destinations: const <NavigationRailDestination>[
+                            NavigationRailDestination(
+                              icon: Icon(Icons.today_outlined),
+                              selectedIcon: Icon(Icons.today),
+                              label: Text('Hari Ini'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.schedule_outlined),
+                              selectedIcon: Icon(Icons.schedule),
+                              label: Text('Tertunda'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.local_library_outlined),
+                              selectedIcon: Icon(Icons.local_library),
+                              label: Text('Pustaka'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.settings_outlined),
+                              selectedIcon: Icon(Icons.settings),
+                              label: Text('Pengaturan'),
+                            ),
+                          ],
                         ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.schedule_outlined),
-                          selectedIcon: Icon(Icons.schedule),
-                          label: Text('Pending'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.local_library_outlined),
-                          selectedIcon: Icon(Icons.local_library),
-                          label: Text('Library'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.settings_outlined),
-                          selectedIcon: Icon(Icons.settings),
-                          label: Text('Settings'),
-                        ),
+                        const VerticalDivider(width: 1),
+                        Expanded(child: child),
                       ],
-                    ),
-                    const VerticalDivider(width: 1),
-                    Expanded(child: child),
-                  ],
-                )
-              : child,
-          bottomNavigationBar: useRail
-              ? null
-              : NavigationBar(
-                  selectedIndex: _selectedIndex,
-                  onDestinationSelected: (index) => _select(context, index),
-                  destinations: const <NavigationDestination>[
-                    NavigationDestination(
-                      key: ValueKey('primary-tab-today'),
-                      icon: Icon(Icons.today_outlined),
-                      selectedIcon: Icon(Icons.today),
-                      label: 'Today',
-                    ),
-                    NavigationDestination(
-                      key: ValueKey('primary-tab-pending'),
-                      icon: Icon(Icons.schedule_outlined),
-                      selectedIcon: Icon(Icons.schedule),
-                      label: 'Pending',
-                    ),
-                    NavigationDestination(
-                      key: ValueKey('primary-tab-library'),
-                      icon: Icon(Icons.local_library_outlined),
-                      selectedIcon: Icon(Icons.local_library),
-                      label: 'Library',
-                    ),
-                    NavigationDestination(
-                      key: ValueKey('primary-tab-settings'),
-                      icon: Icon(Icons.settings_outlined),
-                      selectedIcon: Icon(Icons.settings),
-                      label: 'Settings',
-                    ),
-                  ],
-                ),
-          floatingActionButton: useRail
-              ? null
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    if (onManualArxivRequested != null)
-                      FloatingActionButton.small(
-                        key: const ValueKey('manual-arxiv-entry'),
-                        heroTag: 'manual-arxiv-entry',
-                        tooltip: 'Tambah Arxiv',
-                        onPressed: onManualArxivRequested,
-                        child: const Icon(Icons.add_link),
+                    )
+                  : child,
+            ),
+            bottomNavigationBar: useRail
+                ? null
+                : NavigationBar(
+                    selectedIndex: _selectedIndex,
+                    onDestinationSelected: (index) => _select(context, index),
+                    destinations: const <NavigationDestination>[
+                      NavigationDestination(
+                        key: ValueKey('primary-tab-today'),
+                        icon: Icon(Icons.today_outlined),
+                        selectedIcon: Icon(Icons.today),
+                        label: 'Hari Ini',
                       ),
-                    if (onAuditRequested != null)
-                      FloatingActionButton.small(
-                        key: const ValueKey('audit-entry'),
-                        heroTag: 'audit-entry',
-                        tooltip: 'Audit',
-                        onPressed: onAuditRequested,
-                        child: const Icon(Icons.history),
+                      NavigationDestination(
+                        key: ValueKey('primary-tab-pending'),
+                        icon: Icon(Icons.schedule_outlined),
+                        selectedIcon: Icon(Icons.schedule),
+                        label: 'Tertunda',
                       ),
-                    if (onExploreRequested != null)
-                      FloatingActionButton.small(
-                        key: const ValueKey('explore-entry'),
-                        heroTag: 'explore-entry',
-                        tooltip: 'Jelajahi Paper',
-                        onPressed: onExploreRequested,
-                        child: const Icon(Icons.explore),
+                      NavigationDestination(
+                        key: ValueKey('primary-tab-library'),
+                        icon: Icon(Icons.local_library_outlined),
+                        selectedIcon: Icon(Icons.local_library),
+                        label: 'Pustaka',
                       ),
-                    FloatingActionButton.small(
-                      key: const ValueKey('notification-bell'),
-                      heroTag: 'notification-bell',
-                      tooltip: 'Notifications',
-                      onPressed: onNotificationsRequested,
-                      child: const Icon(Icons.notifications_outlined),
-                    ),
-                  ],
-                ),
+                      NavigationDestination(
+                        key: ValueKey('primary-tab-settings'),
+                        icon: Icon(Icons.settings_outlined),
+                        selectedIcon: Icon(Icons.settings),
+                        label: 'Pengaturan',
+                      ),
+                    ],
+                  ),
+            floatingActionButton: useRail
+                ? null
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (onManualArxivRequested != null)
+                        FloatingActionButton.small(
+                          key: const ValueKey('manual-arxiv-entry'),
+                          heroTag: 'manual-arxiv-entry',
+                          tooltip: 'Tambah Arxiv',
+                          onPressed: onManualArxivRequested,
+                          child: const Icon(Icons.add_link),
+                        ),
+                      if (onAuditRequested != null)
+                        FloatingActionButton.small(
+                          key: const ValueKey('audit-entry'),
+                          heroTag: 'audit-entry',
+                          tooltip: 'Riwayat Aktivitas',
+                          onPressed: onAuditRequested,
+                          child: const Icon(Icons.history),
+                        ),
+                      if (onExploreRequested != null)
+                        FloatingActionButton.small(
+                          key: const ValueKey('explore-entry'),
+                          heroTag: 'explore-entry',
+                          tooltip: 'Jelajahi Paper',
+                          onPressed: onExploreRequested,
+                          child: const Icon(Icons.explore),
+                        ),
+                      FloatingActionButton.small(
+                        key: const ValueKey('notification-bell'),
+                        heroTag: 'notification-bell',
+                        tooltip: 'Notifikasi',
+                        onPressed: onNotificationsRequested,
+                        child: const Icon(Icons.notifications_outlined),
+                      ),
+                    ],
+                  ),
+          ),
         );
       },
     );

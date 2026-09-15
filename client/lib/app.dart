@@ -203,7 +203,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       }
       return const Scaffold(
         body: StatusView(
-          label: 'Login required',
+          label: 'Masuk Diperlukan',
           message: 'Masuk untuk melanjutkan.',
           icon: Icons.login,
         ),
@@ -212,8 +212,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (decision.kind == RouteDecisionKind.notFound) {
       return const Scaffold(
         body: StatusView(
-          label: 'Not found',
-          message: 'This resource is unavailable.',
+          label: 'Tidak Ditemukan',
+          message: 'Halaman ini tidak tersedia.',
           icon: Icons.search_off,
         ),
       );
@@ -275,8 +275,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (decision.path == AppRoutes.accessRevoked) {
       return const Scaffold(
         body: StatusView(
-          label: 'Access revoked',
-          message: 'Workspace access is no longer available.',
+          label: 'Akses Dicabut',
+          message: 'Akses ruang kerja tidak lagi tersedia.',
           icon: Icons.lock_outline,
         ),
       );
@@ -284,8 +284,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (path.startsWith('/export/')) {
       return const Scaffold(
         body: StatusView(
-          label: 'Export ready',
-          message: 'The export is available after authorization.',
+          label: 'Ekspor Siap',
+          message: 'Ekspor tersedia setelah otorisasi.',
           icon: Icons.download_done,
         ),
       );
@@ -355,9 +355,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       if (reportApi == null || metadataFactory == null) {
         return const Scaffold(
           body: StatusView(
-            label: 'Core API unavailable',
+            label: 'Layanan Tidak Tersedia',
             message:
-                'Koneksi report v2 belum dikonfigurasi untuk aplikasi ini.',
+                'Koneksi layanan laporan belum dikonfigurasi untuk aplikasi ini.',
             icon: Icons.cloud_off_outlined,
           ),
         );
@@ -442,8 +442,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     return Scaffold(
       appBar: AppBar(title: Text(_titleFor(path))),
       body: StatusView(
-        label: 'Ready',
-        message: 'The $path baseline is ready for the next task.',
+        label: 'Siap',
+        message: 'Halaman siap digunakan.',
         icon: Icons.check_circle_outline,
       ),
     );
@@ -466,7 +466,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       return _ProfileProvisioningError(
         message:
             widget.loginGateMessage ??
-            'Profil pemilik belum diprovisioning. Hubungi operator aplikasi.',
+            'Profil pemilik belum dikonfigurasi. Hubungi operator aplikasi.',
       );
     }
     return OnboardingScreen(
@@ -548,15 +548,15 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         allowServerScopedResources: widget.productionRuntime != null,
       );
     });
-    Navigator.of(context).pushReplacementNamed(AppRoutes.today);
+    Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.today, (_) => false);
   }
 
   String _titleFor(String path) {
-    if (path == AppRoutes.today) return 'Today';
-    if (path == AppRoutes.library) return 'Library';
-    if (path == AppRoutes.pending) return 'Pending';
-    if (path == AppRoutes.settings) return 'Settings';
-    if (path == AppRoutes.notifications) return 'Notifications';
+    if (path == AppRoutes.today) return 'Hari Ini';
+    if (path == AppRoutes.library) return 'Pustaka';
+    if (path == AppRoutes.pending) return 'Tertunda';
+    if (path == AppRoutes.settings) return 'Pengaturan';
+    if (path == AppRoutes.notifications) return 'Notifikasi';
     if (path == AppRoutes.explore) return 'Jelajahi Paper';
     return 'Cortex Research';
   }
@@ -567,7 +567,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         label: 'Konfigurasi production belum siap',
         message:
             widget.runtimeConfigurationError ??
-            'CORE_API_BASE_URL dan Supabase client configuration diperlukan.',
+            'Konfigurasi koneksi server diperlukan. Hubungi administrator.',
         icon: Icons.settings_outlined,
       ),
     );

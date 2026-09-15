@@ -40,7 +40,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('sign-in')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Today'), findsWidgets);
+    expect(find.text('Hari Ini'), findsWidgets);
     expect(find.text('Daftar paper hari ini'), findsOneWidget);
   });
 
@@ -52,7 +52,7 @@ void main() {
         session: SessionState(isActive: true, isSetupComplete: false),
         initialPath: AppRoutes.today,
         loginGateMessage:
-            'Profil pemilik belum diprovisioning. Hubungi operator aplikasi.',
+            'Profil pemilik belum dikonfigurasi. Hubungi operator aplikasi.',
       ),
     );
     await tester.pumpAndSettle();
@@ -82,19 +82,19 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('primary-tab-pending')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Pending'), findsWidgets);
+    expect(find.textContaining('Tertunda'), findsWidgets);
 
     await tester.tap(find.byKey(const ValueKey('primary-tab-library')));
     await tester.pumpAndSettle();
-    expect(find.text('Library'), findsWidgets);
+    expect(find.text('Pustaka'), findsWidgets);
 
     await tester.tap(find.byKey(const ValueKey('primary-tab-settings')));
     await tester.pumpAndSettle();
-    expect(find.text('Pengaturan'), findsOneWidget);
+    expect(find.text('Pengaturan'), findsWidgets);
 
     await tester.tap(find.byKey(const ValueKey('notification-bell')));
     await tester.pumpAndSettle();
-    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.text('Notifikasi'), findsOneWidget);
   });
 
   testWidgets('wide shell uses a navigation rail', (tester) async {
