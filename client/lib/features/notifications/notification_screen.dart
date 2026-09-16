@@ -59,10 +59,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
     final state = widget.viewModel.state;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Notifications'),
+        title: const Text('Notifikasi'),
         actions: [
           Semantics(
-            label: '${state.unreadCount} notifications unread',
+            label: '${state.unreadCount} notifikasi belum dibaca',
             liveRegion: true,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -104,8 +104,8 @@ class _NotificationTile extends StatelessWidget {
     final stateLabel = event.isRead ? 'read' : 'unread';
     return Semantics(
       button: true,
-      label: '${event.title}. $stateLabel notification.',
-      hint: 'Open notification',
+      label: '${event.title}. Notifikasi $stateLabel.',
+      hint: 'Buka notifikasi',
       child: ListTile(
         key: ValueKey('notification-${event.notificationId}'),
         leading: Icon(

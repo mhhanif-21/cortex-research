@@ -251,7 +251,7 @@ class ReportGenerationViewModel extends ChangeNotifier {
       ReportGenerationStatus.queued =>
         state.nextAttemptAt != null && state.nextAttemptAt!.isAfter(DateTime.now())
             ? 'Dalam antrean: Dijadwalkan diproses pada ${_formatLocalTime(state.nextAttemptAt!)} (jeda antrean).'
-            : 'Dalam antrean (menunggu giliran worker).',
+            : 'Dalam antrean (menunggu giliran).',
       ReportGenerationStatus.running =>
         'Sedang berjalan: memproses dokumen ArXiv...',
       ReportGenerationStatus.retryable =>
@@ -279,6 +279,7 @@ class ReportGenerationViewModel extends ChangeNotifier {
       ? 'Core API belum dapat dihubungi. Coba lagi nanti.'
       : message;
 
+  static int _idempotencyCounter = 0;
   static String _defaultIdempotencyKey() =>
-      'report-v2-${DateTime.now().microsecondsSinceEpoch}';
+      'report-v2-${DateTime.now().microsecondsSinceEpoch}-${++_idempotencyCounter}';
 }

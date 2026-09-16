@@ -82,11 +82,24 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
     if (mounted) setState(() {});
   }
 
+  String _getCleanMessage(ReportGenerationViewState state) {
+    String msg = state.message;
+    if (msg.startsWith('Gagal (')) {
+      return 'Pembuatan laporan terhenti. Silakan coba lagi.';
+    }
+    return msg
+        .replaceAll('diproses oleh worker', 'sedang dianalisis')
+        .replaceAll('menunggu giliran worker', 'menunggu giliran')
+        .replaceAll('Menunggu worker', 'Menunggu Giliran')
+        .replaceAll('Menunggu Worker', 'Menunggu Giliran');
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = viewModel.state;
     final title = state.job?.paperTitle ?? 'Laporan Analisis Riset';
     final authors = state.job?.paperAuthors ?? const <String>[];
+    final cleanMessage = _getCleanMessage(state);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Status Pembuatan Laporan')),
@@ -109,7 +122,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
           const SizedBox(height: 16),
           Semantics(
             liveRegion: true,
-            label: state.message,
+            label: cleanMessage,
             child: Card(
               elevation: 1,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -138,7 +151,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      state.message,
+                      cleanMessage,
                       key: const ValueKey('report-generation-status'),
                       style: const TextStyle(fontSize: 14),
                     ),
@@ -179,14 +192,14 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                   key: const ValueKey('report-generation-regenerate'),
                   onPressed: viewModel.regenerate,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Buat ulang report'),
+                  label: const Text('Buat Ulang Laporan'),
                 )
               else if (state.status == ReportGenerationViewStatus.ready ||
                        state.status == ReportGenerationViewStatus.unavailable)
                 FilledButton(
                   key: const ValueKey('report-generation-submit'),
                   onPressed: viewModel.submit,
-                  child: const Text('Buat report'),
+                  child: const Text('Buat Laporan'),
                 ),
               if (state.canRetryNow)
                 FilledButton.tonalIcon(
@@ -215,7 +228,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                   onPressed: () => Navigator.of(context).pushReplacementNamed(
                     AppRoutes.report(state.job!.reportId!),
                   ),
-                  child: const Text('Buka report'),
+                  child: const Text('Buka Laporan'),
                 ),
             ],
           ),
@@ -239,7 +252,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
     }
 
     final steps = const [
-      ('Antrean', 'Menunggu worker'),
+      ('Antrean', 'Menunggu Giliran'),
       ('Ekstraksi', 'Teks, tabel & rumus'),
       ('Analisis AI', 'Sintesis ilmiah'),
       ('Selesai', 'Laporan siap'),

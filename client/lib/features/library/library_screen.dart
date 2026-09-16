@@ -44,11 +44,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final state = viewModel.state;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Report Library'),
+        title: const Text('Pustaka Laporan'),
         actions: <Widget>[
           IconButton(
             key: const ValueKey('library-refresh-button'),
-            tooltip: 'Refresh library',
+            tooltip: 'Perbarui Pustaka',
             onPressed: viewModel.refresh,
             icon: const Icon(Icons.refresh),
           ),
@@ -64,7 +64,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               controller: _searchController,
               onChanged: viewModel.setKeyword,
               decoration: const InputDecoration(
-                labelText: 'Cari report',
+                labelText: 'Cari laporan',
                 prefixIcon: Icon(Icons.search),
               ),
             ),
@@ -117,7 +117,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Widget _buildContent(BuildContext context, LibraryViewState state) {
     if (state.syncState == LibrarySyncState.loading && state.reports.isEmpty) {
-      return const Text('Memuat library lokal...');
+      return const Text('Memuat pustaka lokal...');
     }
     if (state.reports.isEmpty) {
       return const Card(
@@ -125,7 +125,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         child: Padding(
           padding: EdgeInsets.all(20),
           child: Text(
-            'Tidak ada report yang cocok dengan pencarian atau filter.',
+            'Tidak ada laporan yang cocok dengan pencarian atau filter.',
           ),
         ),
       );
@@ -266,7 +266,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     onPressed: () => Navigator.of(
                       context,
                     ).pushNamed(AppRoutes.report(report.id)),
-                    label: const Text('Buka report'),
+                    label: const Text('Buka Laporan'),
                   ),
                   const Spacer(),
                   TextButton.icon(
@@ -345,7 +345,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             shrinkWrap: true,
             children: <Widget>[
               const Text(
-                'Filter report',
+                'Filter laporan',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               TextField(
@@ -359,7 +359,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 (value) => setSheetState(() => category = value),
               ),
               _dropdown(
-                'Relevance tag',
+                'Tag Relevansi',
                 viewModel.relevanceTags,
                 relevanceTag,
                 (value) => setSheetState(() => relevanceTag = value),
@@ -449,17 +449,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
   String _statusLabel(LibraryViewState state) {
     switch (state.syncState) {
       case LibrarySyncState.loading:
-        return 'Memuat library';
+        return 'Memuat pustaka';
       case LibrarySyncState.stale:
-        return '${state.reports.length} report lokal ditampilkan; refresh berjalan.';
+        return '${state.reports.length} laporan lokal ditampilkan; refresh berjalan.';
       case LibrarySyncState.synced:
         return '${state.reports.length} hasil ditemukan.';
       case LibrarySyncState.offline:
-        return 'Offline - ${state.reports.length} hasil lokal ditampilkan.';
+        return 'Luring - ${state.reports.length} hasil lokal ditampilkan.';
       case LibrarySyncState.failure:
-        return 'Library gagal dimuat: ${state.message}';
+        return 'Pustaka gagal dimuat: ${state.message}';
       case LibrarySyncState.empty:
-        return 'Tidak ada report tersimpan.';
+        return 'Tidak ada laporan tersimpan.';
     }
   }
 

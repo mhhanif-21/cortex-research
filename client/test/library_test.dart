@@ -142,7 +142,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Offline - 3 hasil lokal ditampilkan.'), findsOneWidget);
+      expect(find.text('Luring - 3 hasil lokal ditampilkan.'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const ValueKey('library-search')),
@@ -203,7 +203,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Library'), findsOneWidget);
+    expect(find.text('Pustaka Laporan'), findsOneWidget);
     expect(find.textContaining('hasil ditemukan'), findsOneWidget);
   });
 }

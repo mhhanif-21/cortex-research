@@ -294,7 +294,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
               const SizedBox(width: 16),
               FilledButton(
                 onPressed: selectedCount > 0 ? widget.viewModel.generateSelected : null,
-                child: Text('Generate $selectedCount Paper'),
+                child: Text('Buat Laporan $selectedCount Paper'),
               ),
             ],
           ),
@@ -364,7 +364,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
             onPressed: () {
               Navigator.of(context).pushReplacementNamed(AppRoutes.pending);
             },
-            child: const Text('Lihat Status di Pending'),
+            child: const Text('Lihat Status di Tertunda'),
           ),
           const SizedBox(height: 16),
           OutlinedButton(
@@ -387,7 +387,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
             const SizedBox(height: 24),
             Text('Terjadi Kesalahan', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
-            Text(widget.viewModel.errorMessage, textAlign: TextAlign.center),
+            Text('Terjadi kesalahan saat memproses permintaan. Silakan coba lagi.', textAlign: TextAlign.center),
             const SizedBox(height: 24),
             OutlinedButton(
               onPressed: widget.viewModel.resetToForm,

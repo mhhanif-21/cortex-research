@@ -47,7 +47,7 @@ class _TriageScreenState extends State<TriageScreen> {
   Widget build(BuildContext context) {
     final state = viewModel.state;
     return Scaffold(
-      appBar: AppBar(title: const Text('Triage'), leading: const BackButton()),
+      appBar: AppBar(title: const Text('Tinjauan Paper'), leading: const BackButton()),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
@@ -132,7 +132,7 @@ class _TriageScreenState extends State<TriageScreen> {
             TextButton(
               key: const ValueKey('triage-undo'),
               onPressed: viewModel.undo,
-              child: const Text('Undo'),
+              child: const Text('Urungkan'),
             ),
         ],
       ),

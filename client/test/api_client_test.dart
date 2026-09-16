@@ -58,7 +58,7 @@ void main() {
 
       expect(result.isSuccess, isFalse);
       expect(result.error?.kind, ApiErrorKind.conflict);
-      expect(result.error?.message, 'The request conflicts with newer data.');
+      expect(result.error?.message, 'Permintaan bertentangan dengan data yang lebih baru.');
     },
   );
 }

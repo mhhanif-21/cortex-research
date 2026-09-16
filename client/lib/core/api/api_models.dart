@@ -135,35 +135,35 @@ class ApiError {
       return const ApiError(
         kind: ApiErrorKind.unauthorized,
         statusCode: 401,
-        message: 'Session is no longer valid.',
+        message: 'Sesi Anda telah berakhir. Silakan masuk kembali.',
       );
     }
     if (statusCode == 403) {
       return const ApiError(
         kind: ApiErrorKind.forbidden,
         statusCode: 403,
-        message: 'You do not have access to this resource.',
+        message: 'Anda tidak memiliki akses ke sumber daya ini.',
       );
     }
     if (statusCode == 404) {
       return const ApiError(
         kind: ApiErrorKind.notFound,
         statusCode: 404,
-        message: 'The requested resource is unavailable.',
+        message: 'Sumber daya yang diminta tidak tersedia.',
       );
     }
     if (statusCode == 409) {
       return const ApiError(
         kind: ApiErrorKind.conflict,
         statusCode: 409,
-        message: 'The request conflicts with newer data.',
+        message: 'Permintaan bertentangan dengan data yang lebih baru.',
       );
     }
     if (statusCode >= 500) {
       return const ApiError(
         kind: ApiErrorKind.server,
         statusCode: 500,
-        message: 'The service is temporarily unavailable.',
+        message: 'Layanan sementara tidak tersedia. Silakan coba lagi.',
       );
     }
     if (statusCode == 422 || statusCode == 400) {
@@ -174,13 +174,13 @@ class ApiError {
       return ApiError(
         kind: ApiErrorKind.validation,
         statusCode: 422,
-        message: effectiveMessage ?? 'The request could not be validated.',
+        message: effectiveMessage ?? 'Permintaan tidak dapat divalidasi.',
       );
     }
     return const ApiError(
       kind: ApiErrorKind.unexpected,
       statusCode: 0,
-      message: 'The request could not be completed.',
+      message: 'Permintaan tidak dapat diselesaikan.',
     );
   }
 }

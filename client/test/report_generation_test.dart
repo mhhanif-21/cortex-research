@@ -86,7 +86,7 @@ void main() {
       find.byKey(const ValueKey('reader-pipeline-metadata')),
       findsOneWidget,
     );
-    expect(find.text('Versi report: html_single_paper_v2'), findsOneWidget);
+    expect(find.text('Versi laporan: Analisis HTML v2'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('reader-offline-math-status')),
       findsOneWidget,

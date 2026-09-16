@@ -40,11 +40,11 @@ class _TodayScreenState extends State<TodayScreen> {
     final state = viewModel.state;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Today'),
+        title: const Text('Hari Ini'),
         actions: <Widget>[
           IconButton(
             key: const ValueKey('today-refresh'),
-            tooltip: 'Refresh daftar paper',
+            tooltip: 'Perbarui daftar paper',
             onPressed: state.isRefreshing ? null : viewModel.refresh,
             icon: const Icon(Icons.refresh),
           ),
@@ -84,7 +84,7 @@ class _TodayScreenState extends State<TodayScreen> {
                 children: <Widget>[
                   Icon(_syncIcon(state.syncState)),
                   const SizedBox(width: 8),
-                  Expanded(child: Text('${_syncLabel(state.syncState)}\nProgress triase: $progress')),
+                  Expanded(child: Text('${_syncLabel(state.syncState)}\nProgres triase: $progress')),
                 ],
               ),
             ),
@@ -183,7 +183,7 @@ class _TodayScreenState extends State<TodayScreen> {
       case SyncState.stale:
         return 'Data lokal mungkin tertinggal';
       case SyncState.offline:
-        return 'Offline - data lokal ditampilkan';
+        return 'Luring - data lokal ditampilkan';
       case SyncState.pendingSync:
         return 'Menunggu sinkronisasi';
       case SyncState.conflict:

@@ -47,7 +47,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
       actions: <Widget>[
         IconButton(
           key: const ValueKey('core-today-refresh'),
-          tooltip: 'Refresh',
+          tooltip: 'Perbarui',
           onPressed: _loading ? null : _load,
           icon: const Icon(Icons.refresh),
         ),
@@ -196,7 +196,7 @@ class _CoreTriageWorkflowScreenState extends State<CoreTriageWorkflowScreen> {
       setState(() => _message = 'Masukkan skor minat 1-10, atau gunakan skor proxy.');
       return;
     }
-    setState(() { _busy = true; _message = 'Menyimpan keputusan ke Core...'; });
+    setState(() { _busy = true; _message = 'Menyimpan keputusan...'; });
     final result = await widget.repository.submitTriage(
       paper: paper,
       action: action,
@@ -213,7 +213,7 @@ class _CoreTriageWorkflowScreenState extends State<CoreTriageWorkflowScreen> {
   Future<void> _undo() async {
     final token = _undoToken;
     if (token == null || _busy) return;
-    setState(() { _busy = true; _message = 'Membatalkan keputusan di Core...'; });
+    setState(() { _busy = true; _message = 'Membatalkan keputusan...'; });
     final result = await widget.repository.undoTriage(
       paperId: widget.paperId,
       undoToken: token,
@@ -232,7 +232,7 @@ class _CoreTriageWorkflowScreenState extends State<CoreTriageWorkflowScreen> {
     final result = _result;
     if (result == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     return Scaffold(
-      appBar: AppBar(title: const Text('Triage')),
+      appBar: AppBar(title: const Text('Tinjauan Paper')),
       body: _CoreResultSurface<WorkflowPaper>(
         result: result,
         emptyLabel: 'Paper tidak ditemukan',
@@ -368,7 +368,7 @@ class _CoreTriageWorkflowScreenState extends State<CoreTriageWorkflowScreen> {
                     key: const ValueKey('core-triage-undo'),
                     icon: const Icon(Icons.undo, size: 18),
                     onPressed: _busy ? null : _undo,
-                    label: const Text('Undo'),
+                    label: const Text('Urungkan'),
                   ),
               ],
             ),
@@ -837,13 +837,29 @@ class _CoreAuditScreenState extends State<CoreAuditScreen> {
     });
   }
 
+  String _humanizeEventType(String type) => switch(type) {
+    'triage_accepted' => 'Diterima',
+    'triage_rejected' => 'Ditolak',
+    'triage_deferred' => 'Ditunda',
+    'manual_arxiv_submitted' => 'Pengajuan Manual',
+    'report_complete' => 'Laporan Selesai',
+    'report_failed' => 'Laporan Gagal',
+    'auto_generation' => 'Generasi Otomatis',
+    _ => type.replaceAll('_', ' ').split(' ').map((w) => w.isNotEmpty ? '${w[0].toUpperCase()}${w.substring(1)}' : '').join(' '),
+  };
+
+  String _formatAuditTimestamp(DateTime dt) {
+    const months = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des'];
+    return '${dt.day} ${months[dt.month-1]} ${dt.year}, ${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')} WIB';
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_audit == null || _rejected == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('Audit')),
+      appBar: AppBar(title: const Text('Riwayat Aktivitas')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
@@ -853,9 +869,11 @@ class _CoreAuditScreenState extends State<CoreAuditScreen> {
             emptyLabel: 'Audit kosong',
             emptyMessage: 'Belum ada keputusan triase dalam 30 hari.',
             builder: (records) => Column(
-              children: records.map((record) => ListTile(
-                title: Text(record.eventType),
-                subtitle: Text(record.createdAt.toIso8601String()),
+              children: records.map((record) => Card(
+                child: ListTile(
+                  title: Text(_humanizeEventType(record.eventType)),
+                  subtitle: Text(_formatAuditTimestamp(record.createdAt)),
+                ),
               )).toList(growable: false),
             ),
           ),
@@ -963,7 +981,7 @@ class _CoreResultSurface<T> extends StatelessWidget {
     CoreWorkflowState.unauthorized => 'Sesi diperlukan',
     CoreWorkflowState.validation => 'Input tidak valid',
     CoreWorkflowState.conflict => 'Perubahan memerlukan konfirmasi',
-    CoreWorkflowState.offline => 'Core tidak tersedia',
+    CoreWorkflowState.offline => 'Layanan tidak tersedia',
     CoreWorkflowState.failure => 'Workflow gagal',
     CoreWorkflowState.ready || CoreWorkflowState.empty => '',
   };
@@ -987,6 +1005,6 @@ String _paperSubtitle(WorkflowPaper paper) {
 }
 
 String _messageFor<T>(CoreWorkflowResult<T> result) {
-  if (result.isReady) return 'Perubahan tersimpan di Core.';
+  if (result.isReady) return 'Perubahan berhasil disimpan.';
   return result.message.isEmpty ? 'Permintaan belum dapat diselesaikan.' : result.message;
 }

@@ -69,7 +69,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Progress triase: 1 dari 2 paper selesai ditriase'), findsOneWidget);
+    expect(find.textContaining('Progres triase: 1 dari 2 paper selesai ditriase'), findsOneWidget);
     expect(find.byKey(const ValueKey('paper-${TodayFixtures.firstPaperId}')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('paper-${TodayFixtures.firstPaperId}')));
@@ -112,7 +112,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Offline - data lokal ditampilkan'), findsOneWidget);
+    expect(find.textContaining('Luring - data lokal ditampilkan'), findsOneWidget);
     expect(find.text('Reliable Retrieval for Small Research Teams'), findsOneWidget);
   });
 }

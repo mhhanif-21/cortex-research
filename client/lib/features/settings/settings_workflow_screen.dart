@@ -147,7 +147,7 @@ class _CoreSettingsWorkflowScreenState
       if (!mounted) return;
       setState(() {
         _apply(refreshed);
-        _notice = 'Perubahan tersimpan di Core.';
+        _notice = 'Perubahan berhasil disimpan.';
       });
     } on SettingsWorkflowFailure catch (failure) {
       if (!mounted) return;
@@ -207,7 +207,7 @@ class _CoreSettingsWorkflowScreenState
         actions: <Widget>[
           IconButton(
             key: const ValueKey('settings-reload'),
-            tooltip: 'Muat ulang dari Core',
+            tooltip: 'Muat ulang dari server',
             onPressed: _saving ? null : _load,
             icon: const Icon(Icons.refresh),
           ),
@@ -218,7 +218,7 @@ class _CoreSettingsWorkflowScreenState
         padding: const EdgeInsets.all(16),
         children: <Widget>[
           if (_notice != null || _failure != null) _statusBanner(),
-          _sectionTitle('Jadwal dan quota'),
+          _sectionTitle('Jadwal dan Kuota'),
           Text('Semua waktu menggunakan ${data.settings.timezone}.'),
           const SizedBox(height: 12),
           _textField(_fetchTime, 'Waktu ambil paper', 'settings-fetch-time'),
@@ -237,13 +237,13 @@ class _CoreSettingsWorkflowScreenState
           const SizedBox(height: 12),
           _numberField(
             _minimumReports,
-            'Minimum report (${data.configuration.limits.minReports}-${data.configuration.limits.maxReports})',
+            'Minimum laporan (${data.configuration.limits.minReports}-${data.configuration.limits.maxReports})',
             'settings-min-reports',
           ),
           const SizedBox(height: 12),
           _numberField(
             _maximumReports,
-            'Maksimum report (${data.configuration.limits.minReports}-${data.configuration.limits.maxReports})',
+            'Maksimum laporan (${data.configuration.limits.minReports}-${data.configuration.limits.maxReports})',
             'settings-max-reports',
           ),
           SwitchListTile(
@@ -253,7 +253,7 @@ class _CoreSettingsWorkflowScreenState
             subtitle: Text(
               _trainingHelp
                   ? 'Skor minat dapat diisi secara manual.'
-                  : 'Core akan memakai skor proxy sesuai route yang dikonfigurasi.',
+                  : 'Sistem akan menggunakan skor proxy otomatis sesuai konfigurasi.',
             ),
             value: _trainingHelp,
             onChanged: _saving
@@ -265,7 +265,7 @@ class _CoreSettingsWorkflowScreenState
             child: FilledButton(
               key: const ValueKey('settings-save-server'),
               onPressed: _saving ? null : () => _saveSettings(data),
-              child: const Text('Simpan jadwal dan quota'),
+              child: const Text('Simpan Jadwal dan Kuota'),
             ),
           ),
           const Divider(height: 36),
@@ -406,7 +406,7 @@ class _CoreSettingsWorkflowScreenState
         ),
         const SizedBox(height: 12),
         if (data.configuration.categories.isEmpty)
-          const Text('Belum ada kategori dari Core.')
+          const Text('Belum ada kategori.')
         else
           ...data.configuration.categories.map(
             (category) => ListTile(
@@ -506,18 +506,18 @@ class _CoreSettingsWorkflowScreenState
                   index: index,
                   child: const Icon(Icons.drag_handle),
                 ),
-                title: Text('${index + 1}. ${category?.name ?? categoryId}'),
+                title: Text('${index + 1}. ${category?.name ?? "Kategori #${index + 1}"}'),
                 subtitle: Text(
                   active
                       ? 'Slot aktif harian'
-                      : 'Di luar slot aktif; dapat dipin sementara',
+                      : 'Di luar slot aktif; dapat disematkan sementara',
                 ),
                 trailing: Wrap(
                   children: <Widget>[
                     if (!active)
                       IconButton(
                         key: ValueKey('settings-pin-topic-$categoryId'),
-                        tooltip: 'Pin sementara',
+                        tooltip: 'Sematkan sementara',
                         onPressed: _saving
                             ? null
                             : () => _mutate(
@@ -563,7 +563,7 @@ class _CoreSettingsWorkflowScreenState
             title: Text('${plan.startDate} — ${plan.endDate}'),
             subtitle: Text(
               '${plan.categoryIds.length} topik · '
-              '${plan.generationConfig['min_reports']}-${plan.generationConfig['max_reports']} report',
+              '${plan.generationConfig['min_reports']}-${plan.generationConfig['max_reports']} laporan',
             ),
           ),
         ),
@@ -572,9 +572,9 @@ class _CoreSettingsWorkflowScreenState
         const SizedBox(height: 8),
         _textField(_planEnd, 'Selesai (YYYY-MM-DD)', 'settings-plan-end'),
         const SizedBox(height: 8),
-        _numberField(_planMinimum, 'Minimum report rencana', 'settings-plan-min'),
+        _numberField(_planMinimum, 'Minimum laporan rencana', 'settings-plan-min'),
         const SizedBox(height: 8),
-        _numberField(_planMaximum, 'Maksimum report rencana', 'settings-plan-max'),
+        _numberField(_planMaximum, 'Maksimum laporan rencana', 'settings-plan-max'),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -615,7 +615,7 @@ class _CoreSettingsWorkflowScreenState
       children: <Widget>[
         _sectionTitle('Urutan model Gemini'),
         const Text(
-          'Setiap route memakai tepat empat model allowlisted yang unik. Urutan disimpan per route.',
+          'Setiap rute menggunakan empat model yang diizinkan. Urutan disimpan per rute.',
         ),
         const SizedBox(height: 8),
         ...routes.map((route) => _routeEditor(route)),
@@ -653,7 +653,7 @@ class _CoreSettingsWorkflowScreenState
                 onPressed: _saving
                     ? null
                     : () => _mutate(() => widget.repository.saveModelRoute(route)),
-                child: const Text('Simpan urutan route'),
+                child: const Text('Simpan Urutan Rute'),
               ),
             ),
           ],
@@ -728,7 +728,7 @@ class _CoreSettingsWorkflowScreenState
                           data.activeModelAssignmentVersion,
                         ),
                       ),
-              child: const Text('Rollback model aktif'),
+              child: const Text('Kembalikan model aktif'),
             ),
           ),
       ],
@@ -790,7 +790,7 @@ class _CoreSettingsWorkflowScreenState
         minimum > maximum) {
       setState(
         () => _failure = SettingsWorkflowFailure(
-          'Quota harus berada pada ${limits.minReports}-${limits.maxReports} dan minimum tidak boleh melebihi maksimum.',
+          'Kuota harus berada pada ${limits.minReports}-${limits.maxReports} dan minimum tidak boleh melebihi maksimum.',
         ),
       );
       return;
@@ -830,7 +830,7 @@ class _CoreSettingsWorkflowScreenState
     if (_topicIds.length >= configuration.limits.maxTopics) {
       setState(
         () => _failure = SettingsWorkflowFailure(
-          'Batas ${configuration.limits.maxTopics} topik dari Core telah tercapai.',
+          'Batas ${configuration.limits.maxTopics} topik telah tercapai.',
         ),
       );
       return;
@@ -850,7 +850,7 @@ class _CoreSettingsWorkflowScreenState
     if (configuration.plans.length >= configuration.limits.maxPlans) {
       setState(
         () => _failure = SettingsWorkflowFailure(
-          'Batas ${configuration.limits.maxPlans} rencana dari Core telah tercapai.',
+          'Batas ${configuration.limits.maxPlans} rencana telah tercapai.',
         ),
       );
       return;
@@ -865,7 +865,7 @@ class _CoreSettingsWorkflowScreenState
         _planCategoryIds.isEmpty) {
       setState(
         () => _failure = const SettingsWorkflowFailure(
-          'Isi rentang tanggal, minimal satu topik, dan quota rencana yang valid.',
+          'Isi rentang tanggal, minimal satu topik, dan kuota rencana yang valid.',
         ),
       );
       return;
@@ -913,7 +913,7 @@ class _CoreSettingsWorkflowScreenState
     if (file == null || _manifest.text.trim().isEmpty || _metrics.text.trim().isEmpty) {
       setState(
         () => _failure = const SettingsWorkflowFailure(
-          'Pilih ONNX serta isi manifest dan metrics JSON sebelum upload.',
+          'Pilih ONNX serta isi manifest dan metrics JSON sebelum unggah.',
         ),
       );
       return;

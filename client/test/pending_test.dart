@@ -173,7 +173,7 @@ void main() {
     expect(find.byKey(const ValueKey('pending-job-banner')), findsOneWidget);
     expect(find.text('Coba lagi'), findsOneWidget);
     expect(
-      find.bySemanticsLabel('Generasi report gagal: Upstream belum tersedia.'),
+      find.bySemanticsLabel('Pembuatan laporan gagal: Upstream belum tersedia.'),
       findsOneWidget,
     );
     viewModel.dispose();
@@ -190,7 +190,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Pending ('), findsOneWidget);
+    expect(find.textContaining('Tertunda ('), findsWidgets);
     expect(
       find.text('Reliable Retrieval for Small Research Teams'),
       findsOneWidget,
@@ -240,9 +240,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.text('Sedang Dianalisis'), findsOneWidget);
-    expect(find.text('Lihat Progress'), findsOneWidget);
+    expect(find.text('Lihat Progres'), findsOneWidget);
 
-    await tester.tap(find.text('Lihat Progress'));
+    await tester.tap(find.text('Lihat Progres'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 

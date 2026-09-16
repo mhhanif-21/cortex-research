@@ -280,7 +280,7 @@ void main() {
 
       expect(find.text('Test Paper AI'), findsOneWidget);
       expect(find.text('Cari Lagi'), findsOneWidget);
-      expect(find.textContaining('Generate'), findsOneWidget);
+      expect(find.textContaining('Buat Laporan'), findsOneWidget);
     });
 
     testWidgets('renders empty state when no papers found', (tester) async {

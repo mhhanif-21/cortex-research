@@ -48,7 +48,7 @@ class _PendingScreenState extends State<PendingScreen> {
     final state = viewModel.state;
     return Scaffold(
       appBar: AppBar(
-        title: Text('Pending (${state.papers.length})'),
+        title: Text('Tertunda (${state.papers.length})'),
         actions: <Widget>[
           IconButton(
             key: const ValueKey('pending-refresh-button'),
@@ -146,7 +146,7 @@ class _PendingScreenState extends State<PendingScreen> {
       PendingTab.deferred =>
         'Belum ada paper tertunda. Kembali ke Today untuk meninjau paper.',
       PendingTab.processing =>
-        'Tidak ada paper yang sedang diproses oleh worker saat ini.',
+        'Tidak ada paper yang sedang diproses saat ini.',
       PendingTab.completed =>
         'Belum ada laporan paper yang selesai dibuat.',
     };
@@ -269,7 +269,7 @@ class _PendingScreenState extends State<PendingScreen> {
                 );
               }
             },
-            child: const Text('Lihat Progress'),
+            child: const Text('Lihat Progres'),
           ),
         ],
       );
@@ -333,7 +333,7 @@ class _PendingScreenState extends State<PendingScreen> {
           child: Text(
             isProcessing
                 ? 'Memproses...'
-                : (isRetry ? 'Coba lagi' : 'Generate report'),
+                : (isRetry ? 'Coba lagi' : 'Buat Laporan'),
           ),
         ),
       ],
@@ -399,7 +399,7 @@ class _PendingScreenState extends State<PendingScreen> {
           PendingTab.deferred =>
             '${state.deferredPapers.length} paper menunggu pembuatan laporan.',
           PendingTab.processing =>
-            '${state.processingPapers.length} paper sedang diproses oleh worker.',
+            '${state.processingPapers.length} paper sedang dianalisis.',
           PendingTab.completed =>
             '${state.completedPapers.length} laporan paper telah selesai dibuat.',
         };
@@ -422,15 +422,15 @@ class _PendingScreenState extends State<PendingScreen> {
   String _jobTitle(ReportGenerationState state) {
     switch (state) {
       case ReportGenerationState.idle:
-        return 'Belum ada job';
+        return 'Belum ada tugas';
       case ReportGenerationState.processing:
-        return 'Generasi report diproses';
+        return 'Pembuatan laporan diproses';
       case ReportGenerationState.ready:
-        return 'Generasi report selesai';
+        return 'Pembuatan laporan selesai';
       case ReportGenerationState.quota:
-        return 'Kuota generasi belum tersedia';
+        return 'Kuota pembuatan belum tersedia';
       case ReportGenerationState.failed:
-        return 'Generasi report gagal';
+        return 'Pembuatan laporan gagal';
     }
   }
 
