@@ -1,11 +1,12 @@
-// Purpose: provide the four-area responsive client shell and notification entry.
-// Boundary: feature screens remain responsible for their own typed data state;
-// this shell owns only allowlisted primary navigation.
+// Purpose: provide the four-tab primary shell with top-bar compass + bell icons.
+// Navigation model: 4 tabs (Today/Pending/Library/Settings) via IndexedStack-
+// equivalent; Explore and Notifications are push routes accessible via top bar.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../navigation/app_routes.dart';
+import '../theme/app_theme.dart';
 
 class PrimaryNavigationShell extends StatelessWidget {
   const PrimaryNavigationShell({
@@ -13,17 +14,20 @@ class PrimaryNavigationShell extends StatelessWidget {
     required this.currentPath,
     required this.child,
     required this.onNotificationsRequested,
-    this.onManualArxivRequested,
-    this.onAuditRequested,
     this.onExploreRequested,
+    // Legacy callbacks kept for compat but unused in the new design.
+    // ignore: unused_element
+    this.onManualArxivRequested,
+    // ignore: unused_element
+    this.onAuditRequested,
   });
 
   final String currentPath;
   final Widget child;
   final VoidCallback onNotificationsRequested;
+  final VoidCallback? onExploreRequested;
   final VoidCallback? onManualArxivRequested;
   final VoidCallback? onAuditRequested;
-  final VoidCallback? onExploreRequested;
 
   static const _paths = <String>[
     AppRoutes.today,
@@ -43,6 +47,26 @@ class PrimaryNavigationShell extends StatelessWidget {
     Navigator.of(context).pushReplacementNamed(target);
   }
 
+  String _tabLabel(int index) {
+    return switch (index) {
+      0 => 'Today',
+      1 => 'Pending',
+      2 => 'Library',
+      3 => 'Settings',
+      _ => '',
+    };
+  }
+
+  IconData _tabIcon(int index, {required bool selected}) {
+    return switch (index) {
+      0 => selected ? Icons.today : Icons.today_outlined,
+      1 => selected ? Icons.schedule : Icons.schedule_outlined,
+      2 => selected ? Icons.local_library : Icons.local_library_outlined,
+      3 => selected ? Icons.settings : Icons.settings_outlined,
+      _ => Icons.circle,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -59,149 +83,218 @@ class PrimaryNavigationShell extends StatelessWidget {
             }
           },
           child: Scaffold(
+            backgroundColor: AppColors.background,
             body: SafeArea(
               bottom: false,
               child: useRail
                   ? Row(
                       children: <Widget>[
-                        NavigationRail(
-                          selectedIndex: _selectedIndex,
-                          onDestinationSelected: (index) => _select(context, index),
-                          leading: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              if (onManualArxivRequested != null)
-                                IconButton(
-                                  key: const ValueKey('manual-arxiv-entry'),
-                                  tooltip: 'Tambah Arxiv',
-                                  onPressed: onManualArxivRequested,
-                                  icon: const Icon(Icons.add_link),
-                                ),
-                              if (onAuditRequested != null)
-                                IconButton(
-                                  key: const ValueKey('audit-entry'),
-                                  tooltip: 'Riwayat Aktivitas',
-                                  onPressed: onAuditRequested,
-                                  icon: const Icon(Icons.history),
-                                ),
-                              if (onExploreRequested != null)
-                                IconButton(
-                                  key: const ValueKey('explore-entry'),
-                                  tooltip: 'Jelajahi Paper',
-                                  onPressed: onExploreRequested,
-                                  icon: const Icon(Icons.explore),
-                                ),
-                              IconButton(
-                                key: const ValueKey('notification-bell'),
-                                tooltip: 'Notifikasi',
-                                onPressed: onNotificationsRequested,
-                                icon: const Icon(Icons.notifications_outlined),
-                              ),
-                            ],
-                          ),
-                          labelType: NavigationRailLabelType.all,
-                          destinations: const <NavigationRailDestination>[
-                            NavigationRailDestination(
-                              icon: Icon(Icons.today_outlined),
-                              selectedIcon: Icon(Icons.today),
-                              label: Text('Hari Ini'),
-                            ),
-                            NavigationRailDestination(
-                              icon: Icon(Icons.schedule_outlined),
-                              selectedIcon: Icon(Icons.schedule),
-                              label: Text('Tertunda'),
-                            ),
-                            NavigationRailDestination(
-                              icon: Icon(Icons.local_library_outlined),
-                              selectedIcon: Icon(Icons.local_library),
-                              label: Text('Pustaka'),
-                            ),
-                            NavigationRailDestination(
-                              icon: Icon(Icons.settings_outlined),
-                              selectedIcon: Icon(Icons.settings),
-                              label: Text('Pengaturan'),
-                            ),
-                          ],
+                        _buildRail(context),
+                        const VerticalDivider(
+                          width: 1,
+                          color: AppColors.borderSoft,
                         ),
-                        const VerticalDivider(width: 1),
                         Expanded(child: child),
                       ],
                     )
                   : child,
             ),
-            bottomNavigationBar: useRail
-                ? null
-                : NavigationBar(
-                    selectedIndex: _selectedIndex,
-                    onDestinationSelected: (index) => _select(context, index),
-                    destinations: const <NavigationDestination>[
-                      NavigationDestination(
-                        key: ValueKey('primary-tab-today'),
-                        icon: Icon(Icons.today_outlined),
-                        selectedIcon: Icon(Icons.today),
-                        label: 'Hari Ini',
-                      ),
-                      NavigationDestination(
-                        key: ValueKey('primary-tab-pending'),
-                        icon: Icon(Icons.schedule_outlined),
-                        selectedIcon: Icon(Icons.schedule),
-                        label: 'Tertunda',
-                      ),
-                      NavigationDestination(
-                        key: ValueKey('primary-tab-library'),
-                        icon: Icon(Icons.local_library_outlined),
-                        selectedIcon: Icon(Icons.local_library),
-                        label: 'Pustaka',
-                      ),
-                      NavigationDestination(
-                        key: ValueKey('primary-tab-settings'),
-                        icon: Icon(Icons.settings_outlined),
-                        selectedIcon: Icon(Icons.settings),
-                        label: 'Pengaturan',
-                      ),
-                    ],
-                  ),
-            floatingActionButton: useRail
-                ? null
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      if (onManualArxivRequested != null)
-                        FloatingActionButton.small(
-                          key: const ValueKey('manual-arxiv-entry'),
-                          heroTag: 'manual-arxiv-entry',
-                          tooltip: 'Tambah Arxiv',
-                          onPressed: onManualArxivRequested,
-                          child: const Icon(Icons.add_link),
-                        ),
-                      if (onAuditRequested != null)
-                        FloatingActionButton.small(
-                          key: const ValueKey('audit-entry'),
-                          heroTag: 'audit-entry',
-                          tooltip: 'Riwayat Aktivitas',
-                          onPressed: onAuditRequested,
-                          child: const Icon(Icons.history),
-                        ),
-                      if (onExploreRequested != null)
-                        FloatingActionButton.small(
-                          key: const ValueKey('explore-entry'),
-                          heroTag: 'explore-entry',
-                          tooltip: 'Jelajahi Paper',
-                          onPressed: onExploreRequested,
-                          child: const Icon(Icons.explore),
-                        ),
-                      FloatingActionButton.small(
-                        key: const ValueKey('notification-bell'),
-                        heroTag: 'notification-bell',
-                        tooltip: 'Notifikasi',
-                        onPressed: onNotificationsRequested,
-                        child: const Icon(Icons.notifications_outlined),
-                      ),
-                    ],
-                  ),
+            bottomNavigationBar: useRail ? null : _buildBottomNav(context),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildRail(BuildContext context) {
+    return NavigationRail(
+      selectedIndex: _selectedIndex,
+      onDestinationSelected: (index) => _select(context, index),
+      backgroundColor: AppColors.surface,
+      leading: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const SizedBox(height: 8),
+          if (onExploreRequested != null)
+            _TopBarIconButton(
+              tooltip: 'Explore',
+              icon: Icons.explore_outlined,
+              onPressed: onExploreRequested!,
+            ),
+          _TopBarIconButton(
+            tooltip: 'Notifications',
+            icon: Icons.notifications_outlined,
+            onPressed: onNotificationsRequested,
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+      labelType: NavigationRailLabelType.all,
+      useIndicator: true,
+      indicatorColor: AppColors.surface2,
+      destinations: List.generate(4, (i) {
+        return NavigationRailDestination(
+          icon: Icon(
+            _tabIcon(i, selected: false),
+            color: AppColors.inkSoft,
+          ),
+          selectedIcon: Icon(
+            _tabIcon(i, selected: true),
+            color: AppColors.copper,
+          ),
+          label: Text(_tabLabel(i)),
+        );
+      }),
+    );
+  }
+
+  Widget _buildBottomNav(BuildContext context) {
+    // Top bar is part of the Scaffold AppBar of each screen.
+    // Bottom nav: 4 destinations only.
+    return NavigationBar(
+      selectedIndex: _selectedIndex,
+      onDestinationSelected: (index) => _select(context, index),
+      backgroundColor: AppColors.surface,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.transparent,
+      elevation: 0,
+      height: 64,
+      destinations: List.generate(4, (i) {
+        return NavigationDestination(
+          key: ValueKey('primary-tab-${_tabLabel(i).toLowerCase()}'),
+          icon: Icon(_tabIcon(i, selected: false)),
+          selectedIcon: Icon(_tabIcon(i, selected: true)),
+          label: _tabLabel(i),
+        );
+      }),
+    );
+  }
+}
+
+/// Round icon button used in top bars and navigation rail leading area.
+class _TopBarIconButton extends StatelessWidget {
+  const _TopBarIconButton({
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
+    this.hasNotification = false,
+  });
+
+  final IconData icon;
+  final VoidCallback onPressed;
+  final String? tooltip;
+  final bool hasNotification;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          IconButton(
+            tooltip: tooltip,
+            onPressed: onPressed,
+            icon: Icon(icon, size: 22, color: AppColors.inkSoft),
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.surface2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              minimumSize: const Size(34, 34),
+              maximumSize: const Size(34, 34),
+              padding: EdgeInsets.zero,
+            ),
+          ),
+          if (hasNotification)
+            Positioned(
+              top: -2,
+              right: -2,
+              child: Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(
+                  color: AppColors.terracotta,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.surface, width: 2),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared top-bar widget that all four primary screens use to display
+/// the compass (Explore) and bell (Notifications) icons consistently.
+class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
+  const PrimaryTopBar({
+    super.key,
+    required this.title,
+    this.onExploreRequested,
+    required this.onNotificationsRequested,
+    this.hasUnreadNotification = false,
+    this.bottom,
+    this.actions = const [],
+  });
+
+  final Widget title;
+  final VoidCallback? onExploreRequested;
+  final VoidCallback onNotificationsRequested;
+  final bool hasUnreadNotification;
+  final PreferredSizeWidget? bottom;
+  final List<Widget> actions;
+
+  @override
+  Size get preferredSize =>
+      Size.fromHeight(kToolbarHeight + (bottom?.preferredSize.height ?? 0));
+
+  @override
+  Widget build(BuildContext context) {
+    return AppBar(
+      title: title,
+      backgroundColor: AppColors.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      bottom: bottom,
+      actions: [
+        ...actions,
+        if (onExploreRequested != null)
+          IconButton(
+            key: const ValueKey('explore-entry'),
+            tooltip: 'Explore',
+            onPressed: onExploreRequested,
+            icon: const Icon(Icons.explore_outlined, size: 22),
+          ),
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            IconButton(
+              key: const ValueKey('notification-bell'),
+              tooltip: 'Notifications',
+              onPressed: onNotificationsRequested,
+              icon: const Icon(Icons.notifications_outlined, size: 22),
+            ),
+            if (hasUnreadNotification)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: AppColors.terracotta,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.surface, width: 1.5),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(width: 4),
+      ],
     );
   }
 }

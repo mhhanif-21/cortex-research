@@ -39,6 +39,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   String? _lastParsedMarkdown;
   List<SafeMarkdownNode> _cachedNodes = const [];
+  bool _deleteConfirmPending = false;
 
   List<SafeMarkdownNode> _getNodes(String markdown) {
     if (_lastParsedMarkdown != markdown) {
@@ -69,17 +70,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Widget build(BuildContext context) {
     final state = viewModel.state;
     if (state.syncState == ReaderSyncState.loading) {
-      return const Scaffold(body: Center(child: Text('Memuat laporan...')));
+      return const Scaffold(body: Center(child: Text('Loading report...')));
     }
     if (state.syncState == ReaderSyncState.notFound ||
         state.syncState == ReaderSyncState.deleted) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Laporan Riset')),
+        appBar: AppBar(title: const Text('Research Report')),
         body: Center(
           child: Text(state.message, key: const ValueKey('reader-status')),
         ),
       );
     }
+
     final report = state.report;
     if (report == null) {
       return Scaffold(
@@ -96,16 +98,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
           actions: <Widget>[
             IconButton(
               key: const ValueKey('reader-theme'),
-              tooltip: 'Ganti tema tampilan',
+              tooltip: 'Change reading theme',
               onPressed: _cycleTheme,
               icon: const Icon(Icons.palette_outlined),
             ),
-            IconButton(
-              key: const ValueKey('reader-delete'),
-              tooltip: 'Hapus laporan',
-              onPressed: () => _confirmDelete(context),
-              icon: const Icon(Icons.delete_outline),
-            ),
+            _deleteButton(state),
           ],
         ),
         body: ListView(
@@ -208,7 +205,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Versi laporan: ${_humanizePipelineVersion(report.pipelineVersion)}',
+                  'Report version: ${_humanizePipelineVersion(report.pipelineVersion)}',
                   style: TextStyle(
                     fontSize: 13 * state.fontScale,
                     fontWeight: FontWeight.w600,
@@ -230,8 +227,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
               Expanded(
                 child: Text(
                   report.offlineMathAvailable
-                      ? 'Formula offline tersedia.'
-                      : 'Formula offline tidak tersedia.',
+                      ? 'Offline formulas available.'
+                      : 'Offline formulas not available.',
                   key: const ValueKey('reader-offline-math-status'),
                   style: TextStyle(
                     fontSize: 12 * state.fontScale,
@@ -249,7 +246,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Integritas render terverifikasi',
+                    'Render integrity verified',
                     style: TextStyle(
                       fontSize: 12 * state.fontScale,
                       color: Colors.green.shade700,
@@ -301,7 +298,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
-              'Tema: ${_humanizeTheme(state.theme)}',
+              'Theme: ${_humanizeTheme(state.theme)}',
               style: TextStyle(fontSize: 12 * state.fontScale),
             ),
           ),
@@ -412,7 +409,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           return ListTile(
             key: ValueKey('reader-blocked-link-$index'),
             leading: const Icon(Icons.link_off),
-            title: Text('Tautan diblokir: ${node.text}'),
+            title: Text('Blocked link: ${node.text}'),
           );
         }
         return TextButton(
@@ -475,7 +472,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   loadingBuilder: (context, child, progress) {
                     if (progress == null) return child;
                     return Semantics(
-                      label: 'Memuat gambar...',
+                      label: 'Loading image...',
                       child: const Padding(
                         padding: EdgeInsets.all(16),
                         child: Center(child: CircularProgressIndicator()),
@@ -483,7 +480,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     );
                   },
                   errorBuilder: (context, error, stackTrace) => Text(
-                    'Gambar tidak tersedia atau akses ditolak: ${figure.caption}',
+                    'Image unavailable or access denied: ${figure.caption}',
                     style: _bodyStyle(state),
                   ),
                 ),
@@ -492,7 +489,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 figure.tableRows.isEmpty &&
                 assetUri == null)
               Text(
-                'Gambar tidak tersedia: ${figure.caption}',
+                'Image unavailable: ${figure.caption}',
                 style: _bodyStyle(state),
               ),
             if (figure.caption.isNotEmpty)
@@ -579,7 +576,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Tabel Sumber (geser horizontal untuk melihat data penuh ↔)',
+                  'Source Table (scroll horizontally for full data ↔)',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.outline,
                     fontStyle: FontStyle.italic,
@@ -995,20 +992,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
     switch (key.toLowerCase()) {
       case 'problem_statement':
       case 'problem':
-        return 'Masalah Inti Riset';
+        return 'Core Research Problem';
       case 'approach':
       case 'methodology':
-        return 'Pendekatan & Metode';
+        return 'Approach & Methodology';
       case 'findings':
       case 'key_findings':
       case 'results':
-        return 'Hasil & Temuan Utama';
+        return 'Results & Key Findings';
       case 'limitations':
       case 'gaps':
-        return 'Celah & Keterbatasan';
+        return 'Gaps & Limitations';
       case 'contribution':
       case 'core_contribution':
-        return 'Kontribusi Utama';
+        return 'Core Contribution';
       default:
         return key.replaceAll('_', ' ').split(' ').map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}').join(' ');
     }
@@ -1038,7 +1035,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Sinyal & Ringkasan Riset',
+                    'Research Signals & Summary',
                     style: TextStyle(
                       fontSize: 16 * state.fontScale,
                       fontWeight: FontWeight.bold,
@@ -1084,8 +1081,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       num number => number.toString(),
       bool flag => flag.toString(),
       List<Object?> values => '${values.length} item',
-      Map<Object?, Object?> _ => 'tersedia',
-      _ => 'tidak tersedia',
+      Map<Object?, Object?> _ => 'available',
+      _ => 'unavailable',
     };
     return rendered.length > 160 ? '${rendered.substring(0, 160)}…' : rendered;
   }
@@ -1107,7 +1104,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
-                  'Bukti & Kutipan Rujukan',
+                  'Evidence & Reference Quotes',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -1132,7 +1129,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                   ),
                   subtitle: Text(
-                    'Kutipan teks asli · Bagian ${evidence.sourceId}',
+                    'Original text quote · Section ${evidence.sourceId}',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   ),
                   trailing: Icon(
@@ -1158,8 +1155,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       ),
                       child: Text(
                         evidence.available
-                            ? '“${evidence.quote}”'
-                            : 'Kutipan tidak tersedia atau sudah kedaluwarsa.',
+                            ? '"${evidence.quote}"'
+                            : 'Quote unavailable or expired.',
                         key: ValueKey('reader-evidence-content-${evidence.id}'),
                         style: _bodyStyle(state).copyWith(
                           fontStyle: FontStyle.italic,
@@ -1189,7 +1186,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ? () => widget.externalLinkOpener.open(report.sourceUri)
               : null,
           icon: const Icon(Icons.link),
-          label: Text(sourceAllowed ? 'Buka sumber' : 'Sumber diblokir'),
+          label: Text(sourceAllowed ? 'Open source' : 'Source blocked'),
         ),
         TextButton.icon(
           key: const ValueKey('reader-open-pdf'),
@@ -1197,7 +1194,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ? () => widget.externalLinkOpener.open(report.pdfUri)
               : null,
           icon: const Icon(Icons.picture_as_pdf),
-          label: Text(pdfAllowed ? 'Buka PDF' : 'PDF diblokir'),
+          label: Text(pdfAllowed ? 'Open PDF' : 'PDF blocked'),
         ),
       ],
     );
@@ -1208,7 +1205,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       key: const ValueKey('reader-rate'),
       onPressed: () => _showRatingDialog(context),
       icon: const Icon(Icons.star_border),
-      label: Text('Penilaian: ${report.rating ?? '-'} / 10'),
+      label: Text('Rating: ${report.rating ?? '-'} / 10'),
     );
   }
 
@@ -1225,7 +1222,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final rating = await showDialog<int>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Beri penilaian 1-10'),
+        title: const Text('Rate 1–10'),
         content: Wrap(
           spacing: 4,
           children: List<int>.generate(10, (index) => index + 1)
@@ -1243,21 +1240,51 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (rating != null) await viewModel.rateReport(rating);
   }
 
+  /// Two-tap inline delete: first tap shows confirmation label,
+  /// second tap executes. Resets after 4 seconds if not confirmed.
+  Widget _deleteButton(ReaderViewState state) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: _deleteConfirmPending
+          ? TextButton(
+              key: const ValueKey('reader-delete-confirm'),
+              onPressed: () async {
+                setState(() => _deleteConfirmPending = false);
+                await viewModel.deleteReport();
+              },
+              style: TextButton.styleFrom(foregroundColor: Colors.red.shade400),
+              child: const Text('Confirm delete?'),
+            )
+          : IconButton(
+              key: const ValueKey('reader-delete'),
+              tooltip: 'Delete report',
+              onPressed: () {
+                setState(() => _deleteConfirmPending = true);
+                Future.delayed(const Duration(seconds: 4), () {
+                  if (mounted) setState(() => _deleteConfirmPending = false);
+                });
+              },
+              icon: const Icon(Icons.delete_outline),
+            ),
+    );
+  }
+
   Future<void> _confirmDelete(BuildContext context) async {
+    // Legacy — kept for external callers. Two-tap pattern is preferred.
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Hapus laporan?'),
-        content: const Text('Laporan akan dihapus dari pustaka lokal.'),
+        title: const Text('Delete report?'),
+        content: const Text('The report will be removed from your local library.'),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Batal'),
+            child: const Text('Cancel'),
           ),
           FilledButton(
             key: const ValueKey('reader-confirm-delete'),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Hapus'),
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -1265,15 +1292,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (confirmed == true) await viewModel.deleteReport();
   }
 
+
   String _humanizePipelineVersion(String v) => switch (v) {
-        'html_single_paper_v2' => 'Analisis HTML v2',
+        'html_single_paper_v2' => 'HTML Analysis v2',
         'legacy' => 'Legacy',
         _ => v,
       };
 
   String _humanizeTheme(ReaderTheme t) => switch (t) {
-        ReaderTheme.light => 'Terang',
-        ReaderTheme.dark => 'Gelap',
+        ReaderTheme.light => 'Light',
+        ReaderTheme.dark => 'Dark',
         ReaderTheme.sepia => 'Sepia',
       };
 

@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'core/theme/app_theme.dart';
 import 'features/onboarding/onboarding_controller.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/core_workflows/core_workflow_screens.dart';
@@ -123,56 +124,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Cortex Research',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF1E3A2F),
-          primary: const Color(0xFF1E3A2F),
-        ),
-        useMaterial3: true,
-        appBarTheme: const AppBarTheme(
-          elevation: 0,
-          scrolledUnderElevation: 1,
-          centerTitle: false,
-          titleTextStyle: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.2,
-            color: Color(0xFF1E3A2F),
-          ),
-        ),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: Colors.grey.withAlpha(50),
-              width: 1,
-            ),
-          ),
-          margin: const EdgeInsets.symmetric(vertical: 6),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.grey.withAlpha(15),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: Colors.grey.withAlpha(60)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: Colors.grey.withAlpha(60)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color(0xFF1E3A2F), width: 1.5),
-          ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        ),
-        dividerTheme: DividerThemeData(
-          color: Colors.grey.withAlpha(40),
-          thickness: 1,
-        ),
-      ),
+      theme: AppTheme.dark,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.dark,
       initialRoute: widget.initialPath,
       navigatorObservers: widget.navigatorObservers,
       onGenerateRoute: _generateRoute,
@@ -182,6 +136,25 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   Route<void> _generateRoute(RouteSettings settings) {
     final path = settings.name ?? '/not-found';
     final decision = RouteGuard().resolve(path, _session);
+
+    // Secondary (pushed) screens get iOS-style slide transition.
+    final isSlideRoute =
+        path == AppRoutes.notifications ||
+        path == AppRoutes.explore ||
+        path == AppRoutes.manualArxiv ||
+        path == AppRoutes.audit ||
+        path.startsWith('/today/triage/') ||
+        path.startsWith('/reports/');
+
+    if (isSlideRoute && decision.kind == RouteDecisionKind.allow) {
+      return slideRoute<void>(
+        Builder(
+          builder: (context) =>
+              _buildRouteSurface(context, path, decision, settings.arguments),
+        ),
+      );
+    }
+
     return MaterialPageRoute<void>(
       settings: RouteSettings(
         name: decision.kind == RouteDecisionKind.allow ? path : decision.path,
@@ -203,8 +176,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       }
       return const Scaffold(
         body: StatusView(
-          label: 'Masuk Diperlukan',
-          message: 'Masuk untuk melanjutkan.',
+          label: 'Sign in required',
+          message: 'Please sign in to continue.',
           icon: Icons.login,
         ),
       );
@@ -212,8 +185,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (decision.kind == RouteDecisionKind.notFound) {
       return const Scaffold(
         body: StatusView(
-          label: 'Tidak Ditemukan',
-          message: 'Halaman ini tidak tersedia.',
+          label: 'Not Found',
+          message: 'This page is not available.',
           icon: Icons.search_off,
         ),
       );
@@ -240,10 +213,10 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         timezone: 'Asia/Jakarta',
         fetchTime: '08:00',
         notificationTime: '09:00',
-        goal: 'Memahami perkembangan riset AI',
+        goal: 'Understanding AI research advances',
         topic: 'agentic AI',
         category: 'machine-learning',
-        trainingHelp: true,
+        trainingHelp: false,
       );
       return _buildPrimaryArea(
         context,
@@ -256,6 +229,28 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
             initial: initial,
           ),
           readerPreferences: _readerPreferences,
+          onExploreRequested: widget.productionRuntime == null
+              ? null
+              : () => Navigator.of(context).push(
+                    slideRoute(
+                      ExploreScreen(
+                        viewModel: ExploreViewModel(
+                          repository:
+                              widget.productionRuntime!.exploreRepository,
+                        ),
+                      ),
+                    ),
+                  ),
+          onNotificationsRequested: () => Navigator.of(context).push(
+            slideRoute(
+              NotificationScreen(
+                viewModel: NotificationViewModel(
+                  repository: _notificationRepository,
+                ),
+                session: _session,
+              ),
+            ),
+          ),
         ),
       );
     }
@@ -275,8 +270,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (decision.path == AppRoutes.accessRevoked) {
       return const Scaffold(
         body: StatusView(
-          label: 'Akses Dicabut',
-          message: 'Akses ruang kerja tidak lagi tersedia.',
+          label: 'Access Revoked',
+          message: 'Workspace access is no longer available.',
           icon: Icons.lock_outline,
         ),
       );
@@ -284,8 +279,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (path.startsWith('/export/')) {
       return const Scaffold(
         body: StatusView(
-          label: 'Ekspor Siap',
-          message: 'Ekspor tersedia setelah otorisasi.',
+          label: 'Export Ready',
+          message: 'Export available after authorisation.',
           icon: Icons.download_done,
         ),
       );
@@ -313,6 +308,27 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
                 widget.productionRuntime?.todayRepository ??
                 FakeTodayRepository(),
           ),
+          onExploreRequested: widget.productionRuntime == null
+              ? null
+              : () => Navigator.of(context).push(
+                    slideRoute(
+                      ExploreScreen(
+                        viewModel: ExploreViewModel(
+                          repository:
+                              widget.productionRuntime!.exploreRepository,
+                        ),
+                      ),
+                    ),
+                  ),
+          onNotificationsRequested: () => Navigator.of(context).push(
+            slideRoute(
+              NotificationScreen(
+                viewModel:
+                    NotificationViewModel(repository: _notificationRepository),
+                session: _session,
+              ),
+            ),
+          ),
         ),
       );
     }
@@ -332,6 +348,28 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
                     AppRoutes.reportGenerate(paperId),
                     arguments: jobId,
                   ),
+          onExploreRequested: widget.productionRuntime == null
+              ? null
+              : () => Navigator.of(context).push(
+                    slideRoute(
+                      ExploreScreen(
+                        viewModel: ExploreViewModel(
+                          repository:
+                              widget.productionRuntime!.exploreRepository,
+                        ),
+                      ),
+                    ),
+                  ),
+          onNotificationsRequested: () => Navigator.of(context).push(
+            slideRoute(
+              NotificationScreen(
+                viewModel: NotificationViewModel(
+                  repository: _notificationRepository,
+                ),
+                session: _session,
+              ),
+            ),
+          ),
         ),
       );
     }
@@ -345,6 +383,28 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
                 widget.productionRuntime?.libraryRepository ??
                 FakeLibraryRepository(),
           ),
+          onExploreRequested: widget.productionRuntime == null
+              ? null
+              : () => Navigator.of(context).push(
+                    slideRoute(
+                      ExploreScreen(
+                        viewModel: ExploreViewModel(
+                          repository:
+                              widget.productionRuntime!.exploreRepository,
+                        ),
+                      ),
+                    ),
+                  ),
+          onNotificationsRequested: () => Navigator.of(context).push(
+            slideRoute(
+              NotificationScreen(
+                viewModel: NotificationViewModel(
+                  repository: _notificationRepository,
+                ),
+                session: _session,
+              ),
+            ),
+          ),
         ),
       );
     }
@@ -355,9 +415,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       if (reportApi == null || metadataFactory == null) {
         return const Scaffold(
           body: StatusView(
-            label: 'Layanan Tidak Tersedia',
+            label: 'Service Unavailable',
             message:
-                'Koneksi layanan laporan belum dikonfigurasi untuk aplikasi ini.',
+                'Report service connection has not been configured for this app.',
             icon: Icons.cloud_off_outlined,
           ),
         );
@@ -401,8 +461,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       if (paper == null) {
         return const Scaffold(
           body: StatusView(
-            label: 'Paper tidak ditemukan',
-            message: 'Paper tidak tersedia dalam ruang kerja ini.',
+            label: 'Paper not found',
+            message: 'This paper is not available in the current workspace.',
             icon: Icons.search_off,
           ),
         );
@@ -442,8 +502,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     return Scaffold(
       appBar: AppBar(title: Text(_titleFor(path))),
       body: StatusView(
-        label: 'Siap',
-        message: 'Halaman siap digunakan.',
+        label: 'Ready',
+        message: 'Page is ready.',
         icon: Icons.check_circle_outline,
       ),
     );
@@ -466,7 +526,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       return _ProfileProvisioningError(
         message:
             widget.loginGateMessage ??
-            'Profil pemilik belum dikonfigurasi. Hubungi operator aplikasi.',
+            'Owner profile not yet configured. Contact the app operator.',
       );
     }
     return OnboardingScreen(
@@ -488,16 +548,27 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     return PrimaryNavigationShell(
       currentPath: path,
       onNotificationsRequested: () =>
-          Navigator.of(context).pushNamed(AppRoutes.notifications),
-      onManualArxivRequested: widget.productionRuntime == null
-          ? null
-          : () => Navigator.of(context).pushNamed(AppRoutes.manualArxiv),
-      onAuditRequested: widget.productionRuntime == null
-          ? null
-          : () => Navigator.of(context).pushNamed(AppRoutes.audit),
+          Navigator.of(context).push(
+            slideRoute(
+              NotificationScreen(
+                viewModel: NotificationViewModel(
+                  repository: _notificationRepository,
+                ),
+                session: _session,
+              ),
+            ),
+          ),
       onExploreRequested: widget.productionRuntime == null
           ? null
-          : () => Navigator.of(context).pushNamed(AppRoutes.explore),
+          : () => Navigator.of(context).push(
+                slideRoute(
+                  ExploreScreen(
+                    viewModel: ExploreViewModel(
+                      repository: widget.productionRuntime!.exploreRepository,
+                    ),
+                  ),
+                ),
+              ),
       child: child,
     );
   }
@@ -552,22 +623,22 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   }
 
   String _titleFor(String path) {
-    if (path == AppRoutes.today) return 'Hari Ini';
-    if (path == AppRoutes.library) return 'Pustaka';
-    if (path == AppRoutes.pending) return 'Tertunda';
-    if (path == AppRoutes.settings) return 'Pengaturan';
-    if (path == AppRoutes.notifications) return 'Notifikasi';
-    if (path == AppRoutes.explore) return 'Jelajahi Paper';
+    if (path == AppRoutes.today) return 'Today';
+    if (path == AppRoutes.library) return 'Library';
+    if (path == AppRoutes.pending) return 'Pending';
+    if (path == AppRoutes.settings) return 'Settings';
+    if (path == AppRoutes.notifications) return 'Notifications';
+    if (path == AppRoutes.explore) return 'Explore';
     return 'Cortex Research';
   }
 
   Widget _configurationUnavailable() {
     return Scaffold(
       body: StatusView(
-        label: 'Konfigurasi production belum siap',
+        label: 'Production configuration not ready',
         message:
             widget.runtimeConfigurationError ??
-            'Konfigurasi koneksi server diperlukan. Hubungi administrator.',
+            'Server connection configuration required. Contact your administrator.',
         icon: Icons.settings_outlined,
       ),
     );
@@ -584,7 +655,7 @@ class _ProfileProvisioningError extends StatelessWidget {
     return Scaffold(
       body: StatusView(
         key: const ValueKey('profile-provisioning-error'),
-        label: 'Profil belum siap',
+        label: 'Profile not ready',
         message: message,
         icon: Icons.account_circle_outlined,
       ),
