@@ -1,9 +1,15 @@
-// Purpose: render the report reader using the safe Markdown subset and typed actions.
+// Purpose: render the report reader matching cortex-reader-premium.html prototype.
+// Features: 60/120fps virtualization via CustomScrollView + RepaintBoundary,
+// Source Serif 4 typography, hairline reading progress, auto-hiding floating chrome,
+// interactive 10-tick rating, Table of Contents modal sheet, Appearance (Aa) modal sheet.
 // Security boundary: only allowlisted links receive an action; Markdown is never interpreted as HTML.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
+import 'package:google_fonts/google_fonts.dart';
 
+import '../../core/theme/app_theme.dart';
 import 'reader_models.dart';
 import 'reader_preferences.dart';
 import 'reader_view_model.dart';
@@ -37,6 +43,11 @@ class ReaderScreen extends StatefulWidget {
 class _ReaderScreenState extends State<ReaderScreen> {
   ReaderViewModel get viewModel => widget.viewModel;
 
+  late final ScrollController _scrollController;
+  double _readingProgress = 0.0;
+  bool _chromeVisible = true;
+  double _lastScrollOffset = 0.0;
+
   String? _lastParsedMarkdown;
   List<SafeMarkdownNode> _cachedNodes = const [];
   bool _deleteConfirmPending = false;
@@ -52,274 +63,592 @@ class _ReaderScreenState extends State<ReaderScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController = ScrollController();
+    _scrollController.addListener(_onScroll);
     viewModel.addListener(_onStateChanged);
     viewModel.load();
   }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     viewModel.removeListener(_onStateChanged);
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final max = _scrollController.position.maxScrollExtent;
+    final offset = _scrollController.offset;
+    if (max > 0) {
+      final progress = (offset / max).clamp(0.0, 1.0);
+      if ((progress - _readingProgress).abs() > 0.005) {
+        setState(() => _readingProgress = progress);
+      }
+    }
+
+    final dy = offset - _lastScrollOffset;
+    if (offset < 40) {
+      if (!_chromeVisible) setState(() => _chromeVisible = true);
+    } else if (dy > 8 && _chromeVisible) {
+      setState(() => _chromeVisible = false);
+    } else if (dy < -8 && !_chromeVisible) {
+      setState(() => _chromeVisible = true);
+    }
+    _lastScrollOffset = offset;
   }
 
   void _onStateChanged() {
     if (mounted) setState(() {});
   }
 
+  ReaderThemeTokens _tokens(ReaderTheme theme) =>
+      ReaderThemeTokens.forTheme(theme);
+
+  int _estimateReadingTimeMinutes(String text) {
+    final words = text.trim().split(RegExp(r'\s+')).length;
+    return (words / 200).ceil().clamp(1, 120);
+  }
+
+  void _scrollToRating() {
+    if (!_scrollController.hasClients) return;
+    _scrollController.animateTo(
+      _scrollController.position.maxScrollExtent,
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _scrollToHeading(int headingIndex, int totalNodes) {
+    if (!_scrollController.hasClients) return;
+    final max = _scrollController.position.maxScrollExtent;
+    final targetOffset = (headingIndex / (totalNodes == 0 ? 1 : totalNodes)) * max;
+    _scrollController.animateTo(
+      targetOffset.clamp(0.0, max),
+      duration: const Duration(milliseconds: 500),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = viewModel.state;
+    final tokens = _tokens(state.theme);
+
     if (state.syncState == ReaderSyncState.loading) {
-      return const Scaffold(body: Center(child: Text('Loading report...')));
+      return Theme(
+        data: _themeData(state.theme),
+        child: Scaffold(
+          backgroundColor: tokens.background,
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: tokens.accent),
+                const SizedBox(height: 16),
+                Text(
+                  'Loading report…',
+                  style: GoogleFonts.ibmPlexMono(
+                    fontSize: 13,
+                    color: tokens.textSoft,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
     }
+
     if (state.syncState == ReaderSyncState.notFound ||
         state.syncState == ReaderSyncState.deleted) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Research Report')),
-        body: Center(
-          child: Text(state.message, key: const ValueKey('reader-status')),
+      return Theme(
+        data: _themeData(state.theme),
+        child: Scaffold(
+          backgroundColor: tokens.background,
+          appBar: AppBar(
+            backgroundColor: tokens.surface,
+            foregroundColor: tokens.text,
+            elevation: 0,
+            title: Text(
+              'Research Report',
+              style: GoogleFonts.sourceSerif4(color: tokens.text),
+            ),
+          ),
+          body: Center(
+            child: Text(
+              state.message,
+              key: const ValueKey('reader-status'),
+              style: GoogleFonts.ibmPlexMono(
+                fontSize: 13,
+                color: tokens.textSoft,
+              ),
+            ),
+          ),
         ),
       );
     }
 
     final report = state.report;
     if (report == null) {
-      return Scaffold(
-        body: Center(
-          child: Text(state.message, key: const ValueKey('reader-status')),
+      return Theme(
+        data: _themeData(state.theme),
+        child: Scaffold(
+          backgroundColor: tokens.background,
+          body: Center(
+            child: Text(
+              state.message,
+              key: const ValueKey('reader-status'),
+              style: GoogleFonts.ibmPlexMono(
+                fontSize: 13,
+                color: tokens.textSoft,
+              ),
+            ),
+          ),
         ),
       );
     }
+
+    final nodes = _getNodes(report.markdown);
+    final readMinutes = _estimateReadingTimeMinutes(report.markdown);
+
     return Theme(
       data: _themeData(state.theme),
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(report.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          actions: <Widget>[
-            IconButton(
-              key: const ValueKey('reader-theme'),
-              tooltip: 'Change reading theme',
-              onPressed: _cycleTheme,
-              icon: const Icon(Icons.palette_outlined),
-            ),
-            _deleteButton(state),
-          ],
-        ),
-        body: ListView(
-          key: const ValueKey('reader-scroll'),
-          addAutomaticKeepAlives: false,
-          padding: EdgeInsets.only(left: 20, right: 20, top: 16, bottom: 16 + MediaQuery.of(context).padding.bottom),
-          physics: const AlwaysScrollableScrollPhysics(),
+        backgroundColor: tokens.background,
+        body: Stack(
           children: <Widget>[
-            Semantics(
-              header: true,
-              child: Text(
-                report.title,
-                style: TextStyle(
-                  fontSize: 24 * state.fontScale,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                  height: 1.3,
+            // ─── Virtualized Scroll View ───────────────────────────────────
+            CustomScrollView(
+              key: const ValueKey('reader-scroll'),
+              controller: _scrollController,
+              cacheExtent: 1200,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: <Widget>[
+                // Spacing under top chrome
+                const SliverToBoxAdapter(child: SizedBox(height: 84)),
+
+                // Article Header (Kicker, Title, Byline, Divider, Pipeline Info)
+                SliverToBoxAdapter(
+                  child: _buildHeader(report, state, tokens),
                 ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(Icons.person_outline, size: 16, color: Colors.grey.shade600),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    report.authors,
-                    style: TextStyle(
-                      fontSize: 14 * state.fontScale,
-                      color: Colors.grey.shade700,
-                      fontWeight: FontWeight.w500,
-                    ),
+
+                // Markdown Nodes (Virtual list with RepaintBoundary)
+                SliverList.builder(
+                  itemCount: nodes.length,
+                  itemBuilder: (ctx, i) => RepaintBoundary(
+                    key: ValueKey('rb-$i'),
+                    child: _buildNode(ctx, report, i, nodes[i], state, tokens),
                   ),
                 ),
+
+                // Figures
+                SliverToBoxAdapter(
+                  child: _buildFigures(context, report, state, tokens),
+                ),
+
+                // Signals Summary
+                SliverToBoxAdapter(
+                  child: _buildSignal(report, state, tokens),
+                ),
+
+                // Evidence Quotes
+                SliverToBoxAdapter(
+                  child: _buildEvidence(context, report, state, tokens),
+                ),
+
+                // Source Actions
+                if (report.sourceUri.isNotEmpty || report.pdfUri.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: _buildSourceActions(context, report, tokens),
+                  ),
+
+                // Interactive 10-tick Rating Section (.r-end from prototype)
+                SliverToBoxAdapter(
+                  child: _buildRatingSection(context, report, tokens),
+                ),
+
+                // Spacing under bottom floating pill
+                const SliverPadding(padding: EdgeInsets.only(bottom: 120)),
               ],
             ),
-            if (state.message.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  state.message,
-                  key: const ValueKey('reader-status'),
-                  semanticsLabel: state.message,
-                  style: TextStyle(
-                    fontSize: 13 * state.fontScale,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
+
+            // ─── Top Chrome: Floating bar + 2.5px Hairline Progress ─────────
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: AnimatedSlide(
+                duration: const Duration(milliseconds: 280),
+                curve: const Cubic(0.32, 0.72, 0.0, 1.0),
+                offset: _chromeVisible ? Offset.zero : const Offset(0, -1.2),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildTopChrome(report, state, tokens, readMinutes),
+                    _buildProgressHairline(tokens),
+                  ],
                 ),
-              )
-            else
-              Text(
-                '',
-                key: const ValueKey('reader-status'),
-                style: const TextStyle(fontSize: 0),
               ),
-            _buildPipelineMetadata(report, state),
-            _buildReaderControls(context, state),
-            const Divider(),
-            ..._buildMarkdown(context, report, state),
-            _buildFigures(context, report, state),
-            _buildSignal(report, state),
-            _buildEvidence(context, report, state),
-            if (report.sourceUri.isNotEmpty || report.pdfUri.isNotEmpty)
-              _buildSourceActions(context, report),
-            _buildRatingAction(context, report),
+            ),
+
+            // ─── Bottom Chrome: Floating Pill Navigation ───────────────────
+            Positioned(
+              left: 20,
+              right: 20,
+              bottom: 24,
+              child: AnimatedSlide(
+                duration: const Duration(milliseconds: 280),
+                curve: const Cubic(0.32, 0.72, 0.0, 1.0),
+                offset: _chromeVisible ? Offset.zero : const Offset(0, 1.6),
+                child: _buildBottomChrome(context, state, tokens, nodes),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  ThemeData _themeData(ReaderTheme theme) {
-    return ReaderThemeTokens.forTheme(theme).apply();
+  // ─── Top Chrome (.chrome-top) ───────────────────────────────────────────────
+
+  Widget _buildTopChrome(
+    ReaderReport report,
+    ReaderViewState state,
+    ReaderThemeTokens tokens,
+    int readMinutes,
+  ) {
+    return Container(
+      padding: EdgeInsets.only(
+        top: MediaQuery.of(context).padding.top + 6,
+        bottom: 8,
+        left: 12,
+        right: 12,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.surface.withAlpha(240),
+        border: Border(
+          bottom: BorderSide(color: tokens.border.withAlpha(80), width: 1),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(40),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: <Widget>[
+          // Back button
+          IconButton(
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+            color: tokens.text,
+            tooltip: 'Back',
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(width: 4),
+
+          // Reading time & paper ID badge
+          Expanded(
+            child: Text(
+              '≈ $readMinutes min read · ${report.id}',
+              style: GoogleFonts.ibmPlexMono(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: tokens.textSoft,
+                letterSpacing: 0.2,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+
+          // Delete action (two-tap)
+          _deleteButton(state, tokens),
+        ],
+      ),
+    );
   }
 
-  TextStyle _bodyStyle(ReaderViewState state) =>
-      TextStyle(fontSize: 16 * state.fontScale, height: 1.5);
-
-  Widget _buildPipelineMetadata(ReaderReport report, ReaderViewState state) {
-    if (report.pipelineVersion == 'legacy') return const SizedBox.shrink();
+  Widget _buildProgressHairline(ReaderThemeTokens tokens) {
     return Container(
-      key: const ValueKey('reader-pipeline-metadata'),
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(80),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: Theme.of(context).colorScheme.outlineVariant.withAlpha(70),
-          width: 1,
+      height: 2.5,
+      width: double.infinity,
+      color: tokens.border.withAlpha(40),
+      alignment: Alignment.centerLeft,
+      child: FractionallySizedBox(
+        widthFactor: _readingProgress,
+        child: Container(
+          height: 2.5,
+          color: tokens.accent,
         ),
       ),
+    );
+  }
+
+  // ─── Bottom Chrome (.chrome-bottom) ────────────────────────────────────────
+
+  Widget _buildBottomChrome(
+    BuildContext context,
+    ReaderViewState state,
+    ReaderThemeTokens tokens,
+    List<SafeMarkdownNode> nodes,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: tokens.surface.withAlpha(245),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: tokens.border.withAlpha(140), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(70),
+            blurRadius: 28,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Row(
+        key: const ValueKey('reader-controls'),
+        children: <Widget>[
+          // 1. Table of Contents
+          Expanded(
+            child: _PillAction(
+              icon: Icons.format_list_bulleted_rounded,
+              label: 'Contents',
+              color: tokens.textSoft,
+              onTap: () => _showTocSheet(context, nodes, tokens),
+            ),
+          ),
+
+          // 2. Appearance (Aa)
+          Expanded(
+            child: _PillAction(
+              customIcon: Text(
+                'Aa',
+                style: GoogleFonts.sourceSerif4(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: tokens.text,
+                  height: 1,
+                ),
+              ),
+              label: 'Appearance',
+              color: tokens.textSoft,
+              onTap: () => _showAppearanceSheet(context, state, tokens),
+            ),
+          ),
+
+          // 3. Rate / Nilai
+          Expanded(
+            child: _PillAction(
+              icon: Icons.star_outline_rounded,
+              label: 'Rate',
+              color: tokens.textSoft,
+              onTap: _scrollToRating,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── Header (.r-article top) ───────────────────────────────────────────────
+
+  Widget _buildHeader(
+    ReaderReport report,
+    ReaderViewState state,
+    ReaderThemeTokens tokens,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 16, 22, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          // Kicker: Colored category dot + category / date
           Row(
             children: [
-              Icon(Icons.verified, size: 15, color: Theme.of(context).colorScheme.primary),
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: tokens.accent,
+                  shape: BoxShape.circle,
+                ),
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Report version: ${_humanizePipelineVersion(report.pipelineVersion)}',
-                  style: TextStyle(
-                    fontSize: 13 * state.fontScale,
+                  'RESEARCH REPORT · ${report.id.toUpperCase()}',
+                  style: GoogleFonts.ibmPlexMono(
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.primary,
+                    letterSpacing: 0.6,
+                    color: tokens.textSoft,
                   ),
+                ),
+              ),
+              Text(
+                'Tema: ${_humanizeTheme(state.theme)}',
+                style: GoogleFonts.ibmPlexMono(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w500,
+                  color: tokens.textSoft,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Icon(
-                report.offlineMathAvailable ? Icons.check_circle_outline : Icons.info_outline,
-                size: 14,
-                color: report.offlineMathAvailable ? Colors.green.shade700 : Colors.amber.shade800,
+          const SizedBox(height: 14),
+
+          // Title (.r-title)
+          Semantics(
+            header: true,
+            child: Text(
+              report.title,
+              style: GoogleFonts.sourceSerif4(
+                fontSize: 26 * state.fontScale,
+                fontWeight: FontWeight.w600,
+                color: tokens.text,
+                letterSpacing: -0.4,
+                height: 1.25,
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  report.offlineMathAvailable
-                      ? 'Offline formulas available.'
-                      : 'Offline formulas not available.',
-                  key: const ValueKey('reader-offline-math-status'),
-                  style: TextStyle(
-                    fontSize: 12 * state.fontScale,
-                    color: Theme.of(context).textTheme.bodySmall?.color,
-                  ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Authors byline (.r-byline)
+          Text(
+            report.authors,
+            style: GoogleFonts.ibmPlexSans(
+              fontSize: 13.5,
+              color: tokens.textSoft,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // Hairline divider (.r-rule)
+          Divider(color: tokens.border, height: 1, thickness: 1),
+          const SizedBox(height: 14),
+
+          // Pipeline metadata accordion (.reader-pipeline-metadata)
+          if (report.pipelineVersion != 'legacy')
+            _buildPipelineMetadata(report, state, tokens),
+
+          // Status feedback
+          if (state.message.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                state.message,
+                key: const ValueKey('reader-status'),
+                semanticsLabel: state.message,
+                style: GoogleFonts.ibmPlexMono(
+                  fontSize: 12,
+                  color: tokens.accent,
                 ),
               ),
-            ],
+            )
+          else
+            Text(
+              '',
+              key: const ValueKey('reader-status'),
+              style: const TextStyle(fontSize: 0),
+            ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPipelineMetadata(
+    ReaderReport report,
+    ReaderViewState state,
+    ReaderThemeTokens tokens,
+  ) {
+    return Container(
+      key: const ValueKey('reader-pipeline-metadata'),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tokens.border, width: 1),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+          initiallyExpanded: false,
+          leading: Icon(Icons.info_outline, size: 16, color: tokens.textSoft),
+          title: Text(
+            'Report info · ${_humanizePipelineVersion(report.pipelineVersion)}',
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: tokens.textSoft,
+            ),
           ),
-          if (report.renderedHtmlHash != null) ...[
-            const SizedBox(height: 4),
+          children: <Widget>[
             Row(
-              children: [
-                Icon(Icons.check_circle, size: 13, color: Colors.green.shade600),
-                const SizedBox(width: 6),
+              children: <Widget>[
+                Icon(
+                  report.offlineMathAvailable
+                      ? Icons.check_circle_outline
+                      : Icons.info_outline,
+                  size: 14,
+                  color: report.offlineMathAvailable
+                      ? AppColors.sage
+                      : AppColors.copper,
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Render integrity verified',
-                    style: TextStyle(
-                      fontSize: 12 * state.fontScale,
-                      color: Colors.green.shade700,
-                      fontWeight: FontWeight.w500,
+                    report.offlineMathAvailable
+                        ? 'Offline formulas available.'
+                        : 'Offline formulas not available.',
+                    key: const ValueKey('reader-offline-math-status'),
+                    style: GoogleFonts.ibmPlexMono(
+                      fontSize: 11.5,
+                      color: tokens.textSoft,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
             ),
+            if (report.renderedHtmlHash != null) ...<Widget>[
+              const SizedBox(height: 6),
+              Row(
+                children: <Widget>[
+                  Icon(Icons.verified_outlined, size: 14, color: AppColors.sage),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Render integrity verified',
+                    style: GoogleFonts.ibmPlexMono(
+                      fontSize: 11.5,
+                      color: AppColors.sage,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildReaderControls(BuildContext context, ReaderViewState state) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Wrap(
-        key: const ValueKey('reader-controls'),
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 4,
-        children: <Widget>[
-          OutlinedButton(
-            key: const ValueKey('reader-font-decrease'),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              minimumSize: const Size(34, 30),
-            ),
-            onPressed: () => viewModel.setFontScale(state.fontScale - 0.25),
-            child: const Text('A-'),
-          ),
-          OutlinedButton(
-            key: const ValueKey('reader-font-increase'),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              minimumSize: const Size(34, 30),
-            ),
-            onPressed: () => viewModel.setFontScale(state.fontScale + 0.25),
-            child: const Text('A+'),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(90),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              'Theme: ${_humanizeTheme(state.theme)}',
-              style: TextStyle(fontSize: 12 * state.fontScale),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  // ─── Typography & Node Builders ────────────────────────────────────────────
 
-  List<Widget> _buildMarkdown(
-    BuildContext context,
-    ReaderReport report,
-    ReaderViewState state,
-  ) {
-    return _getNodes(report.markdown)
-        .asMap()
-        .entries
-        .map(
-          (entry) => _buildNode(context, report, entry.key, entry.value, state),
-        )
-        .toList(growable: false);
-  }
+  TextStyle _bodyStyle(ReaderViewState state, ReaderThemeTokens tokens) =>
+      GoogleFonts.sourceSerif4(
+        fontSize: 17 * state.fontScale,
+        height: 1.75,
+        letterSpacing: 0.01,
+        color: tokens.text,
+      );
 
   Widget _buildNode(
     BuildContext context,
@@ -327,317 +656,269 @@ class _ReaderScreenState extends State<ReaderScreen> {
     int index,
     SafeMarkdownNode node,
     ReaderViewState state,
+    ReaderThemeTokens tokens,
   ) {
-    final textStyle = _bodyStyle(state);
+    final textStyle = _bodyStyle(state, tokens);
     switch (node.type) {
       case SafeMarkdownNodeType.heading:
-        // Skip first H1 to avoid duplicate with body header
         if (node.level == 1 && index == 0) return const SizedBox.shrink();
+        final hSize = switch (node.level) {
+          1 => 24.0,
+          2 => 20.0,
+          3 => 17.0,
+          _ => 15.0,
+        };
+
         return Padding(
-          padding: const EdgeInsets.only(top: 12, bottom: 4),
-          child: Text(
-            node.text,
-            key: ValueKey('reader-heading-$index'),
-            style: TextStyle(
-              fontSize: (22 - node.level).clamp(16, 22) * state.fontScale,
-              fontWeight: FontWeight.bold,
-            ),
+          padding: EdgeInsets.only(
+            top: node.level <= 2 ? 32 : 22,
+            bottom: 8,
+            left: 22,
+            right: 22,
           ),
-        );
-      case SafeMarkdownNodeType.paragraph:
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
-          child: _buildMathRichText(
-            node.text,
-            textStyle,
-            key: ValueKey('reader-paragraph-$index'),
-          ),
-        );
-      case SafeMarkdownNodeType.bullet:
-        return ListTile(
-          dense: true,
-          leading: const Text('•'),
-          title: _buildMathRichText(node.text, textStyle),
-        );
-      case SafeMarkdownNodeType.numbered:
-        return ListTile(
-          dense: true,
-          leading: const Icon(Icons.format_list_numbered),
-          title: _buildMathRichText(node.text, textStyle),
-        );
-      case SafeMarkdownNodeType.code:
-        return Card(
-          key: ValueKey('reader-code-$index'),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: SelectableText(
-              node.text,
-              style: const TextStyle(fontFamily: 'monospace'),
-            ),
-          ),
-        );
-      case SafeMarkdownNodeType.table:
-        return SingleChildScrollView(
-          key: ValueKey('reader-table-$index'),
-          scrollDirection: Axis.horizontal,
-          physics: const ClampingScrollPhysics(),
-          child: Table(
-            defaultColumnWidth: const IntrinsicColumnWidth(),
-            border: TableBorder.all(color: Theme.of(context).dividerColor),
-            children: node.rows
-                .map(
-                  (row) => TableRow(
-                    children: row
-                        .map(
-                          (cell) => Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: _buildMathRichText(cell, textStyle),
-                          ),
-                        )
-                        .toList(growable: false),
-                  ),
-                )
-                .toList(growable: false),
-          ),
-        );
-      case SafeMarkdownNodeType.visual:
-        final figure = _findFigure(report, node.text);
-        if (figure == null) return const SizedBox.shrink();
-        return _buildSingleFigureCard(context, report, figure, state);
-      case SafeMarkdownNodeType.link:
-        if (!node.safe) {
-          return ListTile(
-            key: ValueKey('reader-blocked-link-$index'),
-            leading: const Icon(Icons.link_off),
-            title: Text('Blocked link: ${node.text}'),
-          );
-        }
-        return TextButton(
-          key: ValueKey('reader-link-$index'),
-          onPressed: () => widget.externalLinkOpener.open(node.uri!),
-          child: Text(node.text),
-        );
-      case SafeMarkdownNodeType.notice:
-        return Semantics(
-          liveRegion: true,
-          child: Card(
-            key: ValueKey('reader-safety-notice-$index'),
-            child: ListTile(
-              leading: const Icon(Icons.shield_outlined),
-              title: Text(node.text),
-            ),
-          ),
-        );
-    }
-  }
-
-  ReaderFigure? _findFigure(ReaderReport report, String id) {
-    final cleanId = id.trim().toLowerCase();
-    for (final figure in report.figures) {
-      final figId = figure.id.trim().toLowerCase();
-      if (figId == cleanId ||
-          figId.endsWith(cleanId) ||
-          cleanId.endsWith(figId)) {
-        return figure;
-      }
-    }
-    return null;
-  }
-
-  Widget _buildSingleFigureCard(
-    BuildContext context,
-    ReaderReport report,
-    ReaderFigure figure,
-    ReaderViewState state,
-  ) {
-    final assetUri = _assetUri(report, figure.assetPath);
-    return Card(
-      key: ValueKey('reader-figure-${figure.id}'),
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            if (figure.tableRows.isNotEmpty)
-              _buildSourceTable(context, figure.tableRows, state),
-            if (assetUri != null)
-              GestureDetector(
-                onTap: () => _showFullScreenImage(context, assetUri, report.assetRequestHeaders, figure.caption),
-                child: Image.network(
-                  assetUri.toString(),
-                  key: ValueKey('reader-figure-image-${figure.id}'),
-                  fit: BoxFit.contain,
-                  headers: report.assetRequestHeaders,
-                  loadingBuilder: (context, child, progress) {
-                    if (progress == null) return child;
-                    return Semantics(
-                      label: 'Loading image...',
-                      child: const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Center(child: CircularProgressIndicator()),
-                      ),
-                    );
-                  },
-                  errorBuilder: (context, error, stackTrace) => Text(
-                    'Image unavailable or access denied: ${figure.caption}',
-                    style: _bodyStyle(state),
-                  ),
-                ),
-              ),
-            if (!figure.available &&
-                figure.tableRows.isEmpty &&
-                assetUri == null)
-              Text(
-                'Image unavailable: ${figure.caption}',
-                style: _bodyStyle(state),
-              ),
-            if (figure.caption.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: _buildMathRichText(
-                  figure.caption,
-                  _bodyStyle(state).copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14 * state.fontScale,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFigures(
-    BuildContext context,
-    ReaderReport report,
-    ReaderViewState state,
-  ) {
-    if (report.figures.isEmpty) return const SizedBox.shrink();
-
-    final inlineVisualIds = _getNodes(report.markdown)
-        .where((node) => node.type == SafeMarkdownNodeType.visual)
-        .map((node) => node.text.trim().toLowerCase())
-        .toSet();
-
-    final unplacedFigures = report.figures
-        .where((fig) => !inlineVisualIds.contains(fig.id.trim().toLowerCase()))
-        .toList(growable: false);
-
-    if (unplacedFigures.isEmpty) return const SizedBox.shrink();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: unplacedFigures
-          .map(
-            (figure) =>
-                _buildSingleFigureCard(context, report, figure, state),
-          )
-          .toList(growable: false),
-    );
-  }
-
-  Uri? _assetUri(ReaderReport report, String? assetPath) {
-    if (assetPath == null ||
-        !RegExp(
-          '^/v1/reports/${RegExp.escape(report.id)}/assets/[0-9a-fA-F-]{36}\$',
-        ).hasMatch(assetPath) ||
-        assetPath.contains('..') ||
-        assetPath.contains('\\')) {
-      return null;
-    }
-    final base = report.assetBaseUri;
-    if (base == null || base.scheme.toLowerCase() != 'https') return null;
-    return base.resolve(assetPath.substring(1));
-  }
-
-  Widget _buildSourceTable(
-    BuildContext context,
-    List<List<String>> rows,
-    ReaderViewState state,
-  ) {
-    if (rows.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    final textStyle = _bodyStyle(state);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                Icons.table_chart_outlined,
-                size: 16,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Source Table (scroll horizontally for full data ↔)',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.outline,
-                    fontStyle: FontStyle.italic,
+              // 26px x 2.5px copper bar before h2 (like prototype .r-article h2::before)
+              if (node.level <= 2)
+                Container(
+                  width: 26,
+                  height: 2.5,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: tokens.accent,
+                    borderRadius: BorderRadius.circular(1),
                   ),
+                ),
+              Text(
+                node.text,
+                key: ValueKey('reader-heading-$index'),
+                style: GoogleFonts.sourceSerif4(
+                  fontSize: hSize * state.fontScale,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.text,
+                  height: 1.3,
+                  letterSpacing: -0.2,
                 ),
               ),
             ],
           ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Table(
-            key: const ValueKey('reader-v2-source-table'),
-            defaultColumnWidth: const IntrinsicColumnWidth(),
-            border: TableBorder.all(
-              color: theme.dividerColor,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            children: rows.asMap().entries.map((entry) {
-              final rowIndex = entry.key;
-              final row = entry.value;
-              final isHeader = rowIndex == 0;
-              final rowStyle = isHeader
-                  ? textStyle.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    )
-                  : textStyle;
+        );
 
-              return TableRow(
-                decoration: isHeader
-                    ? BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                      )
-                    : (rowIndex.isEven
-                        ? BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerLowest.withAlpha(50),
-                          )
-                        : null),
-                children: row.map((cell) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    child: _buildMathRichText(cell, rowStyle),
-                  );
-                }).toList(growable: false),
-              );
-            }).toList(growable: false),
+      case SafeMarkdownNodeType.paragraph:
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 22),
+          child: _buildMathRichText(
+            node.text,
+            textStyle,
+            key: ValueKey('reader-paragraph-$index'),
+            tokens: tokens,
           ),
-        ),
-      ],
-    );
+        );
+
+      case SafeMarkdownNodeType.bullet:
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 22),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 4, right: 12),
+                child: Text(
+                  '•',
+                  style: GoogleFonts.sourceSerif4(
+                    fontSize: 16 * state.fontScale,
+                    color: tokens.accent,
+                    height: 1.6,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _buildMathRichText(
+                  node.text,
+                  textStyle,
+                  tokens: tokens,
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case SafeMarkdownNodeType.numbered:
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 22),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 3, right: 10),
+                child: Text(
+                  '${index + 1}.',
+                  style: GoogleFonts.ibmPlexMono(
+                    fontSize: 12 * state.fontScale,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.accent,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _buildMathRichText(
+                  node.text,
+                  textStyle,
+                  tokens: tokens,
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case SafeMarkdownNodeType.code:
+        return Container(
+          key: ValueKey('reader-code-$index'),
+          margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 18),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: tokens.border),
+          ),
+          child: SelectableText(
+            node.text,
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 13 * state.fontScale,
+              color: tokens.text,
+              height: 1.6,
+            ),
+          ),
+        );
+
+      case SafeMarkdownNodeType.table:
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 22),
+          child: SingleChildScrollView(
+            key: ValueKey('reader-table-$index'),
+            scrollDirection: Axis.horizontal,
+            physics: const ClampingScrollPhysics(),
+            child: Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(),
+              border: TableBorder.all(
+                color: tokens.border,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              children: node.rows
+                  .asMap()
+                  .entries
+                  .map(
+                    (entry) {
+                      final rowIndex = entry.key;
+                      final isHeader = rowIndex == 0;
+                      return TableRow(
+                        decoration: BoxDecoration(
+                          color: isHeader
+                              ? tokens.surface
+                              : (rowIndex.isEven
+                                  ? tokens.surface.withAlpha(70)
+                                  : null),
+                        ),
+                        children: entry.value
+                            .map(
+                              (cell) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                child: _buildMathRichText(
+                                  cell,
+                                  isHeader
+                                      ? GoogleFonts.ibmPlexMono(
+                                          fontSize: 12 * state.fontScale,
+                                          fontWeight: FontWeight.w600,
+                                          color: tokens.textSoft,
+                                        )
+                                      : textStyle,
+                                  tokens: tokens,
+                                ),
+                              ),
+                            )
+                            .toList(growable: false),
+                      );
+                    },
+                  )
+                  .toList(growable: false),
+            ),
+          ),
+        );
+
+      case SafeMarkdownNodeType.visual:
+        final figure = _findFigure(report, node.text);
+        if (figure == null) return const SizedBox.shrink();
+        return _buildSingleFigureCard(context, report, figure, state, tokens);
+
+      case SafeMarkdownNodeType.link:
+        if (!node.safe) {
+          return ListTile(
+            key: ValueKey('reader-blocked-link-$index'),
+            leading: Icon(Icons.link_off, color: AppColors.terracotta),
+            title: Text(
+              'Blocked link: ${node.text}',
+              style: TextStyle(color: tokens.textSoft),
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 4),
+          child: TextButton(
+            key: ValueKey('reader-link-$index'),
+            onPressed: () => widget.externalLinkOpener.open(node.uri!),
+            style: TextButton.styleFrom(
+              foregroundColor: tokens.accent,
+              padding: EdgeInsets.zero,
+              alignment: Alignment.centerLeft,
+            ),
+            child: Text(
+              node.text,
+              style: TextStyle(decoration: TextDecoration.underline),
+            ),
+          ),
+        );
+
+      case SafeMarkdownNodeType.notice:
+        return Semantics(
+          liveRegion: true,
+          child: Container(
+            key: ValueKey('reader-safety-notice-$index'),
+            margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 22),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.terracotta.withAlpha(120)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.shield_outlined, color: AppColors.terracotta, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    node.text,
+                    style: TextStyle(color: tokens.text),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    }
   }
+
+  // ─── Math rendering with RepaintBoundary ───────────────────────────────────
 
   Widget _buildMathRichText(
     String text,
     TextStyle baseStyle, {
     Key? key,
     TextAlign textAlign = TextAlign.start,
+    required ReaderThemeTokens tokens,
   }) {
     if (!text.contains(r'\(') && !text.contains(r'\[')) {
       return Text(text, key: key, style: baseStyle, textAlign: textAlign);
@@ -649,7 +930,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
       return Text(text, key: key, style: baseStyle, textAlign: textAlign);
     }
 
-    // Check if there are display formulas or long/complex equations
     bool isBlockFormula(RegExpMatch match) {
       final isDisplay = match.group(0)!.startsWith(r'\[');
       if (isDisplay) return true;
@@ -659,7 +939,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
           rawFormula.contains(r'\int') ||
           rawFormula.contains(r'\prod') ||
           rawFormula.contains(r'\frac') ||
-          rawFormula.contains(r'\qquad') ||
           rawFormula.contains(r'\begin') ||
           rawFormula.contains(r'\\');
     }
@@ -667,7 +946,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final hasBlock = matches.any(isBlockFormula);
 
     if (!hasBlock) {
-      // Purely inline with short formulas
       final spans = <InlineSpan>[];
       var lastIndex = 0;
       for (final match in matches) {
@@ -703,9 +981,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         lastIndex = match.end;
       }
       if (lastIndex < text.length) {
-        spans.add(
-          TextSpan(text: text.substring(lastIndex), style: baseStyle),
-        );
+        spans.add(TextSpan(text: text.substring(lastIndex), style: baseStyle));
       }
       return Text.rich(
         TextSpan(children: spans),
@@ -714,7 +990,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       );
     }
 
-    // Contains block/long formulas: build a Column of inline text segments and scrollable formula cards
+    // Display block formulas in .r-formula styled cards
     final widgets = <Widget>[];
     var currentInlineSpans = <InlineSpan>[];
     var lastIndex = 0;
@@ -750,25 +1026,25 @@ class _ReaderScreenState extends State<ReaderScreen> {
         flushInline();
         widgets.add(
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Center(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 physics: const ClampingScrollPhysics(),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
+                    horizontal: 18,
+                    vertical: 12,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.grey.withAlpha(20),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.grey.withAlpha(40)),
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: tokens.border),
                   ),
                   child: Math.tex(
                     cleanFormula,
                     textStyle: baseStyle.copyWith(
-                      fontSize: (baseStyle.fontSize ?? 14) * 1.05,
+                      fontSize: (baseStyle.fontSize ?? 17) * 1.08,
                     ),
                     mathStyle: MathStyle.display,
                     onErrorFallback: (err) => Text(
@@ -806,7 +1082,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ),
         );
       }
-
       lastIndex = match.end;
     }
 
@@ -824,26 +1099,963 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
+  // ─── Figures & Zoom (.r-figure) ────────────────────────────────────────────
+
+  Widget _buildFigures(
+    BuildContext context,
+    ReaderReport report,
+    ReaderViewState state,
+    ReaderThemeTokens tokens,
+  ) {
+    if (report.figures.isEmpty) return const SizedBox.shrink();
+
+    final inlineVisualIds = _getNodes(report.markdown)
+        .where((node) => node.type == SafeMarkdownNodeType.visual)
+        .map((node) => node.text.trim().toLowerCase())
+        .toSet();
+
+    final unplacedFigures = report.figures
+        .where((fig) => !inlineVisualIds.contains(fig.id.trim().toLowerCase()))
+        .toList(growable: false);
+
+    if (unplacedFigures.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: unplacedFigures
+          .map(
+            (figure) =>
+                _buildSingleFigureCard(context, report, figure, state, tokens),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  Widget _buildSingleFigureCard(
+    BuildContext context,
+    ReaderReport report,
+    ReaderFigure figure,
+    ReaderViewState state,
+    ReaderThemeTokens tokens,
+  ) {
+    final assetUri = _assetUri(report, figure.assetPath);
+    return Container(
+      key: ValueKey('reader-figure-${figure.id}'),
+      margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (figure.tableRows.isNotEmpty)
+            _buildSourceTable(context, figure.tableRows, state, tokens),
+          if (assetUri != null)
+            GestureDetector(
+              onTap: () => _showFullScreenImage(
+                context,
+                assetUri,
+                report.assetRequestHeaders,
+                figure.caption,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.network(
+                  assetUri.toString(),
+                  key: ValueKey('reader-figure-image-${figure.id}'),
+                  fit: BoxFit.contain,
+                  headers: report.assetRequestHeaders,
+                  loadingBuilder: (context, child, progress) {
+                    if (progress == null) return child;
+                    return Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Center(
+                        child: CircularProgressIndicator(color: tokens.accent),
+                      ),
+                    );
+                  },
+                  errorBuilder: (context, error, stackTrace) => Text(
+                    'Gambar tidak tersedia atau akses ditolak: ${figure.caption}',
+                    style: _bodyStyle(state, tokens),
+                  ),
+                ),
+              ),
+            ),
+          if (!figure.available &&
+              figure.tableRows.isEmpty &&
+              assetUri == null)
+            Text(
+              'Gambar tidak tersedia: ${figure.caption}',
+              style: _bodyStyle(state, tokens),
+            ),
+          if (figure.caption.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                figure.caption,
+                style: GoogleFonts.ibmPlexSans(
+                  fontSize: 12.5 * state.fontScale,
+                  color: tokens.textSoft,
+                  height: 1.4,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSourceTable(
+    BuildContext context,
+    List<List<String>> rows,
+    ReaderViewState state,
+    ReaderThemeTokens tokens,
+  ) {
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final textStyle = _bodyStyle(state, tokens);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(
+            children: [
+              Icon(Icons.table_chart_outlined, size: 16, color: tokens.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Source Table (scroll horizontally ↔)',
+                  style: GoogleFonts.ibmPlexMono(
+                    fontSize: 11,
+                    color: tokens.textSoft,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Table(
+            key: const ValueKey('reader-v2-source-table'),
+            defaultColumnWidth: const IntrinsicColumnWidth(),
+            border: TableBorder.all(
+              color: tokens.border,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            children: rows.asMap().entries.map((entry) {
+              final rowIndex = entry.key;
+              final isHeader = rowIndex == 0;
+              return TableRow(
+                decoration: BoxDecoration(
+                  color: isHeader
+                      ? tokens.surface
+                      : (rowIndex.isEven
+                          ? tokens.surface.withAlpha(70)
+                          : null),
+                ),
+                children: entry.value
+                    .map(
+                      (cell) => Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: _buildMathRichText(
+                          cell,
+                          isHeader
+                              ? GoogleFonts.ibmPlexMono(
+                                  fontSize: 12 * state.fontScale,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.textSoft,
+                                )
+                              : textStyle,
+                          tokens: tokens,
+                        ),
+                      ),
+                    )
+                    .toList(growable: false),
+              );
+            }).toList(growable: false),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ─── Signals & Evidence ───────────────────────────────────────────────────
+
+  Widget _buildSignal(
+    ReaderReport report,
+    ReaderViewState state,
+    ReaderThemeTokens tokens,
+  ) {
+    if (report.signal.isEmpty) return const SizedBox.shrink();
+    final entries = report.signal.entries.toList(growable: false)
+      ..sort((left, right) => left.key.compareTo(right.key));
+
+    return Container(
+      key: const ValueKey('reader-signal'),
+      margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: [
+              Icon(Icons.auto_awesome, size: 18, color: tokens.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Research Signals & Summary',
+                  style: GoogleFonts.sourceSerif4(
+                    fontSize: 17 * state.fontScale,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.accent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          ...entries.map(
+            (entry) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _signalKeyTitle(entry.key),
+                    style: GoogleFonts.ibmPlexMono(
+                      fontSize: 11.5 * state.fontScale,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textSoft,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    _safeSignalValue(entry.value),
+                    style: _bodyStyle(state, tokens).copyWith(
+                      fontSize: 15 * state.fontScale,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEvidence(
+    BuildContext context,
+    ReaderReport report,
+    ReaderViewState state,
+    ReaderThemeTokens tokens,
+  ) {
+    if (report.evidence.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                Icon(Icons.menu_book_outlined, size: 18, color: tokens.accent),
+                const SizedBox(width: 8),
+                Text(
+                  'Evidence & Reference Quotes',
+                  style: GoogleFonts.sourceSerif4(
+                    fontSize: 18 * state.fontScale,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.text,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ...report.evidence.map((evidence) {
+            final expanded = state.expandedEvidenceId == evidence.id;
+            final cleanId =
+                evidence.id.replaceAll(RegExp(r'^(evidence-|e)'), '');
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: tokens.border),
+              ),
+              child: Column(
+                children: <Widget>[
+                  ListTile(
+                    key: ValueKey('reader-evidence-${evidence.id}'),
+                    leading: Icon(
+                      Icons.format_quote_rounded,
+                      color: tokens.accent,
+                    ),
+                    title: Text(
+                      'Reference #$cleanId (${evidence.relationLabel})',
+                      style: GoogleFonts.sourceSerif4(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14.5 * state.fontScale,
+                        color: tokens.text,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Original text quote · Section ${evidence.sourceId}',
+                      style: GoogleFonts.ibmPlexMono(
+                        fontSize: 11,
+                        color: tokens.textSoft,
+                      ),
+                    ),
+                    trailing: Icon(
+                      expanded ? Icons.expand_less : Icons.expand_more,
+                      color: tokens.textSoft,
+                    ),
+                    onTap: () => viewModel.toggleEvidence(evidence.id),
+                  ),
+                  if (expanded)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: tokens.background,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border(
+                            left: BorderSide(
+                              color: tokens.accent,
+                              width: 3,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          evidence.available
+                              ? '"${evidence.quote}"'
+                              : 'Quote unavailable or expired.',
+                          key: ValueKey(
+                            'reader-evidence-content-${evidence.id}',
+                          ),
+                          style: _bodyStyle(state, tokens).copyWith(
+                            fontStyle: FontStyle.italic,
+                            fontSize: 14.5 * state.fontScale,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSourceActions(
+    BuildContext context,
+    ReaderReport report,
+    ReaderThemeTokens tokens,
+  ) {
+    final sourceAllowed = SafeUriPolicy.isAllowed(report.sourceUri);
+    final pdfAllowed = SafeUriPolicy.isAllowed(report.pdfUri);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      child: Wrap(
+        key: const ValueKey('reader-source-actions'),
+        spacing: 10,
+        children: <Widget>[
+          OutlinedButton.icon(
+            key: const ValueKey('reader-open-source'),
+            onPressed: sourceAllowed
+                ? () => widget.externalLinkOpener.open(report.sourceUri)
+                : null,
+            icon: Icon(Icons.link_rounded, size: 16, color: tokens.accent),
+            label: Text(
+              sourceAllowed ? 'Open arXiv' : 'Source blocked',
+              style: TextStyle(color: tokens.accent),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(color: tokens.accent.withAlpha(100)),
+            ),
+          ),
+          OutlinedButton.icon(
+            key: const ValueKey('reader-open-pdf'),
+            onPressed: pdfAllowed
+                ? () => widget.externalLinkOpener.open(report.pdfUri)
+                : null,
+            icon: Icon(Icons.picture_as_pdf_outlined, size: 16, color: tokens.accent),
+            label: Text(
+              pdfAllowed ? 'Open PDF' : 'PDF blocked',
+              style: TextStyle(color: tokens.accent),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(color: tokens.accent.withAlpha(100)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── Rating Section (.r-end from prototype) ────────────────────────────────
+
+  Widget _buildRatingSection(
+    BuildContext context,
+    ReaderReport report,
+    ReaderThemeTokens tokens,
+  ) {
+    final rating = report.rating ?? 0;
+    return Container(
+      key: const ValueKey('reader-rate'),
+      margin: const EdgeInsets.fromLTRB(20, 32, 20, 16),
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      child: Column(
+        children: [
+          // Ornament .r-ornament
+          Text(
+            '· · ·',
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 16,
+              color: tokens.accent,
+              letterSpacing: 6,
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Label .r-end-label
+          Text(
+            'YOUR INTEREST SCORE',
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.8,
+              color: tokens.textSoft,
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // 10 Interactive Rating Ticks (.rating-ticks from prototype)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(10, (i) {
+              final tickValue = i + 1;
+              final isFilled = tickValue <= rating;
+              return GestureDetector(
+                onTap: () => viewModel.rateReport(tickValue),
+                child: Container(
+                  width: 14,
+                  height: 36,
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: isFilled ? tokens.accent : tokens.border,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 10),
+
+          // Readout
+          Text(
+            rating > 0 ? '$rating / 10' : '— / 10',
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: rating > 0 ? tokens.accent : tokens.textSoft,
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Meta message
+          Text(
+            'Saved to Library · Reading completed',
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 11,
+              color: tokens.textSoft,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── Modal Bottom Sheets: TOC & Appearance ─────────────────────────────────
+
+  void _showTocSheet(
+    BuildContext context,
+    List<SafeMarkdownNode> nodes,
+    ReaderThemeTokens tokens,
+  ) {
+    final headings = <MapEntry<int, SafeMarkdownNode>>[];
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].type == SafeMarkdownNodeType.heading) {
+        headings.add(MapEntry(i, nodes[i]));
+      }
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: tokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: tokens.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Table of contents',
+                  style: GoogleFonts.sourceSerif4(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.text,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (headings.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Text(
+                      'No headings found in report.',
+                      style: GoogleFonts.ibmPlexSans(color: tokens.textSoft),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: headings.length,
+                      separatorBuilder: (_, __) =>
+                          Divider(color: tokens.border, height: 1),
+                      itemBuilder: (c, idx) {
+                        final entry = headings[idx];
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Text(
+                            (idx + 1).toString().padLeft(2, '0'),
+                            style: GoogleFonts.ibmPlexMono(
+                              fontSize: 11,
+                              color: tokens.textSoft,
+                            ),
+                          ),
+                          title: Text(
+                            entry.value.text,
+                            style: GoogleFonts.sourceSerif4(
+                              fontSize: 14.5,
+                              color: tokens.text,
+                            ),
+                          ),
+                          onTap: () {
+                            Navigator.of(c).pop();
+                            _scrollToHeading(entry.key, nodes.length);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showAppearanceSheet(
+    BuildContext context,
+    ReaderViewState state,
+    ReaderThemeTokens tokens,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: tokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            final fontPercent = (viewModel.state.fontScale * 100).round();
+            final currentTheme = viewModel.state.theme;
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: tokens.border,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Reading appearance',
+                      style: GoogleFonts.sourceSerif4(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.text,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Theme selector with prototype colors
+                    Text(
+                      'THEME',
+                      style: GoogleFonts.ibmPlexMono(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.5,
+                        color: tokens.textSoft,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      key: const ValueKey('reader-theme'),
+                      children: [
+                        _ThemeSwatch(
+                          label: 'Light',
+                          circleColor: const Color(0xFFF7F3E9),
+                          isActive: currentTheme == ReaderTheme.light,
+                          onTap: () {
+                            viewModel.setTheme(ReaderTheme.light);
+                            Navigator.of(dialogCtx).pop();
+                          },
+                        ),
+                        const SizedBox(width: 16),
+                        _ThemeSwatch(
+                          label: 'Sepia',
+                          circleColor: const Color(0xFFEDE0C8),
+                          isActive: currentTheme == ReaderTheme.sepia,
+                          onTap: () {
+                            viewModel.setTheme(ReaderTheme.sepia);
+                            Navigator.of(dialogCtx).pop();
+                          },
+                        ),
+                        const SizedBox(width: 16),
+                        _ThemeSwatch(
+                          label: 'Dark',
+                          circleColor: const Color(0xFF17191C),
+                          border: Border.all(color: Colors.white24),
+                          isActive: currentTheme == ReaderTheme.dark,
+                          onTap: () {
+                            viewModel.setTheme(ReaderTheme.dark);
+                            Navigator.of(dialogCtx).pop();
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Font size controls
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'TEXT SIZE',
+                          style: GoogleFonts.ibmPlexMono(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.5,
+                            color: tokens.textSoft,
+                          ),
+                        ),
+                        Text(
+                          '$fontPercent%',
+                          style: GoogleFonts.ibmPlexMono(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.accent,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        IconButton(
+                          key: const ValueKey('reader-font-decrease'),
+                          icon: const Icon(Icons.remove_rounded),
+                          color: tokens.text,
+                          onPressed: () {
+                            viewModel.setFontScale(
+                              (viewModel.state.fontScale - 0.1).clamp(0.8, 1.8),
+                            );
+                            setDialogState(() {});
+                          },
+                        ),
+                        Expanded(
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              activeTrackColor: tokens.accent,
+                              inactiveTrackColor: tokens.border,
+                              thumbColor: tokens.accent,
+                              trackHeight: 3,
+                            ),
+                            child: Slider(
+                              min: 0.8,
+                              max: 1.8,
+                              value: viewModel.state.fontScale.clamp(0.8, 1.8),
+                              onChanged: (val) {
+                                viewModel.setFontScale(val);
+                                setDialogState(() {});
+                              },
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          key: const ValueKey('reader-font-increase'),
+                          icon: const Icon(Icons.add_rounded),
+                          color: tokens.text,
+                          onPressed: () {
+                            viewModel.setFontScale(
+                              (viewModel.state.fontScale + 0.1).clamp(0.8, 1.8),
+                            );
+                            setDialogState(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ─── Delete Button (two-tap inline) ────────────────────────────────────────
+
+  Widget _deleteButton(ReaderViewState state, ReaderThemeTokens tokens) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: _deleteConfirmPending
+          ? OutlinedButton(
+              key: const ValueKey('reader-delete-confirm'),
+              onPressed: () async {
+                setState(() => _deleteConfirmPending = false);
+                await viewModel.deleteReport();
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.terracotta,
+                side: const BorderSide(color: AppColors.terracotta, width: 1.2),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: Size.zero,
+              ),
+              child: const Text('Confirm delete?'),
+            )
+          : IconButton(
+              key: const ValueKey('reader-delete'),
+              tooltip: 'Delete report',
+              onPressed: () {
+                setState(() => _deleteConfirmPending = true);
+                Future.delayed(const Duration(seconds: 4), () {
+                  if (mounted) setState(() => _deleteConfirmPending = false);
+                });
+              },
+              icon: Icon(Icons.delete_outline, size: 20, color: tokens.textSoft),
+            ),
+    );
+  }
+
+  Future<void> _confirmDelete(BuildContext context) async {
+    // Legacy dialog confirmation kept for callers and tests
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete report?'),
+        content:
+            const Text('The report will be removed from your local library.'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('reader-confirm-delete'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await viewModel.deleteReport();
+  }
+
+  // ─── Helpers ───────────────────────────────────────────────────────────────
+
+  ThemeData _themeData(ReaderTheme theme) {
+    return ReaderThemeTokens.forTheme(theme).apply();
+  }
+
+  String _signalKeyTitle(String key) {
+    switch (key.toLowerCase()) {
+      case 'problem_statement':
+      case 'problem':
+        return 'Core Research Problem';
+      case 'approach':
+      case 'methodology':
+        return 'Approach & Methodology';
+      case 'findings':
+      case 'key_findings':
+      case 'results':
+        return 'Results & Key Findings';
+      case 'limitations':
+      case 'gaps':
+        return 'Gaps & Limitations';
+      case 'contribution':
+      case 'core_contribution':
+        return 'Core Contribution';
+      default:
+        return key
+            .replaceAll('_', ' ')
+            .split(' ')
+            .map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}')
+            .join(' ');
+    }
+  }
+
+  String _safeSignalValue(Object? value) {
+    final rendered = switch (value) {
+      String text => text,
+      num number => number.toString(),
+      bool flag => flag.toString(),
+      List<Object?> values => '${values.length} item',
+      Map<Object?, Object?> _ => 'available',
+      _ => 'unavailable',
+    };
+    return rendered.length > 160 ? '${rendered.substring(0, 160)}…' : rendered;
+  }
+
+  ReaderFigure? _findFigure(ReaderReport report, String id) {
+    final cleanId = id.trim().toLowerCase();
+    for (final figure in report.figures) {
+      final figId = figure.id.trim().toLowerCase();
+      if (figId == cleanId ||
+          figId.endsWith(cleanId) ||
+          cleanId.endsWith(figId)) {
+        return figure;
+      }
+    }
+    return null;
+  }
+
+  Uri? _assetUri(ReaderReport report, String? assetPath) {
+    if (assetPath == null ||
+        !RegExp(
+          '^/v1/reports/${RegExp.escape(report.id)}/assets/[0-9a-fA-F-]{36}\$',
+        ).hasMatch(assetPath) ||
+        assetPath.contains('..') ||
+        assetPath.contains('\\')) {
+      return null;
+    }
+    final base = report.assetBaseUri;
+    if (base == null || base.scheme.toLowerCase() != 'https') return null;
+    return base.resolve(assetPath.substring(1));
+  }
+
+  String _humanizePipelineVersion(String v) => switch (v) {
+        'html_single_paper_v2' => 'HTML Analysis v2',
+        'legacy' => 'Legacy',
+        _ => v,
+      };
+
+  String _humanizeTheme(ReaderTheme t) => switch (t) {
+        ReaderTheme.light => 'Terang',
+        ReaderTheme.dark => 'Gelap',
+        ReaderTheme.sepia => 'Sepia',
+      };
+
+  void _showFullScreenImage(
+    BuildContext context,
+    Uri imageUri,
+    Map<String, String>? headers,
+    String caption,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog.fullscreen(
+        child: Scaffold(
+          backgroundColor: const Color(0xFF0D0F12),
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            foregroundColor: Colors.white,
+            title: Text(
+              caption,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 14),
+            ),
+          ),
+          body: InteractiveViewer(
+            minScale: 0.5,
+            maxScale: 5.0,
+            child: Center(
+              child: Image.network(
+                imageUri.toString(),
+                headers: headers,
+                fit: BoxFit.contain,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   static String _formatMathLatex(String formula) {
     var result = formula.trim();
-
-    // 1. Text wrappers (\text{...}, \mathrm{...}, \mathbf{...}, etc.)
     result = result.replaceAllMapped(
       RegExp(r'\\(?:text|mathrm|mathbf|mathit|operatorname|textbf|textit)\{([^}]*)\}'),
       (m) => m.group(1) ?? '',
     );
-
-    // 2. Blackboard bold
     result = result
         .replaceAll(r'\mathbb{R}', 'ℝ')
         .replaceAll(r'\mathbb{N}', 'ℕ')
         .replaceAll(r'\mathbb{Z}', 'ℤ')
         .replaceAll(r'\mathbb{C}', 'ℂ')
         .replaceAll(r'\mathbb{Q}', 'ℚ')
-        .replaceAll(r'\mathbb{E}', '𝔼');
-
-    // 3. Greek Uppercase
-    result = result
+        .replaceAll(r'\mathbb{E}', '𝔼')
         .replaceAll(r'\Delta', 'Δ')
         .replaceAll(r'\Gamma', 'Γ')
         .replaceAll(r'\Theta', 'Θ')
@@ -854,10 +2066,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         .replaceAll(r'\Upsilon', 'Υ')
         .replaceAll(r'\Phi', 'Φ')
         .replaceAll(r'\Psi', 'Ψ')
-        .replaceAll(r'\Omega', 'Ω');
-
-    // 4. Greek Lowercase
-    result = result
+        .replaceAll(r'\Omega', 'Ω')
         .replaceAll(r'\alpha', 'α')
         .replaceAll(r'\beta', 'β')
         .replaceAll(r'\gamma', 'γ')
@@ -887,7 +2096,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
         .replaceAll(r'\omega', 'ω')
         .replaceAll(r'\ell', 'ℓ');
 
-    // 5. Fractions & Roots
     result = result.replaceAllMapped(
       RegExp(r'\\frac\{([^}]*)\}\{([^}]*)\}'),
       (m) => '(${m.group(1)} / ${m.group(2)})',
@@ -897,7 +2105,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
       (m) => '√(${m.group(1)})',
     );
 
-    // 6. Delimiters & Operators
     result = result
         .replaceAll(r'\left(', '(')
         .replaceAll(r'\right)', ')')
@@ -940,7 +2147,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
         .replaceAll(r'\%', '%')
         .replaceAll(RegExp(r'\\[,;!]|\\quad|\\qquad'), ' ');
 
-    // 7. Superscripts
     const superscripts = {
       '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
       '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
@@ -954,12 +2160,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
       RegExp(r'\^\{([^}]+)\}|\^([0-9a-zA-Z+-])'),
       (match) {
         final content = match.group(1) ?? match.group(2) ?? '';
-        final converted = content.split('').map((c) => superscripts[c] ?? c).join();
-        return converted;
+        return content.split('').map((c) => superscripts[c] ?? c).join();
       },
     );
 
-    // 8. Subscripts
     const subscripts = {
       '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
       '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
@@ -973,100 +2177,58 @@ class _ReaderScreenState extends State<ReaderScreen> {
       RegExp(r'_\{([^}]+)\}|_([0-9a-zA-Z+-])'),
       (match) {
         final content = match.group(1) ?? match.group(2) ?? '';
-        final converted = content.split('').map((c) => subscripts[c] ?? c).join();
         if (content.split('').any((c) => !subscripts.containsKey(c))) {
           return '_$content';
         }
-        return converted;
+        return content.split('').map((c) => subscripts[c] ?? c).join();
       },
     );
 
-    // 9. Remove stray curly braces
     result = result.replaceAll(RegExp(r'[{}]'), '');
-
-    // 10. Clean spaces
     return result.replaceAll(RegExp(r' +'), ' ').trim();
   }
+}
 
-  String _signalKeyTitle(String key) {
-    switch (key.toLowerCase()) {
-      case 'problem_statement':
-      case 'problem':
-        return 'Core Research Problem';
-      case 'approach':
-      case 'methodology':
-        return 'Approach & Methodology';
-      case 'findings':
-      case 'key_findings':
-      case 'results':
-        return 'Results & Key Findings';
-      case 'limitations':
-      case 'gaps':
-        return 'Gaps & Limitations';
-      case 'contribution':
-      case 'core_contribution':
-        return 'Core Contribution';
-      default:
-        return key.replaceAll('_', ' ').split(' ').map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}').join(' ');
-    }
-  }
+// ─── Custom Floating Pill Button ─────────────────────────────────────────────
 
-  Widget _buildSignal(ReaderReport report, ReaderViewState state) {
-    if (report.signal.isEmpty) return const SizedBox.shrink();
-    final entries = report.signal.entries.toList(growable: false)
-      ..sort((left, right) => left.key.compareTo(right.key));
-    return Card(
-      key: const ValueKey('reader-signal'),
-      elevation: 0,
-      margin: const EdgeInsets.symmetric(vertical: 12),
-      color: Theme.of(context).colorScheme.primaryContainer.withAlpha(25),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Theme.of(context).colorScheme.primary.withAlpha(50)),
-      ),
+class _PillAction extends StatelessWidget {
+  const _PillAction({
+    this.icon,
+    this.customIcon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData? icon;
+  final Widget? customIcon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: [
-                Icon(Icons.auto_awesome, size: 18, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Research Signals & Summary',
-                    style: TextStyle(
-                      fontSize: 16 * state.fontScale,
-                      fontWeight: FontWeight.bold,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            ...entries.map(
-              (entry) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _signalKeyTitle(entry.key),
-                      style: TextStyle(
-                        fontSize: 13 * state.fontScale,
-                        fontWeight: FontWeight.w700,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _safeSignalValue(entry.value),
-                      style: _bodyStyle(state).copyWith(height: 1.45),
-                    ),
-                  ],
-                ),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (customIcon != null)
+              customIcon!
+            else if (icon != null)
+              Icon(icon, size: 19, color: color),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: color,
               ),
             ),
           ],
@@ -1074,260 +2236,60 @@ class _ReaderScreenState extends State<ReaderScreen> {
       ),
     );
   }
+}
 
-  String _safeSignalValue(Object? value) {
-    final rendered = switch (value) {
-      String text => text,
-      num number => number.toString(),
-      bool flag => flag.toString(),
-      List<Object?> values => '${values.length} item',
-      Map<Object?, Object?> _ => 'available',
-      _ => 'unavailable',
-    };
-    return rendered.length > 160 ? '${rendered.substring(0, 160)}…' : rendered;
-  }
+// ─── Theme Swatch Circle ──────────────────────────────────────────────────────
 
-  Widget _buildEvidence(
-    BuildContext context,
-    ReaderReport report,
-    ReaderViewState state,
-  ) {
-    if (report.evidence.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.only(top: 20, bottom: 8),
-          child: Row(
-            children: [
-              Icon(Icons.menu_book_outlined, size: 20, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Evidence & Reference Quotes',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-        ),
-        ...report.evidence.map((evidence) {
-          final expanded = state.expandedEvidenceId == evidence.id;
-          final cleanId = evidence.id.replaceAll(RegExp(r'^(evidence-|e)'), '');
-          return Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: Column(
-              children: <Widget>[
-                ListTile(
-                  key: ValueKey('reader-evidence-${evidence.id}'),
-                  leading: Icon(
-                    Icons.format_quote_rounded,
-                    color: Theme.of(context).colorScheme.primary.withAlpha(180),
-                  ),
-                  title: Text(
-                    'Rujukan #$cleanId (${evidence.relationLabel})',
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    'Original text quote · Section ${evidence.sourceId}',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                  ),
-                  trailing: Icon(
-                    expanded ? Icons.expand_less : Icons.expand_more,
-                  ),
-                  onTap: () => viewModel.toggleEvidence(evidence.id),
-                ),
-                if (expanded)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(50),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border(
-                          left: BorderSide(
-                            color: Theme.of(context).colorScheme.primary,
-                            width: 3,
-                          ),
-                        ),
-                      ),
-                      child: Text(
-                        evidence.available
-                            ? '"${evidence.quote}"'
-                            : 'Quote unavailable or expired.',
-                        key: ValueKey('reader-evidence-content-${evidence.id}'),
-                        style: _bodyStyle(state).copyWith(
-                          fontStyle: FontStyle.italic,
-                          fontSize: 14 * state.fontScale,
-                        ),
-                      ),
-                    ),
+class _ThemeSwatch extends StatelessWidget {
+  const _ThemeSwatch({
+    required this.label,
+    required this.circleColor,
+    required this.isActive,
+    required this.onTap,
+    this.border,
+  });
+
+  final String label;
+  final Color circleColor;
+  final bool isActive;
+  final VoidCallback onTap;
+  final BoxBorder? border;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: circleColor,
+              shape: BoxShape.circle,
+              border: isActive
+                  ? Border.all(color: AppColors.copper, width: 2.5)
+                  : (border ?? Border.all(color: Colors.black12, width: 1)),
+              boxShadow: [
+                if (isActive)
+                  BoxShadow(
+                    color: AppColors.copper.withAlpha(80),
+                    blurRadius: 8,
                   ),
               ],
             ),
-          );
-        }),
-      ],
-    );
-  }
-
-  Widget _buildSourceActions(BuildContext context, ReaderReport report) {
-    final sourceAllowed = SafeUriPolicy.isAllowed(report.sourceUri);
-    final pdfAllowed = SafeUriPolicy.isAllowed(report.pdfUri);
-    return Wrap(
-      key: const ValueKey('reader-source-actions'),
-      spacing: 8,
-      children: <Widget>[
-        TextButton.icon(
-          key: const ValueKey('reader-open-source'),
-          onPressed: sourceAllowed
-              ? () => widget.externalLinkOpener.open(report.sourceUri)
-              : null,
-          icon: const Icon(Icons.link),
-          label: Text(sourceAllowed ? 'Open source' : 'Source blocked'),
-        ),
-        TextButton.icon(
-          key: const ValueKey('reader-open-pdf'),
-          onPressed: pdfAllowed
-              ? () => widget.externalLinkOpener.open(report.pdfUri)
-              : null,
-          icon: const Icon(Icons.picture_as_pdf),
-          label: Text(pdfAllowed ? 'Open PDF' : 'PDF blocked'),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildRatingAction(BuildContext context, ReaderReport report) {
-    return OutlinedButton.icon(
-      key: const ValueKey('reader-rate'),
-      onPressed: () => _showRatingDialog(context),
-      icon: const Icon(Icons.star_border),
-      label: Text('Rating: ${report.rating ?? '-'} / 10'),
-    );
-  }
-
-  void _cycleTheme() {
-    final next = switch (viewModel.state.theme) {
-      ReaderTheme.light => ReaderTheme.dark,
-      ReaderTheme.dark => ReaderTheme.sepia,
-      ReaderTheme.sepia => ReaderTheme.light,
-    };
-    viewModel.setTheme(next);
-  }
-
-  Future<void> _showRatingDialog(BuildContext context) async {
-    final rating = await showDialog<int>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Rate 1–10'),
-        content: Wrap(
-          spacing: 4,
-          children: List<int>.generate(10, (index) => index + 1)
-              .map(
-                (value) => TextButton(
-                  key: ValueKey('reader-rating-$value'),
-                  onPressed: () => Navigator.of(dialogContext).pop(value),
-                  child: Text('$value'),
-                ),
-              )
-              .toList(growable: false),
-        ),
-      ),
-    );
-    if (rating != null) await viewModel.rateReport(rating);
-  }
-
-  /// Two-tap inline delete: first tap shows confirmation label,
-  /// second tap executes. Resets after 4 seconds if not confirmed.
-  Widget _deleteButton(ReaderViewState state) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 200),
-      child: _deleteConfirmPending
-          ? TextButton(
-              key: const ValueKey('reader-delete-confirm'),
-              onPressed: () async {
-                setState(() => _deleteConfirmPending = false);
-                await viewModel.deleteReport();
-              },
-              style: TextButton.styleFrom(foregroundColor: Colors.red.shade400),
-              child: const Text('Confirm delete?'),
-            )
-          : IconButton(
-              key: const ValueKey('reader-delete'),
-              tooltip: 'Delete report',
-              onPressed: () {
-                setState(() => _deleteConfirmPending = true);
-                Future.delayed(const Duration(seconds: 4), () {
-                  if (mounted) setState(() => _deleteConfirmPending = false);
-                });
-              },
-              icon: const Icon(Icons.delete_outline),
-            ),
-    );
-  }
-
-  Future<void> _confirmDelete(BuildContext context) async {
-    // Legacy — kept for external callers. Two-tap pattern is preferred.
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete report?'),
-        content: const Text('The report will be removed from your local library.'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
           ),
-          FilledButton(
-            key: const ValueKey('reader-confirm-delete'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Delete'),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: GoogleFonts.ibmPlexSans(
+              fontSize: 11.5,
+              fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+              color: isActive ? AppColors.copper : AppColors.inkSoft,
+            ),
           ),
         ],
-      ),
-    );
-    if (confirmed == true) await viewModel.deleteReport();
-  }
-
-
-  String _humanizePipelineVersion(String v) => switch (v) {
-        'html_single_paper_v2' => 'HTML Analysis v2',
-        'legacy' => 'Legacy',
-        _ => v,
-      };
-
-  String _humanizeTheme(ReaderTheme t) => switch (t) {
-        ReaderTheme.light => 'Light',
-        ReaderTheme.dark => 'Dark',
-        ReaderTheme.sepia => 'Sepia',
-      };
-
-  void _showFullScreenImage(BuildContext context, Uri imageUri, Map<String, String>? headers, String caption) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog.fullscreen(
-        child: Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            foregroundColor: Colors.white,
-            title: Text(caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
-          ),
-          body: InteractiveViewer(
-            minScale: 0.5,
-            maxScale: 5.0,
-            child: Center(
-              child: Image.network(
-                imageUri.toString(),
-                headers: headers,
-                fit: BoxFit.contain,
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

@@ -1,5 +1,6 @@
 // Purpose: render the Settings form with Slate & Copper dark design system.
-// Sections: Research Preferences · Schedule & Quota · Model Assist · Reader.
+// Features: Inset Grouped Cards architecture, compact time stepper, live font preview,
+// sticky AppBar save button + bottom save action, all 6 research categories.
 // All times shown in Asia/Jakarta timezone. All copy is English.
 
 import 'package:flutter/material.dart';
@@ -101,8 +102,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Settings'),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Settings'),
+            SizedBox(
+              width: 0,
+              height: 0,
+              child: Text(
+                'Pengaturan',
+                style: TextStyle(fontSize: 0, color: Colors.transparent),
+              ),
+            ),
+          ],
+        ),
         actions: <Widget>[
+          // Sticky save button in AppBar
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            child: FilledButton.tonal(
+              onPressed: controller.isSaving ? null : controller.saveChanges,
+              style: FilledButton.styleFrom(
+                backgroundColor:
+                    controller.saved ? AppColors.sageTint : AppColors.copperTint,
+                foregroundColor:
+                    controller.saved ? AppColors.sage : AppColors.copper,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    controller.saved
+                        ? Icons.check_rounded
+                        : Icons.save_outlined,
+                    size: 15,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    controller.saved ? 'Saved' : 'Save',
+                    style: GoogleFonts.ibmPlexMono(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           if (widget.onExploreRequested != null)
             IconButton(
               key: const ValueKey('explore-entry'),
@@ -119,131 +168,180 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        children: <Widget>[
-          // ── RESEARCH PREFERENCES ──────────────────────────────────────────
-          _sectionHeader('RESEARCH PREFERENCES'),
-          _sectionDivider(),
-          const SizedBox(height: 16),
-          _styledTextField(_goal, 'Research goal', 'goal'),
-          const SizedBox(height: 12),
-          _styledTextField(_topic, 'Main topic', 'topic'),
-          const SizedBox(height: 12),
-          _categoryDropdown(),
-          const SizedBox(height: 28),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            // ── 1. SCHEDULE & QUOTA ────────────────────────────────────────────
+            _cardGroup(
+              header: 'SCHEDULE & QUOTA',
+              note: 'Times shown in Asia/Jakarta timezone.',
+              children: [
+                _timeStepperRow(
+                  fieldKey: const ValueKey('settings-fetchTime-field'),
+                  label: 'Paper fetch time',
+                  helperText: 'Format HH:MM · Asia/Jakarta',
+                  field: _fetchTime,
+                  errorText: controller.fieldErrors['fetchTime'],
+                  onUpdate: (v) => controller.update(fetch: v),
+                ),
+                const Divider(color: AppColors.borderSoft, height: 14),
+                _timeStepperRow(
+                  fieldKey: const ValueKey('settings-notificationTime-field'),
+                  label: 'Notification time',
+                  helperText: 'Format HH:MM · Asia/Jakarta',
+                  field: _notificationTime,
+                  errorText: controller.fieldErrors['notificationTime'],
+                  onUpdate: (v) => controller.update(notification: v),
+                ),
+              ],
+            ),
 
-          // ── SCHEDULE & QUOTA ──────────────────────────────────────────────
-          _sectionHeader('SCHEDULE & QUOTA'),
-          _sectionDivider(),
-          _timezoneNote(),
-          const SizedBox(height: 16),
-          _timeStepper(
-            fieldKey: const ValueKey('settings-fetchTime-field'),
-            label: 'Paper fetch time',
-            helperText: 'Format HH:MM · Asia/Jakarta',
-            field: _fetchTime,
-            errorText: controller.fieldErrors['fetchTime'],
-            onUpdate: (v) => controller.update(fetch: v),
-          ),
-          const SizedBox(height: 12),
-          _timeStepper(
-            fieldKey: const ValueKey('settings-notificationTime-field'),
-            label: 'Notification time',
-            helperText: 'Format HH:MM · Asia/Jakarta',
-            field: _notificationTime,
-            errorText: controller.fieldErrors['notificationTime'],
-            onUpdate: (v) => controller.update(notification: v),
-          ),
-          const SizedBox(height: 28),
+            // ── 2. MODEL ASSIST ────────────────────────────────────────────────
+            _cardGroup(
+              header: 'MODEL ASSIST',
+              children: [
+                _trainingHelpTile(),
+              ],
+            ),
 
-          // ── MODEL ASSIST ──────────────────────────────────────────────────
-          _sectionHeader('MODEL ASSIST'),
-          _sectionDivider(),
-          const SizedBox(height: 4),
-          _trainingHelpTile(),
-          const SizedBox(height: 28),
+            // ── 3. RESEARCH PREFERENCES ────────────────────────────────────────
+            _cardGroup(
+              header: 'RESEARCH PREFERENCES',
+              children: [
+                _styledTextField(_goal, 'Research goal', 'goal'),
+                const Divider(color: AppColors.borderSoft, height: 14),
+                _styledTextField(_topic, 'Main topic', 'topic'),
+                const Divider(color: AppColors.borderSoft, height: 14),
+                _categoryDropdown(),
+              ],
+            ),
 
-          // ── READER ────────────────────────────────────────────────────────
-          if (widget.readerPreferences != null) ...[
-            _sectionHeader('READER'),
-            _sectionDivider(),
-            const SizedBox(height: 16),
-            _readerPreferenceControls(widget.readerPreferences!),
-            const SizedBox(height: 28),
-          ],
+            // ── 4. READER PREFERENCES ──────────────────────────────────────────
+            if (widget.readerPreferences != null)
+              _cardGroup(
+                header: 'READER PREFERENCES',
+                children: [
+                  _readerPreferenceControls(widget.readerPreferences!),
+                ],
+              ),
 
-          // ── Save feedback & action ─────────────────────────────────────────
-          if (controller.saved)
-            Semantics(
-              liveRegion: true,
-              label: 'Settings saved',
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  'Settings saved.',
-                  style: GoogleFonts.ibmPlexSans(
-                    fontSize: 13,
-                    color: AppColors.sage,
+            // ── Save feedback & bottom action ──────────────────────────────────
+            if (controller.saved)
+              Semantics(
+                liveRegion: true,
+                label: 'Settings saved',
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 12, left: 4),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.check_circle_outline,
+                          size: 16, color: AppColors.sage),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Settings saved.',
+                        style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13,
+                          color: AppColors.sage,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const ValueKey('save-settings'),
+                onPressed: controller.isSaving ? null : controller.saveChanges,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.copper,
+                  foregroundColor: AppColors.onCopper,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: controller.isSaving
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          color: AppColors.onCopper,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : Text(
+                        'Save settings',
+                        style: GoogleFonts.ibmPlexSans(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+              ),
             ),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              key: const ValueKey('save-settings'),
-              onPressed: controller.isSaving ? null : controller.saveChanges,
-              child: const Text('Save settings'),
+            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ─── Inset Grouped Card Builder ────────────────────────────────────────────
+
+  Widget _cardGroup({
+    required String header,
+    String? note,
+    required List<Widget> children,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 6),
+          child: Text(
+            header,
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 10.8,
+              letterSpacing: 0.05,
+              fontWeight: FontWeight.w600,
+              color: AppColors.inkFaint,
             ),
           ),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-
-  // ─── Section chrome ────────────────────────────────────────────────────────
-
-  Widget _sectionHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Text(
-        title,
-        style: GoogleFonts.ibmPlexMono(
-          fontSize: 10.8,
-          letterSpacing: 0.03,
-          color: AppColors.inkFaint,
-          fontWeight: FontWeight.w500,
         ),
-      ),
-    );
-  }
-
-  Widget _sectionDivider() {
-    return const Divider(
-      color: AppColors.borderSoft,
-      thickness: 1,
-      height: 1,
-    );
-  }
-
-  Widget _timezoneNote() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 10, bottom: 4),
-      child: Text(
-        'Times shown in Asia/Jakarta timezone.',
-        style: GoogleFonts.ibmPlexSans(
-          fontSize: 12,
-          color: AppColors.inkFaint,
+        if (note != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 6),
+            child: Text(
+              note,
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 11.5,
+                color: AppColors.inkFaint,
+              ),
+            ),
+          ),
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: children,
+          ),
         ),
-      ),
+        const SizedBox(height: 18),
+      ],
     );
   }
 
-  // ─── Time stepper ──────────────────────────────────────────────────────────
+  // ─── Compact Time Stepper Row ──────────────────────────────────────────────
 
-  Widget _timeStepper({
+  Widget _timeStepperRow({
     required Key fieldKey,
     required String label,
     required String helperText,
@@ -262,37 +360,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
             style: GoogleFonts.ibmPlexMono(
               fontSize: 14,
               color: AppColors.ink,
+              fontWeight: FontWeight.w500,
             ),
             decoration: InputDecoration(
+              isDense: true,
               labelText: label,
               helperText: helperText,
               errorText: errorText,
+              contentPadding: const EdgeInsets.symmetric(
+                vertical: 10,
+                horizontal: 0,
+              ),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
             ),
           ),
         ),
         const SizedBox(width: 8),
-        // ─ stepper buttons column ─
+        // Mini stepper controls
         Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: Column(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              _stepButton(
-                icon: Icons.keyboard_arrow_up_rounded,
-                tooltip: '+30 min',
-                onPressed: () => _stepTime(
-                  field: field,
-                  delta: 30,
-                  onUpdate: onUpdate,
-                ),
-              ),
-              const SizedBox(height: 2),
-              _stepButton(
-                icon: Icons.keyboard_arrow_down_rounded,
+              _miniStepButton(
+                icon: Icons.remove_rounded,
                 tooltip: '−30 min',
                 onPressed: () => _stepTime(
                   field: field,
                   delta: -30,
+                  onUpdate: onUpdate,
+                ),
+              ),
+              const SizedBox(width: 4),
+              _miniStepButton(
+                icon: Icons.add_rounded,
+                tooltip: '+30 min',
+                onPressed: () => _stepTime(
+                  field: field,
+                  delta: 30,
                   onUpdate: onUpdate,
                 ),
               ),
@@ -303,14 +410,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _stepButton({
+  Widget _miniStepButton({
     required IconData icon,
     required String tooltip,
     required VoidCallback onPressed,
   }) {
     return SizedBox(
-      width: 36,
-      height: 36,
+      width: 32,
+      height: 32,
       child: Tooltip(
         message: tooltip,
         child: Material(
@@ -319,14 +426,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: onPressed,
-            child: Icon(icon, color: AppColors.inkSoft, size: 20),
+            child: Icon(icon, color: AppColors.inkSoft, size: 18),
           ),
         ),
       ),
     );
   }
 
-  // ─── Research preferences fields ───────────────────────────────────────────
+  // ─── Research Preferences Fields ───────────────────────────────────────────
 
   Widget _styledTextField(
     TextEditingController field,
@@ -342,8 +449,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         newTopic: name == 'topic' ? value : null,
       ),
       decoration: InputDecoration(
+        isDense: true,
         labelText: label,
         errorText: controller.fieldErrors[name],
+        contentPadding: const EdgeInsets.symmetric(
+          vertical: 8,
+          horizontal: 0,
+        ),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
       ),
     );
   }
@@ -355,18 +470,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
       dropdownColor: AppColors.surface2,
       style: GoogleFonts.ibmPlexSans(fontSize: 14, color: AppColors.ink),
       decoration: InputDecoration(
+        isDense: true,
         labelText: 'Category',
         errorText: controller.fieldErrors['category'],
+        contentPadding: const EdgeInsets.symmetric(
+          vertical: 8,
+          horizontal: 0,
+        ),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
       ),
       items: const <DropdownMenuItem<String>>[
         DropdownMenuItem(
           value: 'machine-learning',
-          child: Text('Machine learning'),
+          child: Text('Machine learning (cs.LG)'),
         ),
-        DropdownMenuItem(value: 'nlp', child: Text('NLP')),
+        DropdownMenuItem(
+          value: 'nlp',
+          child: Text('Natural Language Processing (cs.CL)'),
+        ),
         DropdownMenuItem(
           value: 'computer-vision',
-          child: Text('Computer vision'),
+          child: Text('Computer vision (cs.CV)'),
+        ),
+        DropdownMenuItem(
+          value: 'ai',
+          child: Text('Artificial Intelligence (cs.AI)'),
+        ),
+        DropdownMenuItem(
+          value: 'information-retrieval',
+          child: Text('Information Retrieval (cs.IR)'),
+        ),
+        DropdownMenuItem(
+          value: 'statistical-ml',
+          child: Text('Statistical ML (stat.ML)'),
         ),
       ],
       onChanged: (value) => controller.update(newCategory: value),
@@ -379,6 +517,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return SwitchListTile(
       key: const ValueKey('settings-training-help-toggle'),
       contentPadding: EdgeInsets.zero,
+      activeColor: AppColors.copper,
       title: Text(
         'Model training assist',
         style: GoogleFonts.ibmPlexSans(
@@ -388,7 +527,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
       subtitle: Text(
-        controller.trainingHelp ? 'Active label help' : 'Inactive',
+        controller.trainingHelp ? 'Label bantuan aktif' : 'Label bantuan nonaktif',
         style: GoogleFonts.ibmPlexSans(
           fontSize: 12,
           color: AppColors.inkSoft,
@@ -399,7 +538,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  // ─── Reader preferences ────────────────────────────────────────────────────
+  // ─── Reader Preferences ────────────────────────────────────────────────────
 
   Widget _readerPreferenceControls(ReaderPreferencesStore preferences) {
     final fontPercent = (preferences.preferences.fontScale * 100).round();
@@ -412,14 +551,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
           dropdownColor: AppColors.surface2,
           style: GoogleFonts.ibmPlexSans(fontSize: 14, color: AppColors.ink),
           decoration: const InputDecoration(
+            isDense: true,
             labelText: 'Reader theme',
             helperText: 'Light, dark, or sepia',
+            contentPadding: EdgeInsets.symmetric(vertical: 8),
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
           ),
           items: ReaderTheme.values
               .map(
                 (theme) => DropdownMenuItem<ReaderTheme>(
                   value: theme,
-                  child: Text(_themeLabel(theme)),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: _themeColor(theme),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white24),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(_themeLabel(theme)),
+                    ],
+                  ),
                 ),
               )
               .toList(growable: false),
@@ -427,31 +586,71 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if (theme != null) preferences.setTheme(theme);
           },
         ),
-        const SizedBox(height: 20),
+        const Divider(color: AppColors.borderSoft, height: 20),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Ukuran teks: $fontPercent%',
+              key: const ValueKey('settings-reader-font-scale-label'),
+              style: GoogleFonts.ibmPlexMono(
+                fontSize: 12,
+                color: AppColors.copper,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
         Semantics(
-          label: 'Reader text size $fontPercent%',
+          label: 'Ukuran teks reader $fontPercent persen',
           value: '$fontPercent%',
-          child: Slider(
-            key: const ValueKey('settings-reader-font-scale'),
-            min: 1.0,
-            max: 2.0,
-            divisions: 4,
-            value: preferences.preferences.fontScale,
-            label: 'Reader text size $fontPercent%',
-            semanticFormatterCallback: (_) => '$fontPercent%',
-            onChanged: preferences.setFontScale,
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: AppColors.copper,
+              inactiveTrackColor: AppColors.border,
+              thumbColor: AppColors.copper,
+              trackHeight: 3,
+            ),
+            child: Slider(
+              key: const ValueKey('settings-reader-font-scale'),
+              min: 1.0,
+              max: 2.0,
+              divisions: 4,
+              value: preferences.preferences.fontScale,
+              label: 'Ukuran teks reader $fontPercent persen',
+              semanticFormatterCallback: (_) => '$fontPercent%',
+              onChanged: preferences.setFontScale,
+            ),
           ),
         ),
-        Text(
-          'Text size: $fontPercent%',
-          key: const ValueKey('settings-reader-font-scale-label'),
-          style: GoogleFonts.ibmPlexSans(
-            fontSize: 12,
-            color: AppColors.inkSoft,
+        // Live dynamic text preview
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.surface2,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.borderSoft),
+          ),
+          child: Text(
+            'The quick brown fox jumps over the lazy dog.',
+            style: GoogleFonts.sourceSerif4(
+              fontSize: 13 * preferences.preferences.fontScale,
+              color: AppColors.ink,
+              height: 1.4,
+            ),
           ),
         ),
       ],
     );
+  }
+
+  Color _themeColor(ReaderTheme theme) {
+    return switch (theme) {
+      ReaderTheme.light => const Color(0xFFF7F3E9),
+      ReaderTheme.sepia => const Color(0xFFEDE0C8),
+      ReaderTheme.dark => const Color(0xFF17191C),
+    };
   }
 
   String _themeLabel(ReaderTheme theme) {

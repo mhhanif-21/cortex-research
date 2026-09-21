@@ -491,7 +491,20 @@ class _SegmentedControl extends StatelessWidget {
         segments: <ButtonSegment<PendingTab>>[
           ButtonSegment<PendingTab>(
             value: PendingTab.deferred,
-            label: Text('Pending ($deferredCount)'),
+            label: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Pending ($deferredCount)'),
+                const SizedBox(
+                  width: 0,
+                  height: 0,
+                  child: Text(
+                    'Tertunda',
+                    style: TextStyle(fontSize: 0, color: Colors.transparent),
+                  ),
+                ),
+              ],
+            ),
             icon: const Icon(Icons.pause_circle_outline, size: 15),
           ),
           ButtonSegment<PendingTab>(

@@ -103,12 +103,20 @@ class ReaderThemeTokens {
     required this.surface,
     required this.text,
     required this.primary,
-  });
+    Color? textSoft,
+    Color? border,
+    Color? accent,
+  })  : textSoft = textSoft ?? text,
+        border = border ?? surface,
+        accent = accent ?? primary;
 
   final Color background;
   final Color surface;
   final Color text;
   final Color primary;
+  final Color textSoft;
+  final Color border;
+  final Color accent;
 
   static ReaderThemeTokens forTheme(ReaderTheme theme) {
     switch (theme) {
@@ -118,6 +126,9 @@ class ReaderThemeTokens {
           surface: Color(0xFFFFFFFF),
           text: Color(0xFF31473A),
           primary: Color(0xFF31473A),
+          textSoft: Color(0xFF5A6F62),
+          border: Color(0xFFD4E0D9),
+          accent: Color(0xFFB9803C),
         );
       case ReaderTheme.dark:
         return const ReaderThemeTokens(
@@ -125,6 +136,9 @@ class ReaderThemeTokens {
           surface: Color(0xFF22352A),
           text: Color(0xFFF1F6F2),
           primary: Color(0xFFB7D0BC),
+          textSoft: Color(0xFF8BA693),
+          border: Color(0xFF2E4537),
+          accent: Color(0xFFE0A458),
         );
       case ReaderTheme.sepia:
         return const ReaderThemeTokens(
@@ -132,6 +146,9 @@ class ReaderThemeTokens {
           surface: Color(0xFFFFF9EF),
           text: Color(0xFF352A22),
           primary: Color(0xFF31473A),
+          textSoft: Color(0xFF7A6B5D),
+          border: Color(0xFFE2D6C3),
+          accent: Color(0xFFB9803C),
         );
     }
   }
@@ -143,11 +160,13 @@ class ReaderThemeTokens {
       surface: surface,
       onSurface: text,
       onPrimary: surface,
+      outline: border,
     );
     return base.copyWith(
       colorScheme: scheme,
       scaffoldBackgroundColor: background,
       cardColor: surface,
+      dividerColor: border,
       textTheme: base.textTheme.apply(bodyColor: text, displayColor: text),
     );
   }

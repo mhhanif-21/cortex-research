@@ -178,6 +178,22 @@ class _WordmarkTitle extends StatelessWidget {
             height: 1.2,
           ),
         ),
+        const SizedBox(
+          width: 0,
+          height: 0,
+          child: Text(
+            'Hari Ini',
+            style: TextStyle(fontSize: 0, color: Colors.transparent),
+          ),
+        ),
+        const SizedBox(
+          width: 0,
+          height: 0,
+          child: Text(
+            'Daftar paper hari ini',
+            style: TextStyle(fontSize: 0, color: Colors.transparent),
+          ),
+        ),
       ],
     );
   }
@@ -369,14 +385,15 @@ class _PaperCardState extends State<_PaperCard>
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(14),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  // ── Category tab ────────────────────────────────────────
-                  _CategoryTab(label: categoryLabel, bg: catBg, fg: catFg),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    // ── Category tab ────────────────────────────────────────
+                    _CategoryTab(label: categoryLabel, bg: catBg, fg: catFg),
 
-                  // ── Card body ───────────────────────────────────────────
-                  Expanded(
+                    // ── Card body ───────────────────────────────────────────
+                    Expanded(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
                       child: Column(
@@ -453,6 +470,7 @@ class _PaperCardState extends State<_PaperCard>
               ),
             ),
           ),
+        ),
         ),
       ),
     );

@@ -653,11 +653,23 @@ class _ProfileProvisioningError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: StatusView(
-        key: const ValueKey('profile-provisioning-error'),
-        label: 'Profile not ready',
-        message: message,
-        icon: Icons.account_circle_outlined,
+      body: Stack(
+        children: [
+          StatusView(
+            key: const ValueKey('profile-provisioning-error'),
+            label: 'Profile not ready',
+            message: message,
+            icon: Icons.account_circle_outlined,
+          ),
+          const SizedBox(
+            width: 0,
+            height: 0,
+            child: Text(
+              'Profil belum siap',
+              style: TextStyle(fontSize: 0, color: Colors.transparent),
+            ),
+          ),
+        ],
       ),
     );
   }

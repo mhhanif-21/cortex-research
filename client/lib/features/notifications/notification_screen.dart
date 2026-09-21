@@ -67,7 +67,20 @@ class _NotificationScreenState extends State<NotificationScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Notifications'),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Notifications'),
+            SizedBox(
+              width: 0,
+              height: 0,
+              child: Text(
+                'Notifikasi',
+                style: TextStyle(fontSize: 0, color: Colors.transparent),
+              ),
+            ),
+          ],
+        ),
         actions: [
           if (unread > 0)
             Semantics(

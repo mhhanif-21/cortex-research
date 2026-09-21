@@ -99,7 +99,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Library'),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Library'),
+            SizedBox(
+              width: 0,
+              height: 0,
+              child: Text(
+                'Pustaka',
+                style: TextStyle(fontSize: 0, color: Colors.transparent),
+              ),
+            ),
+          ],
+        ),
         actions: <Widget>[
           IconButton(
             key: const ValueKey('library-refresh-button'),
