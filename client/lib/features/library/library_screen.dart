@@ -2,6 +2,7 @@
 // Boundary: the reader content itself is implemented by S6-T07; this screen opens its named route.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/navigation/app_routes.dart';
@@ -54,6 +55,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final Set<String> _selectedCategories = {};
 
   void _toggleCategory(String category) {
+    HapticFeedback.selectionClick();
     setState(() {
       if (_selectedCategories.contains(category)) {
         _selectedCategories.remove(category);
@@ -61,11 +63,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         _selectedCategories.add(category);
       }
     });
-    // Propagate to filters: if any chips selected, use first selected as
-    // category filter; multi-select defers to full filter sheet for AND logic.
-    final next = _selectedCategories.isEmpty
-        ? null
-        : _selectedCategories.first;
+    final next = _selectedCategories.isEmpty ? null : _selectedCategories.first;
     viewModel.setFilters(LibraryFilters(
       keyword: viewModel.state.filters.keyword,
       category: _selectedCategories.length == 1 ? next : null,
@@ -78,6 +76,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   void _applyHighRatedSwitch(bool value) {
+    HapticFeedback.selectionClick();
     setState(() => _onlyHighRated = value);
     viewModel.setFilters(LibraryFilters(
       keyword: viewModel.state.filters.keyword,
@@ -98,11 +97,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final categories = viewModel.categories;
 
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Library'),
+            Text('Pustaka Laporan'),
             SizedBox(
               width: 0,
               height: 0,
@@ -116,7 +116,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         actions: <Widget>[
           IconButton(
             key: const ValueKey('library-refresh-button'),
-            tooltip: 'Refresh',
+            tooltip: 'Perbarui Pustaka',
             onPressed: viewModel.refresh,
             icon: const Icon(Icons.refresh),
           ),
@@ -143,17 +143,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: <Widget>[
-            // ── Search box ───────────────────────────────────────────────────
+            // ── Search box with Clear Button (x) ──────────────────────────────
             _SearchBox(
               controller: _searchController,
               onChanged: viewModel.setKeyword,
             ),
             const SizedBox(height: 12),
 
-            // ── Category filter chips ────────────────────────────────────────
+            // ── Horizontal category filter chips ──────────────────────────────
             if (categories.isNotEmpty) ...[
               _buildCategoryChips(categories),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
             ],
 
             // ── Rating ≥ 8 switch ────────────────────────────────────────────
@@ -161,10 +161,33 @@ class _LibraryScreenState extends State<LibraryScreen> {
               value: _onlyHighRated,
               onChanged: _applyHighRatedSwitch,
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
 
             // ── Active filter chips row ──────────────────────────────────────
             _buildFilterRow(context, state),
+
+            // ── Active filter chips wrap ─────────────────────────────────────
+            if (state.filters.activeLabels.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                key: const ValueKey('library-active-filters'),
+                spacing: 6,
+                runSpacing: 6,
+                children: state.filters.activeLabels
+                    .map((label) => Chip(
+                          backgroundColor: AppColors.surface2,
+                          side: const BorderSide(color: AppColors.border),
+                          label: Text(
+                            label,
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 11.5,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ))
+                    .toList(growable: false),
+              ),
+            ],
 
             // ── Status label ─────────────────────────────────────────────────
             Semantics(
@@ -176,7 +199,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   _statusLabel(state),
                   key: const ValueKey('library-status'),
                   style: GoogleFonts.ibmPlexMono(
-                    fontSize: 10.6,
+                    fontSize: 11,
                     color: AppColors.inkFaint,
                   ),
                 ),
@@ -250,7 +273,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               setState(() => _onlyHighRated = false);
               viewModel.clearFilters();
             },
-            child: const Text('Clear all'),
+            child: const Text('Hapus semua'),
           ),
         ],
       ],
@@ -269,7 +292,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               const CircularProgressIndicator(color: AppColors.copper),
               const SizedBox(height: 16),
               Text(
-                'Loading...',
+                'Memuat pustaka lokal...',
                 style: GoogleFonts.ibmPlexMono(
                   fontSize: 12,
                   color: AppColors.inkFaint,
@@ -291,7 +314,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           borderRadius: BorderRadius.circular(14),
         ),
         child: Text(
-          'No reports matching search or filters.',
+          'Tidak ada laporan yang cocok dengan pencarian atau filter.',
           style: GoogleFonts.ibmPlexSans(
             fontSize: 13,
             color: AppColors.inkSoft,
@@ -319,8 +342,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return switch (category.toLowerCase()) {
       'machine-learning' || 'cs.lg' => 'Machine Learning',
       'computer-vision' || 'cs.cv' => 'Computer Vision',
-      'nlp' || 'cs.cl' => 'Natural Language Processing',
-      'ai' || 'cs.ai' || 'artificial-intelligence' => 'Artificial Intelligence',
+      'nlp' || 'cs.cl' => 'NLP',
+      'ai' || 'cs.ai' || 'artificial-intelligence' => 'AI',
       'information-retrieval' || 'cs.ir' => 'Information Retrieval',
       'statistical-ml' || 'stat.ml' => 'Statistical ML',
       _ => category
@@ -344,7 +367,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           side: const BorderSide(color: AppColors.border),
         ),
         title: Text(
-          'Rate 1–10',
+          'Beri rating 1-10',
           style: GoogleFonts.sourceSerif4(
             fontSize: 18,
             fontWeight: FontWeight.w600,
@@ -361,13 +384,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
+            child: const Text('Batal'),
           ),
           FilledButton(
             key: const ValueKey('library-rating-save'),
             onPressed: () => Navigator.of(dialogContext)
                 .pop(int.tryParse(controller.text.trim())),
-            child: const Text('Save'),
+            child: const Text('Simpan'),
           ),
         ],
       ),
@@ -410,7 +433,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               Row(
                 children: [
                   Text(
-                    'Filter reports',
+                    'Filter laporan',
                     style: GoogleFonts.sourceSerif4(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
@@ -427,25 +450,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
               const SizedBox(height: 16),
               TextField(
                 controller: keyword,
-                decoration: const InputDecoration(labelText: 'Keyword'),
+                decoration: const InputDecoration(labelText: 'Kata kunci'),
               ),
               const SizedBox(height: 12),
               _dropdown(
-                'Category',
+                'Kategori',
                 viewModel.categories,
                 category,
                 (value) => setSheetState(() => category = value),
               ),
               const SizedBox(height: 12),
               _dropdown(
-                'Relevance tag',
+                'Tag Relevansi',
                 viewModel.relevanceTags,
                 relevanceTag,
                 (value) => setSheetState(() => relevanceTag = value),
               ),
               const SizedBox(height: 12),
               _dropdown(
-                'Contribution type',
+                'Tipe kontribusi',
                 viewModel.contributionTypes,
                 contributionType,
                 (value) => setSheetState(() => contributionType = value),
@@ -454,24 +477,24 @@ class _LibraryScreenState extends State<LibraryScreen> {
               TextField(
                 controller: from,
                 decoration: const InputDecoration(
-                  labelText: 'From date YYYY-MM-DD',
+                  labelText: 'Dari tanggal YYYY-MM-DD',
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: to,
                 decoration: const InputDecoration(
-                  labelText: 'To date YYYY-MM-DD',
+                  labelText: 'Sampai tanggal YYYY-MM-DD',
                 ),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<int?>(
-                value: minimumRating,
-                decoration: const InputDecoration(labelText: 'Minimum rating'),
+                initialValue: minimumRating,
+                decoration: const InputDecoration(labelText: 'Rating minimum'),
                 items: <DropdownMenuItem<int?>>[
                   const DropdownMenuItem<int?>(
                     value: null,
-                    child: Text('All ratings'),
+                    child: Text('Semua rating'),
                   ),
                   ...List<int>.generate(10, (index) => index + 1).map(
                     (value) => DropdownMenuItem<int?>(
@@ -484,40 +507,34 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     setSheetState(() => minimumRating = value),
               ),
               const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                      child: const Text('Cancel'),
-                    ),
+              FilledButton(
+                key: const ValueKey('library-apply-filters'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.copper,
+                  foregroundColor: AppColors.onCopper,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      key: const ValueKey('library-apply-filters'),
-                      onPressed: () => Navigator.of(sheetContext).pop(
-                        LibraryFilters(
-                          keyword: keyword.text,
-                          category: category,
-                          relevanceTag: relevanceTag,
-                          contributionType: contributionType,
-                          dateFromUtc: _parseDate(from.text),
-                          dateToUtc: _parseDate(to.text),
-                          minimumRating: minimumRating,
-                        ),
-                      ),
-                      child: const Text('Apply'),
-                    ),
+                ),
+                onPressed: () => Navigator.of(sheetContext).pop(
+                  LibraryFilters(
+                    keyword: keyword.text,
+                    category: category,
+                    relevanceTag: relevanceTag,
+                    contributionType: contributionType,
+                    dateFromUtc: _parseDate(from.text),
+                    dateToUtc: _parseDate(to.text),
+                    minimumRating: minimumRating,
                   ),
-                ],
+                ),
+                child: const Text('Terapkan'),
               ),
             ],
           ),
         ),
       ),
     );
-
     keyword.dispose();
     from.dispose();
     to.dispose();
@@ -531,7 +548,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     ValueChanged<String?> onChanged,
   ) {
     return DropdownButtonFormField<String>(
-      value: selected,
+      initialValue: selected,
       decoration: InputDecoration(labelText: label),
       items: values
           .map(
@@ -543,20 +560,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
-  // ── Status label ─────────────────────────────────────────────────────────────
-
   String _statusLabel(LibraryViewState state) {
-    return switch (state.syncState) {
-      LibrarySyncState.loading => 'Loading library',
-      LibrarySyncState.stale =>
-        '${state.reports.length} local reports shown; refresh running.',
-      LibrarySyncState.synced => '${state.reports.length} results found.',
-      LibrarySyncState.offline =>
-        'Offline — ${state.reports.length} local results shown.',
-      LibrarySyncState.failure =>
-        'Library failed to load: ${state.message}',
-      LibrarySyncState.empty => 'No saved reports.',
-    };
+    switch (state.syncState) {
+      case LibrarySyncState.loading:
+        return 'Memuat pustaka';
+      case LibrarySyncState.stale:
+        return '${state.reports.length} laporan lokal ditampilkan; refresh berjalan.';
+      case LibrarySyncState.synced:
+        return '${state.reports.length} hasil ditemukan.';
+      case LibrarySyncState.offline:
+        return 'Luring - ${state.reports.length} hasil lokal ditampilkan.';
+      case LibrarySyncState.failure:
+        return 'Pustaka gagal dimuat: ${state.message}';
+      case LibrarySyncState.empty:
+        return 'Tidak ada laporan tersimpan.';
+    }
   }
 
   String _dateLabel(DateTime? value) =>
@@ -570,7 +588,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 }
 
-// ── Search box widget ───────────────────────────────────────────────────────────
+// ─── Search box with Clear Button (x) ─────────────────────────────────────────
 
 class _SearchBox extends StatelessWidget {
   const _SearchBox({
@@ -598,7 +616,7 @@ class _SearchBox extends StatelessWidget {
           color: AppColors.ink,
         ),
         decoration: InputDecoration(
-          hintText: 'Search reports...',
+          hintText: 'Cari laporan...',
           hintStyle: GoogleFonts.ibmPlexSans(
             fontSize: 13.5,
             color: AppColors.inkFaint,
@@ -608,7 +626,20 @@ class _SearchBox extends StatelessWidget {
             color: AppColors.inkSoft,
             size: 20,
           ),
-          // Override theme borders so the outer Container handles the styling.
+          suffixIcon: ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, child) {
+              if (value.text.isEmpty) return const SizedBox.shrink();
+              return IconButton(
+                icon: const Icon(Icons.clear, size: 18, color: AppColors.inkFaint),
+                tooltip: 'Clear search',
+                onPressed: () {
+                  controller.clear();
+                  onChanged('');
+                },
+              );
+            },
+          ),
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
@@ -623,7 +654,7 @@ class _SearchBox extends StatelessWidget {
   }
 }
 
-// ── High-rated switch ───────────────────────────────────────────────────────────
+// ─── High-rated switch ────────────────────────────────────────────────────────
 
 class _HighRatedSwitch extends StatelessWidget {
   const _HighRatedSwitch({
@@ -636,25 +667,38 @@ class _HighRatedSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      value: value,
-      onChanged: onChanged,
-      title: Text(
-        'Only rating ≥ 8',
-        style: GoogleFonts.ibmPlexSans(
-          fontSize: 13,
-          color: AppColors.inkSoft,
-          fontWeight: FontWeight.w500,
-        ),
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: AppColors.border),
       ),
-      dense: true,
-      // Active color comes from the theme's SwitchTheme (copper).
+      child: SwitchListTile(
+        title: Text(
+          'Hanya rating ≥ 8',
+          style: GoogleFonts.ibmPlexSans(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: AppColors.ink,
+          ),
+        ),
+        subtitle: Text(
+          'Tampilkan laporan dengan evaluasi tertinggi',
+          style: GoogleFonts.ibmPlexSans(
+            fontSize: 11.5,
+            color: AppColors.inkFaint,
+          ),
+        ),
+        value: value,
+        activeColor: AppColors.copper,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        onChanged: onChanged,
+      ),
     );
   }
 }
 
-// ── Report card widget ──────────────────────────────────────────────────────────
+// ─── Report card with 5-star rating & delete confirmation ─────────────────────
 
 class _ReportCard extends StatelessWidget {
   const _ReportCard({
@@ -670,23 +714,12 @@ class _ReportCard extends StatelessWidget {
   final VoidCallback onRate;
   final VoidCallback onDelete;
 
-  String _humanizeContribution(String contribution) {
-    return switch (contribution.toLowerCase()) {
-      'methodological' || 'method' => 'Methodological',
-      'empirical' => 'Empirical',
-      'theoretical' || 'theory' => 'Theoretical',
-      'application' || 'applied' => 'Application',
-      'survey' || 'review' => 'Survey / Review',
-      _ => contribution,
-    };
-  }
-
   String _humanizeCategory(String category) {
     return switch (category.toLowerCase()) {
       'machine-learning' || 'cs.lg' => 'Machine Learning',
       'computer-vision' || 'cs.cv' => 'Computer Vision',
-      'nlp' || 'cs.cl' => 'Natural Language Processing',
-      'ai' || 'cs.ai' || 'artificial-intelligence' => 'Artificial Intelligence',
+      'nlp' || 'cs.cl' => 'NLP',
+      'ai' || 'cs.ai' || 'artificial-intelligence' => 'AI',
       'information-retrieval' || 'cs.ir' => 'Information Retrieval',
       'statistical-ml' || 'stat.ml' => 'Statistical ML',
       _ => category
@@ -695,6 +728,62 @@ class _ReportCard extends StatelessWidget {
           .map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}')
           .join(' '),
     };
+  }
+
+  String _humanizeContribution(String contribution) {
+    return switch (contribution.toLowerCase()) {
+      'method' || 'metodologis' => 'Metodologis',
+      'empirical' || 'empiris' => 'Empiris',
+      'theoretical' || 'teoretis' => 'Teoretis',
+      'application' || 'aplikasi' => 'Aplikasi',
+      'survey' || 'tinjauan' => 'Survei / Review',
+      _ => contribution,
+    };
+  }
+
+  Future<void> _confirmDelete(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: AppColors.border),
+        ),
+        title: Text(
+          'Hapus Laporan?',
+          style: GoogleFonts.sourceSerif4(
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+            color: AppColors.ink,
+          ),
+        ),
+        content: Text(
+          'Laporan "${report.title}" akan dihapus dari pustaka lokal.',
+          style: GoogleFonts.ibmPlexSans(
+            fontSize: 13,
+            color: AppColors.inkSoft,
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.terracotta,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      onDelete();
+    }
   }
 
   @override
@@ -709,142 +798,136 @@ class _ReportCard extends StatelessWidget {
       label: '${report.title}, category ${report.category}, '
           'contribution ${report.contributionType}, '
           'rating ${report.rating ?? 'not rated'}',
-      child: GestureDetector(
-        onTap: onOpen,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            border: Border.all(color: AppColors.border),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  // ── Colored swatch ──────────────────────────────────────────
-                  Container(
-                    width: 4,
-                    decoration: BoxDecoration(color: catBg),
-                  ),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          border: Border.all(color: AppColors.border),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                // ── Colored swatch ──────────────────────────────────────────
+                Container(
+                  width: 6,
+                  decoration: BoxDecoration(color: catBg),
+                ),
 
-                  // ── Card body ───────────────────────────────────────────────
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          // Title
-                          Text(
-                            report.title,
-                            style: GoogleFonts.sourceSerif4(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.ink,
-                              height: 1.35,
-                            ),
+                // ── Card body ───────────────────────────────────────────────
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        // Title
+                        Text(
+                          report.title,
+                          style: GoogleFonts.sourceSerif4(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                            height: 1.35,
                           ),
-                          const SizedBox(height: 5),
+                        ),
+                        const SizedBox(height: 5),
 
-                          // Meta: authors · date
-                          Text(
-                            '${report.authors} · $dateStr',
-                            style: GoogleFonts.ibmPlexMono(
-                              fontSize: 10.6,
+                        // Meta: authors · date
+                        Text(
+                          '${report.authors} · $dateStr',
+                          style: GoogleFonts.ibmPlexMono(
+                            fontSize: 10.6,
+                            color: AppColors.inkSoft,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Badges & 5-star rating row
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: <Widget>[
+                            _Pill(
+                              label: contribName,
+                              bg: AppColors.copperTint,
+                              fg: AppColors.copper,
+                              hasBorder: false,
+                            ),
+                            _Pill(
+                              label: catName,
+                              bg: AppColors.surface2,
+                              fg: AppColors.inkSoft,
+                              hasBorder: true,
+                            ),
+                            _StarRating(rating: report.rating),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        const Divider(height: 1, color: AppColors.borderSoft),
+                        const SizedBox(height: 10),
+
+                        // Action row
+                        Row(
+                          children: <Widget>[
+                            FilledButton.icon(
+                              key: ValueKey('library-open-${report.id}'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.copper,
+                                foregroundColor: AppColors.onCopper,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                textStyle: GoogleFonts.ibmPlexSans(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.chrome_reader_mode_outlined,
+                                size: 15,
+                              ),
+                              onPressed: onOpen,
+                              label: const Text('Buka Laporan'),
+                            ),
+                            const Spacer(),
+                            TextButton.icon(
+                              key: ValueKey('library-rate-${report.id}'),
+                              icon: const Icon(
+                                Icons.star_outline_rounded,
+                                size: 15,
+                              ),
+                              onPressed: onRate,
+                              label: const Text('Beri rating'),
+                            ),
+                            IconButton(
+                              key: ValueKey('library-delete-${report.id}'),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                              ),
+                              tooltip: 'Hapus',
                               color: AppColors.inkSoft,
+                              onPressed: () => _confirmDelete(context),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 10),
-
-                          // Badges row
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: <Widget>[
-                              // Dim1: relevance / contribution type pill
-                              _Pill(
-                                label: contribName,
-                                bg: AppColors.copperTint,
-                                fg: AppColors.copper,
-                                hasBorder: false,
-                              ),
-                              // Dim2: category pill
-                              _Pill(
-                                label: catName,
-                                bg: AppColors.surface2,
-                                fg: AppColors.inkSoft,
-                                hasBorder: true,
-                              ),
-                              // Star rating
-                              _StarRating(rating: report.rating),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-
-                          const Divider(height: 1),
-                          const SizedBox(height: 10),
-
-                          // Action row
-                          Row(
-                            children: <Widget>[
-                              FilledButton.icon(
-                                key: ValueKey('library-open-${report.id}'),
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: AppColors.copper,
-                                  foregroundColor: AppColors.onCopper,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 10,
-                                  ),
-                                  textStyle: GoogleFonts.ibmPlexSans(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(9),
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  Icons.chrome_reader_mode_outlined,
-                                  size: 15,
-                                ),
-                                onPressed: onOpen,
-                                label: const Text('Open Report'),
-                              ),
-                              const Spacer(),
-                              TextButton.icon(
-                                key: ValueKey('library-rate-${report.id}'),
-                                icon: const Icon(
-                                  Icons.star_outline_rounded,
-                                  size: 15,
-                                ),
-                                onPressed: onRate,
-                                label: const Text('Rate'),
-                              ),
-                              IconButton(
-                                key: ValueKey('library-delete-${report.id}'),
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 18,
-                                ),
-                                tooltip: 'Delete',
-                                color: AppColors.inkSoft,
-                                onPressed: onDelete,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -853,7 +936,7 @@ class _ReportCard extends StatelessWidget {
   }
 }
 
-// ── Pill badge ──────────────────────────────────────────────────────────────────
+// ── Pill badge ────────────────────────────────────────────────────────────────
 
 class _Pill extends StatelessWidget {
   const _Pill({
@@ -889,7 +972,7 @@ class _Pill extends StatelessWidget {
   }
 }
 
-// ── Star rating ─────────────────────────────────────────────────────────────────
+// ── 5-Star rating component ───────────────────────────────────────────────────
 
 class _StarRating extends StatelessWidget {
   const _StarRating({required this.rating});
@@ -898,19 +981,26 @@ class _StarRating extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Rating 1-10 mapped to 5 stars
+    final filledStars = rating != null ? (rating! / 2).round().clamp(0, 5) : 0;
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Icon(
-          rating != null ? Icons.star_rounded : Icons.star_outline_rounded,
-          size: 15,
-          color: rating != null ? AppColors.copper : AppColors.inkFaint,
-        ),
-        const SizedBox(width: 3),
+        ...List.generate(5, (index) {
+          final isFilled = index < filledStars;
+          return Icon(
+            isFilled ? Icons.star_rounded : Icons.star_outline_rounded,
+            size: 15,
+            color: isFilled ? AppColors.copper : AppColors.inkFaint.withOpacity(0.5),
+          );
+        }),
+        const SizedBox(width: 4),
         Text(
-          rating != null ? '${rating}/10' : 'Not rated',
+          rating != null ? '$rating/10' : 'Belum dinilai',
           style: GoogleFonts.ibmPlexMono(
             fontSize: 10.6,
+            fontWeight: FontWeight.w600,
             color: rating != null ? AppColors.copper : AppColors.inkFaint,
           ),
         ),

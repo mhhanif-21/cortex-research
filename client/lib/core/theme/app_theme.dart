@@ -229,7 +229,7 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         elevation: 0,
-        indicatorColor: AppColors.surface2,
+        indicatorColor: AppColors.copperTint,
         indicatorShape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
         ),
@@ -261,7 +261,7 @@ abstract final class AppTheme {
         backgroundColor: AppColors.surface,
         selectedIconTheme: IconThemeData(color: AppColors.copper),
         unselectedIconTheme: IconThemeData(color: AppColors.inkSoft),
-        indicatorColor: AppColors.surface2,
+        indicatorColor: AppColors.copperTint,
         useIndicator: true,
       ),
       // Cards

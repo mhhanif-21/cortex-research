@@ -42,17 +42,28 @@ class PrimaryNavigationShell extends StatelessWidget {
   }
 
   void _select(BuildContext context, int index) {
+    HapticFeedback.selectionClick();
     final target = _paths[index];
     if (target == currentPath) return;
     Navigator.of(context).pushReplacementNamed(target);
   }
 
-  String _tabLabel(int index) {
+  String _tabDisplayLabel(int index) {
     return switch (index) {
-      0 => 'Today',
-      1 => 'Pending',
-      2 => 'Library',
-      3 => 'Settings',
+      0 => 'Hari Ini',
+      1 => 'Tertunda',
+      2 => 'Pustaka',
+      3 => 'Pengaturan',
+      _ => '',
+    };
+  }
+
+  String _tabKeyName(int index) {
+    return switch (index) {
+      0 => 'today',
+      1 => 'pending',
+      2 => 'library',
+      3 => 'settings',
       _ => '',
     };
   }
@@ -131,7 +142,7 @@ class PrimaryNavigationShell extends StatelessWidget {
       ),
       labelType: NavigationRailLabelType.all,
       useIndicator: true,
-      indicatorColor: AppColors.surface2,
+      indicatorColor: AppColors.copperTint,
       destinations: List.generate(4, (i) {
         return NavigationRailDestination(
           icon: Icon(
@@ -142,29 +153,28 @@ class PrimaryNavigationShell extends StatelessWidget {
             _tabIcon(i, selected: true),
             color: AppColors.copper,
           ),
-          label: Text(_tabLabel(i)),
+          label: Text(_tabDisplayLabel(i)),
         );
       }),
     );
   }
 
   Widget _buildBottomNav(BuildContext context) {
-    // Top bar is part of the Scaffold AppBar of each screen.
-    // Bottom nav: 4 destinations only.
     return NavigationBar(
       selectedIndex: _selectedIndex,
       onDestinationSelected: (index) => _select(context, index),
       backgroundColor: AppColors.surface,
+      indicatorColor: AppColors.copperTint,
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
       elevation: 0,
       height: 64,
       destinations: List.generate(4, (i) {
         return NavigationDestination(
-          key: ValueKey('primary-tab-${_tabLabel(i).toLowerCase()}'),
+          key: ValueKey('primary-tab-${_tabKeyName(i)}'),
           icon: Icon(_tabIcon(i, selected: false)),
           selectedIcon: Icon(_tabIcon(i, selected: true)),
-          label: _tabLabel(i),
+          label: _tabDisplayLabel(i),
         );
       }),
     );
@@ -194,7 +204,10 @@ class _TopBarIconButton extends StatelessWidget {
         children: [
           IconButton(
             tooltip: tooltip,
-            onPressed: onPressed,
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              onPressed();
+            },
             icon: Icon(icon, size: 22, color: AppColors.inkSoft),
             style: IconButton.styleFrom(
               backgroundColor: AppColors.surface2,
@@ -265,7 +278,10 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
           IconButton(
             key: const ValueKey('explore-entry'),
             tooltip: 'Explore',
-            onPressed: onExploreRequested,
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              onExploreRequested!();
+            },
             icon: const Icon(Icons.explore_outlined, size: 22),
           ),
         Stack(
@@ -274,7 +290,10 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
             IconButton(
               key: const ValueKey('notification-bell'),
               tooltip: 'Notifications',
-              onPressed: onNotificationsRequested,
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                onNotificationsRequested();
+              },
               icon: const Icon(Icons.notifications_outlined, size: 22),
             ),
             if (hasUnreadNotification)

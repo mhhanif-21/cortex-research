@@ -61,8 +61,8 @@ class _PendingScreenState extends State<PendingScreen> {
   String _formatTimestamp(DateTime time) {
     final local = time.toLocal();
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
     ];
     final mStr = (local.month >= 1 && local.month <= 12)
         ? months[local.month - 1]
@@ -74,30 +74,30 @@ class _PendingScreenState extends State<PendingScreen> {
 
   String _tabLabel(PendingTab tab) {
     return switch (tab) {
-      PendingTab.deferred => 'pending',
-      PendingTab.processing => 'processing',
-      PendingTab.completed => 'done',
+      PendingTab.deferred => 'Tertunda',
+      PendingTab.processing => 'Sedang Diproses',
+      PendingTab.completed => 'Selesai',
     };
   }
 
   String _emptyMessage(PendingTab tab) {
     return switch (tab) {
       PendingTab.deferred =>
-        'No pending papers. Go to Today to review papers.',
+        'Belum ada paper tertunda. Buka Hari Ini untuk meninjau paper.',
       PendingTab.processing =>
-        'No papers currently being processed.',
+        'Tidak ada paper yang sedang diproses saat ini.',
       PendingTab.completed =>
-        'No completed reports yet.',
+        'Belum ada laporan paper yang selesai dibuat.',
     };
   }
 
   String _jobTitle(ReportGenerationState state) {
     return switch (state) {
-      ReportGenerationState.idle => 'No active job',
-      ReportGenerationState.processing => 'Generating report',
-      ReportGenerationState.ready => 'Report ready',
-      ReportGenerationState.quota => 'Quota unavailable',
-      ReportGenerationState.failed => 'Report generation failed',
+      ReportGenerationState.idle => 'Tidak ada tugas aktif',
+      ReportGenerationState.processing => 'Sedang membuat laporan',
+      ReportGenerationState.ready => 'Laporan siap',
+      ReportGenerationState.quota => 'Kuota tidak tersedia',
+      ReportGenerationState.failed => 'Pembuatan laporan gagal',
     };
   }
 
@@ -119,24 +119,24 @@ class _PendingScreenState extends State<PendingScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Pending'),
+        title: const Text('Tertunda'),
         actions: <Widget>[
           IconButton(
             key: const ValueKey('pending-refresh-button'),
-            tooltip: 'Refresh',
+            tooltip: 'Perbarui',
             onPressed: viewModel.refresh,
             icon: const Icon(Icons.refresh),
           ),
           if (widget.onExploreRequested != null)
             IconButton(
               key: const ValueKey('explore-entry'),
-              tooltip: 'Explore',
+              tooltip: 'Jelajahi',
               onPressed: widget.onExploreRequested,
               icon: const Icon(Icons.explore_outlined, size: 22),
             ),
           IconButton(
             key: const ValueKey('notification-bell'),
-            tooltip: 'Notifications',
+            tooltip: 'Notifikasi',
             onPressed: widget.onNotificationsRequested,
             icon: const Icon(Icons.notifications_outlined, size: 22),
           ),
@@ -179,7 +179,7 @@ class _PendingScreenState extends State<PendingScreen> {
 
   Widget _buildContent(BuildContext context, PendingViewState state) {
     if (state.syncState == PendingSyncState.loading && state.papers.isEmpty) {
-      return const _EmptySlate(message: 'Loading...');
+      return const _EmptySlate(message: 'Memuat...');
     }
     if (state.papers.isEmpty) {
       return _EmptySlate(
@@ -203,7 +203,8 @@ class _PendingScreenState extends State<PendingScreen> {
         widget.onReportGenerationRequested != null;
 
     return Semantics(
-      liveRegion: true,
+      container: true,
+      excludeSemantics: true,
       label: '${_jobTitle(state.generationState)}: ${state.message}',
       child: Container(
         key: const ValueKey('pending-job-banner'),
@@ -241,7 +242,7 @@ class _PendingScreenState extends State<PendingScreen> {
                     state.activePaperId!,
                     state.jobId!,
                   ),
-                  child: const Text('View status'),
+                  child: const Text('Lihat status'),
                 )
               : null,
         ),
@@ -297,7 +298,7 @@ class _PendingScreenState extends State<PendingScreen> {
               const SizedBox(height: 6),
               // Authors
               Text(
-                'Authors: ${paper.authors}',
+                'Penulis: ${paper.authors}',
                 style: GoogleFonts.ibmPlexSans(
                   fontSize: 12.5,
                   color: AppColors.inkSoft,
@@ -306,7 +307,7 @@ class _PendingScreenState extends State<PendingScreen> {
               const SizedBox(height: 2),
               // Timestamp
               Text(
-                'Time: ${_formatTimestamp(pending.deferredAtUtc)}',
+                'Waktu: ${_formatTimestamp(pending.deferredAtUtc)}',
                 style: GoogleFonts.ibmPlexMono(
                   fontSize: 11.5,
                   color: AppColors.inkFaint,
@@ -348,8 +349,11 @@ class _PendingScreenState extends State<PendingScreen> {
           pending.nextAttemptAt!.isAfter(DateTime.now());
       return Row(
         children: <Widget>[
-          _StatusBadge(isScheduled: isScheduled, pending: pending,
-              formatTimeOnly: _formatTimeOnly),
+          _StatusBadge(
+            isScheduled: isScheduled,
+            pending: pending,
+            formatTimeOnly: _formatTimeOnly,
+          ),
           const Spacer(),
           FilledButton.tonal(
             style: FilledButton.styleFrom(
@@ -376,7 +380,7 @@ class _PendingScreenState extends State<PendingScreen> {
                 );
               }
             },
-            child: const Text('View Progress'),
+            child: const Text('Lihat Progres'),
           ),
         ],
       );
@@ -386,14 +390,14 @@ class _PendingScreenState extends State<PendingScreen> {
     if (state.currentTab == PendingTab.completed) {
       return Row(
         children: <Widget>[
-          // "Report Ready" badge in sage
+          // "Laporan Siap" badge in sage
           Container(
             padding:
                 const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
               color: AppColors.sageTint,
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: AppColors.sage.withAlpha(80)),
+              border: Border.all(color: AppColors.sage.withOpacity(0.3)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -402,7 +406,7 @@ class _PendingScreenState extends State<PendingScreen> {
                     size: 13, color: AppColors.sage),
                 const SizedBox(width: 5),
                 Text(
-                  'Report Ready',
+                  'Laporan Siap',
                   style: GoogleFonts.ibmPlexSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -413,8 +417,15 @@ class _PendingScreenState extends State<PendingScreen> {
             ),
           ),
           const Spacer(),
-          // "Open Report" in Copper (FilledButton)
+          // "Buka Laporan" in Copper (FilledButton)
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.copper,
+              foregroundColor: AppColors.onCopper,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
             onPressed: () {
               final reportId = pending.reportId;
               if (reportId != null && reportId.isNotEmpty) {
@@ -427,7 +438,7 @@ class _PendingScreenState extends State<PendingScreen> {
                 );
               }
             },
-            child: const Text('Open Report'),
+            child: const Text('Buka Laporan'),
           ),
         ],
       );
@@ -442,7 +453,7 @@ class _PendingScreenState extends State<PendingScreen> {
           key: ValueKey('pending-open-${paper.id}'),
           onPressed: () =>
               Navigator.of(context).pushNamed(AppRoutes.triage(paper.id)),
-          child: const Text('Open Paper'),
+          child: const Text('Buka paper'),
         ),
         FilledButton(
           key: ValueKey('pending-generate-${paper.id}'),
@@ -450,8 +461,8 @@ class _PendingScreenState extends State<PendingScreen> {
               isProcessing ? null : () => viewModel.generateReport(paper.id),
           child: Text(
             isProcessing
-                ? 'Processing...'
-                : (isRetry ? 'Retry' : 'Create Report'),
+                ? 'Memproses...'
+                : (isRetry ? 'Coba lagi' : 'Buat Laporan'),
           ),
         ),
       ],
@@ -491,30 +502,17 @@ class _SegmentedControl extends StatelessWidget {
         segments: <ButtonSegment<PendingTab>>[
           ButtonSegment<PendingTab>(
             value: PendingTab.deferred,
-            label: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Pending ($deferredCount)'),
-                const SizedBox(
-                  width: 0,
-                  height: 0,
-                  child: Text(
-                    'Tertunda',
-                    style: TextStyle(fontSize: 0, color: Colors.transparent),
-                  ),
-                ),
-              ],
-            ),
+            label: Text('Tertunda ($deferredCount)'),
             icon: const Icon(Icons.pause_circle_outline, size: 15),
           ),
           ButtonSegment<PendingTab>(
             value: PendingTab.processing,
-            label: Text('Processing ($processingCount)'),
+            label: Text('Sedang Diproses ($processingCount)'),
             icon: const Icon(Icons.sync, size: 15),
           ),
           ButtonSegment<PendingTab>(
             value: PendingTab.completed,
-            label: Text('Done ($completedCount)'),
+            label: Text('Selesai ($completedCount)'),
             icon: const Icon(Icons.check_circle_outline, size: 15),
           ),
         ],
@@ -572,7 +570,6 @@ class _StepIndicator extends StatelessWidget {
         pending.nextAttemptAt!.isAfter(DateTime.now());
 
     // 0=Queued, 1=Running, 2=Done
-    // currentStep: 0 if scheduled, 1 if running (no report), 2 if done
     final int currentStep;
     if (pending.reportId != null && pending.reportId!.isNotEmpty) {
       currentStep = 2;
@@ -633,7 +630,7 @@ class _StepDot extends StatelessWidget {
       shadows = const [];
     } else if (isCurrent) {
       dotColor = AppColors.copper;
-      shadows = [
+      shadows = const [
         BoxShadow(
           color: AppColors.copperTint,
           blurRadius: 6,
@@ -663,10 +660,9 @@ class _StepDot extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           label,
-          style: GoogleFonts.ibmPlexSans(
-            fontSize: 10,
-            fontWeight:
-                isCurrent ? FontWeight.w600 : FontWeight.w400,
+          style: GoogleFonts.ibmPlexMono(
+            fontSize: 9.5,
+            fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
             color: isCurrent
                 ? AppColors.copper
                 : isDone
@@ -700,22 +696,21 @@ class _StatusBadge extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: const Color(0xFF2B2100), // amber tint
+          color: AppColors.copperTint,
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: const Color(0xFF4A3800)),
+          border: Border.all(color: AppColors.copper.withOpacity(0.3)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const Icon(Icons.schedule,
-                size: 13, color: Color(0xFFFFC107)),
+            const Icon(Icons.schedule, size: 13, color: AppColors.copper),
             const SizedBox(width: 5),
             Text(
-              'Queued (${formatTimeOnly(pending.nextAttemptAt!)})',
-              style: GoogleFonts.ibmPlexSans(
-                fontSize: 12,
+              'Antrean (${formatTimeOnly(pending.nextAttemptAt!)})',
+              style: GoogleFonts.ibmPlexMono(
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: const Color(0xFFFFD54F),
+                color: AppColors.copper,
               ),
             ),
           ],
@@ -729,7 +724,7 @@ class _StatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.steelTint,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.steel.withAlpha(60)),
+        border: Border.all(color: AppColors.steel.withOpacity(0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -744,7 +739,7 @@ class _StatusBadge extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Text(
-            'Analyzing',
+            'Sedang Dianalisis',
             style: GoogleFonts.ibmPlexSans(
               fontSize: 12,
               fontWeight: FontWeight.w600,

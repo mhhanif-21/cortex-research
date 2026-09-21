@@ -2,6 +2,7 @@
 // Scope: list/progress/sync/navigation baseline; triage mutations belong to T04.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/navigation/app_routes.dart';
@@ -49,6 +50,7 @@ class _TodayScreenState extends State<TodayScreen> {
   void _onStateChanged() => setState(() {});
 
   void _onTriageAction(DailyPaper paper) {
+    HapticFeedback.lightImpact();
     setState(() => _triaged.add(paper.id));
   }
 

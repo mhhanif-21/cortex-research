@@ -2,6 +2,7 @@
 // Boundary: actions write only to the injected local outbox in S6-T04.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -64,6 +65,7 @@ class _TriageScreenState extends State<TriageScreen> {
   }
 
   void _selectScore(int value) {
+    HapticFeedback.selectionClick();
     if (_selectedScore == value) {
       _scoreController.text = '';
     } else {
@@ -403,6 +405,7 @@ class _TriageScreenState extends State<TriageScreen> {
   }
 
   Future<void> _acceptAndCreateReport() async {
+    HapticFeedback.lightImpact();
     await viewModel.submit(
       TriageAction.accept,
       scoreText: _scoreController.text,
@@ -416,6 +419,7 @@ class _TriageScreenState extends State<TriageScreen> {
   }
 
   Future<void> _submitWithUndo(TriageAction action) async {
+    HapticFeedback.lightImpact();
     await viewModel.submit(action, scoreText: _scoreController.text);
     if (!mounted || !viewModel.state.showUndo) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
