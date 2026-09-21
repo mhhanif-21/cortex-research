@@ -152,6 +152,10 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
           builder: (context) =>
               _buildRouteSurface(context, path, decision, settings.arguments),
         ),
+        settings: RouteSettings(
+          name: path,
+          arguments: settings.arguments,
+        ),
       );
     }
 

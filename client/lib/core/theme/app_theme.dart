@@ -445,8 +445,9 @@ abstract final class AppTheme {
 
 /// Standard slide-from-right transition matching the prototype's
 /// `cubic-bezier(.32,.72,0,1)` easing.
-Route<T> slideRoute<T>(Widget screen) {
+Route<T> slideRoute<T>(Widget screen, {RouteSettings? settings}) {
   return PageRouteBuilder<T>(
+    settings: settings,
     transitionDuration: const Duration(milliseconds: 300),
     reverseTransitionDuration: const Duration(milliseconds: 260),
     pageBuilder: (_, __, ___) => screen,

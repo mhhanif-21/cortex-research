@@ -24,7 +24,7 @@ class TriageScreen extends StatefulWidget {
 }
 
 class _TriageScreenState extends State<TriageScreen> {
-  // Score chip selection (1-10); null = no selection
+  late final TextEditingController _scoreController;
   int? _selectedScore;
   bool _abstractExpanded = false;
 
@@ -33,26 +33,49 @@ class _TriageScreenState extends State<TriageScreen> {
   @override
   void initState() {
     super.initState();
+    _scoreController = TextEditingController();
+    _scoreController.addListener(_onScoreInputChanged);
     viewModel.addListener(_onStateChanged);
   }
 
   @override
   void dispose() {
     viewModel.removeListener(_onStateChanged);
+    _scoreController.removeListener(_onScoreInputChanged);
+    _scoreController.dispose();
     super.dispose();
+  }
+
+  void _onScoreInputChanged() {
+    final parsed = int.tryParse(_scoreController.text.trim());
+    if (parsed != null && parsed >= 1 && parsed <= 10) {
+      if (_selectedScore != parsed) {
+        setState(() => _selectedScore = parsed);
+      }
+    } else {
+      if (_selectedScore != null) {
+        setState(() => _selectedScore = null);
+      }
+    }
   }
 
   void _onStateChanged() {
     if (mounted) setState(() {});
   }
 
-  // Chip selection maps to scoreText for ViewModel
-  String get _scoreText => _selectedScore?.toString() ?? '';
+  void _selectScore(int value) {
+    if (_selectedScore == value) {
+      _scoreController.text = '';
+    } else {
+      _scoreController.text = '$value';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = viewModel.state;
     final paper = state.paper;
+    final isFinal = paper.status.isFinal;
     final (catBg, catFg) = AppColors.categoryColors(paper.category);
 
     return Scaffold(
@@ -61,13 +84,13 @@ class _TriageScreenState extends State<TriageScreen> {
         leading: const BackButton(),
       ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: <Widget>[
           // ── Category pill ────────────────────────────────────────────
           Align(
             alignment: Alignment.centerLeft,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
                 color: catBg,
                 borderRadius: BorderRadius.circular(20),
@@ -75,7 +98,7 @@ class _TriageScreenState extends State<TriageScreen> {
               child: Text(
                 paper.category,
                 style: GoogleFonts.ibmPlexMono(
-                  fontSize: 11,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w600,
                   color: catFg,
                   letterSpacing: 0.3,
@@ -89,7 +112,7 @@ class _TriageScreenState extends State<TriageScreen> {
           Text(
             paper.title,
             style: GoogleFonts.sourceSerif4(
-              fontSize: 20,
+              fontSize: 21,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
               height: 1.35,
@@ -101,67 +124,65 @@ class _TriageScreenState extends State<TriageScreen> {
           Text(
             paper.authors,
             style: GoogleFonts.ibmPlexSans(
-              fontSize: 13,
+              fontSize: 13.5,
               color: AppColors.inkSoft,
               height: 1.4,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
 
-          // ── arXiv ID (using paper.id as identifier) ───────────────────
-          Text(
-            paper.id,
-            style: GoogleFonts.ibmPlexMono(
-              fontSize: 11,
-              color: AppColors.inkFaint,
-              letterSpacing: 0.2,
-            ),
-          ),
-          const SizedBox(height: 6),
-
-          // ── Category metadata line ────────────────────────────────────
-          Row(
+          // ── arXiv ID & Topic row (No redundant category line) ─────────
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                'Category: ',
-                style: GoogleFonts.ibmPlexSans(
-                  fontSize: 12,
-                  color: AppColors.inkSoft,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.surface2,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: AppColors.border, width: 1),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.link_rounded,
+                      size: 14,
+                      color: AppColors.copper,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'arXiv:${paper.id}',
+                      style: GoogleFonts.ibmPlexMono(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.copper,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Text(
-                paper.category,
-                style: GoogleFonts.ibmPlexMono(
-                  fontSize: 12,
-                  color: catBg,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          if (paper.topic.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Row(
-              children: [
-                Text(
-                  'Topic: ',
-                  style: GoogleFonts.ibmPlexSans(
-                    fontSize: 12,
-                    color: AppColors.inkSoft,
+              if (paper.topic.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface2,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.border, width: 1),
                   ),
-                ),
-                Expanded(
                   child: Text(
                     paper.topic,
                     style: GoogleFonts.ibmPlexSans(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       color: AppColors.inkSoft,
                     ),
                   ),
                 ),
-              ],
-            ),
-          ],
+            ],
+          ),
           const SizedBox(height: 20),
 
           // ── Divider ───────────────────────────────────────────────────
@@ -176,13 +197,15 @@ class _TriageScreenState extends State<TriageScreen> {
           ),
           const SizedBox(height: 20),
 
-          // ── Interest score chips (training help) ──────────────────────
+          // ── Interest score section (training help) ────────────────────
           if (viewModel.trainingHelpEnabled) ...[
-            _ScoreChipsSection(
-              selected: _selectedScore,
-              onSelected: (v) => setState(() => _selectedScore = v),
+            _ScoreControlsSection(
+              scoreController: _scoreController,
+              selectedScore: _selectedScore,
+              validationError: state.validationError,
+              onScoreSelected: _selectScore,
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 16),
           ] else ...[
             Text(
               'Proxy score active; manual score optional.',
@@ -192,37 +215,98 @@ class _TriageScreenState extends State<TriageScreen> {
                 fontStyle: FontStyle.italic,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
           ],
 
-          // ── Status card ───────────────────────────────────────────────
+          // ── Status banner card ────────────────────────────────────────
           Semantics(
             liveRegion: true,
             label: state.statusMessage,
             child: Container(
               decoration: BoxDecoration(
-                color: AppColors.surface2,
+                color: isFinal
+                    ? (paper.status == PaperStatus.accepted
+                        ? AppColors.sageTint
+                        : paper.status == PaperStatus.rejected
+                            ? AppColors.terracottaTint
+                            : AppColors.copperTint)
+                    : AppColors.surface2,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.borderSoft, width: 1),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Text(
-                state.statusMessage,
-                key: const ValueKey('triage-status'),
-                style: GoogleFonts.ibmPlexSans(
-                  fontSize: 12,
-                  color: AppColors.inkSoft,
-                  height: 1.5,
+                border: Border.all(
+                  color: isFinal
+                      ? (paper.status == PaperStatus.accepted
+                          ? AppColors.sage
+                          : paper.status == PaperStatus.rejected
+                              ? AppColors.terracotta
+                              : AppColors.copper)
+                      : AppColors.borderSoft,
+                  width: 1,
                 ),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    isFinal
+                        ? (paper.status == PaperStatus.accepted
+                            ? Icons.check_circle_outline
+                            : paper.status == PaperStatus.rejected
+                                ? Icons.cancel_outlined
+                                : Icons.schedule_outlined)
+                        : Icons.info_outline,
+                    size: 18,
+                    color: isFinal
+                        ? (paper.status == PaperStatus.accepted
+                            ? AppColors.sage
+                            : paper.status == PaperStatus.rejected
+                                ? AppColors.terracotta
+                                : AppColors.copper)
+                        : AppColors.inkSoft,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      state.statusMessage,
+                      key: const ValueKey('triage-status'),
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 12.5,
+                        fontWeight: isFinal ? FontWeight.w600 : FontWeight.normal,
+                        color: isFinal
+                            ? (paper.status == PaperStatus.accepted
+                                ? AppColors.sage
+                                : paper.status == PaperStatus.rejected
+                                    ? AppColors.terracotta
+                                    : AppColors.copper)
+                            : AppColors.inkSoft,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 20),
-
-          // ── Action buttons ────────────────────────────────────────────
-          _buildActionBar(state),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
         ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            border: const Border(
+              top: BorderSide(color: AppColors.border, width: 1),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.2),
+                blurRadius: 8,
+                offset: const Offset(0, -2),
+              ),
+            ],
+          ),
+          child: _buildActionBar(state),
+        ),
       ),
     );
   }
@@ -233,77 +317,84 @@ class _TriageScreenState extends State<TriageScreen> {
     return Semantics(
       container: true,
       label: isFinal
-          ? 'Paper finalised; triage actions locked'
-          : 'Triage actions: Accept, Reject, or Defer',
+          ? 'Paper final; aksi triase dikunci'
+          : 'Aksi triase: Terima, Tolak, atau Tunda',
       child: Row(
         children: <Widget>[
           // Reject
           Expanded(
-            child: _ScaleButton(
-              onTap: disabled ? null : () => _submitWithUndo(TriageAction.reject),
-              child: OutlinedButton(
-                key: const ValueKey('triage-reject'),
-                onPressed: disabled ? null : () => _submitWithUndo(TriageAction.reject),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.terracotta,
-                  side: const BorderSide(color: AppColors.terracotta, width: 1.4),
-                  textStyle: GoogleFonts.ibmPlexSans(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 13),
+            child: OutlinedButton(
+              key: const ValueKey('triage-reject'),
+              onPressed: disabled ? null : () => _submitWithUndo(TriageAction.reject),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.terracotta,
+                disabledForegroundColor: AppColors.terracotta.withOpacity(0.4),
+                side: BorderSide(
+                  color: disabled
+                      ? AppColors.terracotta.withOpacity(0.3)
+                      : AppColors.terracotta,
+                  width: 1.4,
                 ),
-                child: const Text('Reject'),
+                textStyle: GoogleFonts.ibmPlexSans(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
+              child: const Text('Reject'),
             ),
           ),
           const SizedBox(width: 8),
           // Defer
           Expanded(
-            child: _ScaleButton(
-              onTap: disabled ? null : () => _submitWithUndo(TriageAction.defer),
-              child: OutlinedButton(
-                key: const ValueKey('triage-defer'),
-                onPressed: disabled ? null : () => _submitWithUndo(TriageAction.defer),
-                style: OutlinedButton.styleFrom(
-                  textStyle: GoogleFonts.ibmPlexSans(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 13),
+            child: OutlinedButton(
+              key: const ValueKey('triage-defer'),
+              onPressed: disabled ? null : () => _submitWithUndo(TriageAction.defer),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.ink,
+                disabledForegroundColor: AppColors.inkFaint.withOpacity(0.4),
+                side: BorderSide(
+                  color: disabled
+                      ? AppColors.border.withOpacity(0.4)
+                      : AppColors.border,
+                  width: 1.4,
                 ),
-                child: const Text('Defer'),
+                textStyle: GoogleFonts.ibmPlexSans(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
+              child: const Text('Defer'),
             ),
           ),
           const SizedBox(width: 8),
           // Accept
           Expanded(
-            child: _ScaleButton(
-              onTap: disabled ? null : _acceptAndCreateReport,
-              child: FilledButton(
-                key: const ValueKey('triage-accept'),
-                onPressed: disabled ? null : _acceptAndCreateReport,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.sage,
-                  foregroundColor: AppColors.onSage,
-                  textStyle: GoogleFonts.ibmPlexSans(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 13),
+            child: FilledButton(
+              key: const ValueKey('triage-accept'),
+              onPressed: disabled ? null : _acceptAndCreateReport,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.sage,
+                disabledBackgroundColor: AppColors.sage.withOpacity(0.3),
+                foregroundColor: AppColors.onSage,
+                disabledForegroundColor: AppColors.onSage.withOpacity(0.4),
+                textStyle: GoogleFonts.ibmPlexSans(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
                 ),
-                child: const Text('Accept'),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
+              child: const Text('Accept'),
             ),
           ),
         ],
@@ -314,7 +405,7 @@ class _TriageScreenState extends State<TriageScreen> {
   Future<void> _acceptAndCreateReport() async {
     await viewModel.submit(
       TriageAction.accept,
-      scoreText: _scoreText,
+      scoreText: _scoreController.text,
     );
     if (!mounted ||
         viewModel.state.paper.status != PaperStatus.accepted ||
@@ -325,12 +416,12 @@ class _TriageScreenState extends State<TriageScreen> {
   }
 
   Future<void> _submitWithUndo(TriageAction action) async {
-    await viewModel.submit(action, scoreText: _scoreText);
+    await viewModel.submit(action, scoreText: _scoreController.text);
     if (!mounted || !viewModel.state.showUndo) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: const Text('Action temporarily held.'),
+        content: const Text('Aksi ditunda sementara.'),
         duration: viewModel.policy.undoWindow,
         action: SnackBarAction(
           key: const ValueKey('triage-undo'),
@@ -369,13 +460,13 @@ class _AbstractSection extends StatelessWidget {
         Text(
           'Abstract',
           style: GoogleFonts.ibmPlexSans(
-            fontSize: 11,
+            fontSize: 11.5,
             fontWeight: FontWeight.w600,
             color: AppColors.inkFaint,
             letterSpacing: 0.6,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
           displayText,
           style: GoogleFonts.ibmPlexSans(
@@ -385,15 +476,19 @@ class _AbstractSection extends StatelessWidget {
           ),
         ),
         if (isLong) ...[
-          const SizedBox(height: 4),
-          GestureDetector(
+          const SizedBox(height: 6),
+          InkWell(
             onTap: onToggle,
-            child: Text(
-              expanded ? 'Show less' : 'Show more',
-              style: GoogleFonts.ibmPlexSans(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.copper,
+            borderRadius: BorderRadius.circular(4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+              child: Text(
+                expanded ? 'Show less' : 'Show more',
+                style: GoogleFonts.ibmPlexSans(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.copper,
+                ),
               ),
             ),
           ),
@@ -403,16 +498,20 @@ class _AbstractSection extends StatelessWidget {
   }
 }
 
-// ─── Score chips section ──────────────────────────────────────────────────────
+// ─── Score controls section (chips + synchronized TextField) ──────────────────
 
-class _ScoreChipsSection extends StatelessWidget {
-  const _ScoreChipsSection({
-    required this.selected,
-    required this.onSelected,
+class _ScoreControlsSection extends StatelessWidget {
+  const _ScoreControlsSection({
+    required this.scoreController,
+    required this.selectedScore,
+    required this.validationError,
+    required this.onScoreSelected,
   });
 
-  final int? selected;
-  final ValueChanged<int?> onSelected;
+  final TextEditingController scoreController;
+  final int? selectedScore;
+  final String? validationError;
+  final ValueChanged<int> onScoreSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -422,118 +521,82 @@ class _ScoreChipsSection extends StatelessWidget {
         Text(
           'Interest score (1–10)',
           style: GoogleFonts.ibmPlexSans(
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
-            color: AppColors.inkFaint,
-            letterSpacing: 0.6,
+            color: AppColors.inkSoft,
+            letterSpacing: 0.3,
           ),
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: List.generate(10, (index) {
-            final value = index + 1;
-            final isSelected = selected == value;
-            return _ScoreChip(
-              value: value,
-              isSelected: isSelected,
-              onTap: () => onSelected(isSelected ? null : value),
-            );
-          }),
+        // Ergonomic 1-10 chips row (≥40dp touch target)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: List.generate(10, (index) {
+              final val = index + 1;
+              final isSelected = selectedScore == val;
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => onScoreSelected(val),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: isSelected ? AppColors.copper : AppColors.surface2,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: isSelected ? AppColors.copper : AppColors.border,
+                        width: isSelected ? 1.6 : 1.0,
+                      ),
+                    ),
+                    child: Text(
+                      '$val',
+                      style: GoogleFonts.ibmPlexMono(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: isSelected ? AppColors.surface : AppColors.ink,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
+        // Synchronized TextField for direct typing and test key requirement
+        TextField(
+          key: const ValueKey('triage-score-field'),
+          controller: scoreController,
+          keyboardType: TextInputType.number,
+          style: GoogleFonts.ibmPlexSans(
+            fontSize: 13,
+            color: AppColors.ink,
+          ),
+          decoration: InputDecoration(
+            labelText: 'Skor minat (1-10)',
+            errorText: validationError,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: AppColors.border),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: AppColors.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: AppColors.copper, width: 1.4),
+            ),
+          ),
+        ),
       ],
-    );
-  }
-}
-
-class _ScoreChip extends StatelessWidget {
-  const _ScoreChip({
-    required this.value,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  final int value;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        width: 32,
-        height: 32,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: AppColors.surface2,
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(
-            color: isSelected ? AppColors.copper : AppColors.border,
-            width: isSelected ? 1.8 : 1.2,
-          ),
-        ),
-        child: Text(
-          '$value',
-          style: GoogleFonts.ibmPlexMono(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: isSelected ? AppColors.copper : AppColors.inkSoft,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Scale feedback wrapper ───────────────────────────────────────────────────
-
-class _ScaleButton extends StatefulWidget {
-  const _ScaleButton({required this.child, this.onTap});
-
-  final Widget child;
-  final VoidCallback? onTap;
-
-  @override
-  State<_ScaleButton> createState() => _ScaleButtonState();
-}
-
-class _ScaleButtonState extends State<_ScaleButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 90),
-    lowerBound: 0.96,
-    upperBound: 1.0,
-    value: 1.0,
-  );
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _press() async {
-    if (widget.onTap == null) return;
-    await _ctrl.reverse();
-    await _ctrl.forward();
-    widget.onTap?.call();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: widget.onTap != null ? _press : null,
-      child: AnimatedBuilder(
-        animation: _ctrl,
-        builder: (context, child) =>
-            Transform.scale(scale: _ctrl.value, child: child),
-        child: widget.child,
-      ),
     );
   }
 }

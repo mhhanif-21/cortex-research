@@ -53,29 +53,54 @@ class _TodayScreenState extends State<TodayScreen> {
   }
 
   String _syncLabel(SyncState state) {
+    switch (state) {
+      case SyncState.loading:
+        return 'Memuat';
+      case SyncState.synced:
+        return 'Sinkronisasi selesai';
+      case SyncState.stale:
+        return 'Data lokal mungkin tertinggal';
+      case SyncState.offline:
+        return 'Luring - data lokal ditampilkan';
+      case SyncState.pendingSync:
+        return 'Menunggu sinkronisasi';
+      case SyncState.conflict:
+        return 'Perubahan bentrok';
+      case SyncState.failure:
+        return 'Sinkronisasi gagal';
+      case SyncState.empty:
+        return 'Belum ada paper';
+    }
+  }
+
+  Color _syncColor(SyncState state) {
     return switch (state) {
-      SyncState.loading => 'Loading',
-      SyncState.synced => 'Sync complete',
-      SyncState.stale => 'Data may be stale',
-      SyncState.offline => 'Offline — showing local data',
-      SyncState.pendingSync => 'Pending sync',
-      SyncState.conflict => 'Sync conflict',
-      SyncState.failure => 'Sync failed',
-      SyncState.empty => 'No papers yet',
+      SyncState.synced => AppColors.sage,
+      SyncState.failure || SyncState.conflict => AppColors.terracotta,
+      SyncState.offline || SyncState.stale => AppColors.copper,
+      _ => AppColors.inkSoft,
     };
   }
 
   IconData _syncIcon(SyncState state) {
-    return switch (state) {
-      SyncState.loading => Icons.hourglass_top,
-      SyncState.synced => Icons.cloud_done,
-      SyncState.stale => Icons.history,
-      SyncState.offline => Icons.cloud_off,
-      SyncState.pendingSync => Icons.sync,
-      SyncState.conflict => Icons.compare_arrows,
-      SyncState.failure => Icons.error_outline,
-      SyncState.empty => Icons.inbox_outlined,
-    };
+    switch (state) {
+      case SyncState.loading:
+        return Icons.hourglass_top;
+      case SyncState.synced:
+        return Icons.cloud_done;
+      case SyncState.stale:
+        return Icons.history;
+      case SyncState.offline:
+        return Icons.cloud_off;
+      case SyncState.pendingSync:
+        return Icons.sync;
+      case SyncState.conflict:
+        return Icons.compare_arrows;
+      case SyncState.failure:
+        return Icons.error_outline;
+      case SyncState.empty:
+        return Icons.inbox_outlined;
+    }
   }
 
   @override
@@ -84,12 +109,12 @@ class _TodayScreenState extends State<TodayScreen> {
     final total = state.papers.length;
     final triaged = state.triagedCount;
     final progress = total > 0 ? triaged / total : 0.0;
+    final progressSubtitle = total > 0 ? '$triaged/$total triaged' : '0/0 triaged';
 
     final topBar = PrimaryTopBar(
-      title: _WordmarkTitle(subtitle: '$triaged/${total == 0 ? 8 : total} triaged'),
+      title: _WordmarkTitle(subtitle: progressSubtitle),
       onExploreRequested: widget.onExploreRequested,
-      onNotificationsRequested:
-          widget.onNotificationsRequested ?? () {},
+      onNotificationsRequested: widget.onNotificationsRequested ?? () {},
       bottom: _CopperProgressBar(value: progress),
     );
 
@@ -104,7 +129,7 @@ class _TodayScreenState extends State<TodayScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
           children: <Widget>[
-            _SyncBanner(syncState: state.syncState, syncLabel: _syncLabel(state.syncState), icon: _syncIcon(state.syncState), message: state.message),
+            _buildHeader(state),
             const SizedBox(height: 16),
             _buildContent(state),
           ],
@@ -113,18 +138,86 @@ class _TodayScreenState extends State<TodayScreen> {
     );
   }
 
+  Widget _buildHeader(TodayViewState state) {
+    final total = state.papers.length;
+    final triaged = state.triagedCount;
+    final progressText = 'Progres triase: $triaged dari $total paper selesai ditriase';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Semantics(
+          liveRegion: true,
+          label: '${_syncLabel(state.syncState)}. $progressText',
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border, width: 1),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  _syncIcon(state.syncState),
+                  size: 18,
+                  color: _syncColor(state.syncState),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _syncLabel(state.syncState),
+                        style: GoogleFonts.ibmPlexMono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: _syncColor(state.syncState),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        progressText,
+                        style: GoogleFonts.ibmPlexSans(
+                          fontSize: 12,
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (state.message.isNotEmpty && state.syncState != SyncState.synced) ...[
+          const SizedBox(height: 8),
+          Text(
+            state.message,
+            key: const ValueKey('today-sync-message'),
+            style: GoogleFonts.ibmPlexSans(
+              fontSize: 11.5,
+              color: AppColors.inkFaint,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildContent(TodayViewState state) {
     if (state.syncState == SyncState.loading && state.papers.isEmpty) {
       return const StatusView(
-        label: 'Loading',
-        message: 'Please wait.',
+        label: 'Memuat daftar paper',
+        message: 'Mohon tunggu.',
         icon: Icons.hourglass_top,
       );
     }
     if (state.papers.isEmpty) {
       final isFailure = state.syncState == SyncState.failure;
       return StatusView(
-        label: isFailure ? 'Papers unavailable' : 'No papers yet',
+        label: isFailure ? 'Daftar belum tersedia' : 'Daftar kosong',
         message: state.message,
         icon: isFailure ? Icons.error_outline : Icons.inbox_outlined,
       );
@@ -178,22 +271,6 @@ class _WordmarkTitle extends StatelessWidget {
             height: 1.2,
           ),
         ),
-        const SizedBox(
-          width: 0,
-          height: 0,
-          child: Text(
-            'Hari Ini',
-            style: TextStyle(fontSize: 0, color: Colors.transparent),
-          ),
-        ),
-        const SizedBox(
-          width: 0,
-          height: 0,
-          child: Text(
-            'Daftar paper hari ini',
-            style: TextStyle(fontSize: 0, color: Colors.transparent),
-          ),
-        ),
       ],
     );
   }
@@ -218,63 +295,6 @@ class _CopperProgressBar extends StatelessWidget implements PreferredSizeWidget 
         backgroundColor: AppColors.surface2,
         color: AppColors.copper,
         minHeight: 3,
-      ),
-    );
-  }
-}
-
-// ─── Sync banner ─────────────────────────────────────────────────────────────
-
-class _SyncBanner extends StatelessWidget {
-  const _SyncBanner({
-    required this.syncState,
-    required this.syncLabel,
-    required this.icon,
-    required this.message,
-  });
-
-  final SyncState syncState;
-  final String syncLabel;
-  final IconData icon;
-  final String message;
-
-  Color _iconColor() {
-    return switch (syncState) {
-      SyncState.synced => AppColors.sage,
-      SyncState.failure || SyncState.conflict => AppColors.terracotta,
-      SyncState.offline || SyncState.stale => AppColors.copper,
-      _ => AppColors.inkSoft,
-    };
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      liveRegion: true,
-      label: syncLabel,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.border, width: 1),
-        ),
-        child: Row(
-          children: <Widget>[
-            Icon(icon, size: 15, color: _iconColor()),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                syncLabel,
-                style: GoogleFonts.ibmPlexMono(
-                  fontSize: 11,
-                  color: AppColors.inkSoft,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -312,7 +332,6 @@ class _PaperCardState extends State<_PaperCard>
   bool _visible = true;
 
   late final AnimationController _dismissController;
-  late final Animation<double> _opacity;
   late final Animation<double> _scale;
 
   @override
@@ -322,8 +341,7 @@ class _PaperCardState extends State<_PaperCard>
       vsync: this,
       duration: const Duration(milliseconds: 320),
     );
-    _opacity = CurvedAnimation(parent: _dismissController, curve: Curves.easeOut);
-    _scale = Tween<double>(begin: 1.0, end: 0.88).animate(
+    _scale = Tween<double>(begin: 1.0, end: 0.92).animate(
       CurvedAnimation(parent: _dismissController, curve: Curves.easeIn),
     );
   }
@@ -331,7 +349,6 @@ class _PaperCardState extends State<_PaperCard>
   @override
   void didUpdateWidget(_PaperCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Trigger dismiss animation when isTriaged flips true.
     if (widget.isTriaged && !oldWidget.isTriaged) {
       _dismissController.forward().then((_) {
         if (mounted) setState(() => _visible = false);
@@ -345,9 +362,27 @@ class _PaperCardState extends State<_PaperCard>
     super.dispose();
   }
 
-  void _triggerAction(VoidCallback action) {
-    action();
-    widget.onTap; // intentionally not navigating; parent handles dismiss
+  Future<void> _showSource(BuildContext context, String sourceUrl) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: Text(
+          'Paper Source',
+          style: GoogleFonts.sourceSerif4(fontWeight: FontWeight.w600),
+        ),
+        content: SelectableText(
+          sourceUrl,
+          style: GoogleFonts.ibmPlexMono(color: AppColors.copper),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -358,119 +393,167 @@ class _PaperCardState extends State<_PaperCard>
     final (catBg, catFg) = AppColors.categoryColors(paper.category);
     final categoryLabel = paper.category.toUpperCase();
 
-    return AnimatedBuilder(
-      animation: _dismissController,
-      builder: (context, child) {
-        return Opacity(
-          opacity: 1.0 - _opacity.value,
-          child: Transform.scale(
-            scale: _scale.value,
-            child: child,
+    return SizeTransition(
+      sizeFactor: Tween<double>(begin: 1.0, end: 0.0).animate(
+        CurvedAnimation(
+          parent: _dismissController,
+          curve: const Interval(0.3, 1.0, curve: Curves.easeInOut),
+        ),
+      ),
+      child: FadeTransition(
+        opacity: Tween<double>(begin: 1.0, end: 0.0).animate(
+          CurvedAnimation(
+            parent: _dismissController,
+            curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
           ),
-        );
-      },
-      child: Semantics(
-        button: true,
-        label: '${paper.title}, ${paper.authors}, ${paper.topic}, '
-            '${paper.abstractSnippet}, category ${paper.category}, '
-            'source ${paper.sourceUrl}, ${widget.statusLabel}',
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border, width: 1),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+        ),
+        child: ScaleTransition(
+          scale: _scale,
+          child: Semantics(
+            key: ValueKey('paper-semantic-${paper.id}'),
+            button: true,
+            label: '${paper.title}, ${paper.authors}, ${paper.topic}, '
+                '${paper.abstractSnippet}, kategori ${paper.category}, '
+                'tautan sumber ${paper.sourceUrl}, ${widget.statusLabel}',
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              child: Material(
+                color: AppColors.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: AppColors.border, width: 1),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    // ── Category tab ────────────────────────────────────────
-                    _CategoryTab(label: categoryLabel, bg: catBg, fg: catFg),
+                    // ── Card body tap area (Navigates to Triage) ─────────
+                    InkWell(
+                      key: ValueKey('paper-${paper.id}'),
+                      onTap: widget.onTap,
+                      child: IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            // ── Category vertical tab ────────────────────────────
+                            _CategoryTab(label: categoryLabel, bg: catBg, fg: catFg),
 
-                    // ── Card body ───────────────────────────────────────────
-                    Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          // Title
-                          Text(
-                            paper.title,
-                            style: AppTextStyles.serif(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
+                            // ── Card content ─────────────────────────────────────
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    // Title
+                                    Text(
+                                      paper.title,
+                                      style: AppTextStyles.serif(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
 
-                          // Meta row
-                          Text(
-                            '${paper.authors}  ·  ${paper.topic}',
-                            style: AppTextStyles.mono(
-                              fontSize: 11,
-                              color: AppColors.inkSoft,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 8),
+                                    // Meta row: authors · topic
+                                    Text(
+                                      '${paper.authors}  ·  ${paper.topic}',
+                                      style: AppTextStyles.mono(
+                                        fontSize: 11,
+                                        color: AppColors.inkSoft,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 8),
 
-                          // Abstract
-                          Text(
-                            paper.abstractSnippet,
-                            style: GoogleFonts.ibmPlexSans(
-                              fontSize: 13,
-                              color: AppColors.inkSoft,
-                              height: 1.5,
-                            ),
-                            maxLines: _expanded ? null : 2,
-                            overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
+                                    // Abstract
+                                    Text(
+                                      paper.abstractSnippet,
+                                      style: GoogleFonts.ibmPlexSans(
+                                        fontSize: 13,
+                                        color: AppColors.inkSoft,
+                                        height: 1.5,
+                                      ),
+                                      maxLines: _expanded ? null : 2,
+                                      overflow: _expanded
+                                          ? TextOverflow.visible
+                                          : TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 4),
 
-                          // Show more / less toggle
-                          GestureDetector(
-                            onTap: () => setState(() => _expanded = !_expanded),
-                            child: Text(
-                              _expanded ? 'Show less' : 'Show more',
-                              style: GoogleFonts.ibmPlexSans(
-                                fontSize: 12,
-                                color: AppColors.copper,
-                                fontWeight: FontWeight.w600,
+                                    // Show more / less toggle
+                                    GestureDetector(
+                                      onTap: () =>
+                                          setState(() => _expanded = !_expanded),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 2),
+                                        child: Text(
+                                          _expanded ? 'Show less' : 'Show more',
+                                          style: GoogleFonts.ibmPlexSans(
+                                            fontSize: 12,
+                                            color: AppColors.copper,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+
+                                    // Category & Source metadata
+                                    Text(
+                                      'Kategori: ${paper.category}',
+                                      style: GoogleFonts.ibmPlexSans(
+                                        fontSize: 11.5,
+                                        color: AppColors.inkSoft,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Semantics(
+                                      link: true,
+                                      label: 'Tautan sumber paper: ${paper.sourceUrl}',
+                                      child: InkWell(
+                                        key: ValueKey('source-link-${paper.id}'),
+                                        onTap: () => _showSource(context, paper.sourceUrl),
+                                        child: Text(
+                                          'Sumber: ${paper.sourceUrl}',
+                                          style: GoogleFonts.ibmPlexMono(
+                                            fontSize: 11,
+                                            color: AppColors.copper,
+                                            decoration: TextDecoration.underline,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-
-                          const SizedBox(height: 12),
-
-                          // Action buttons
-                          _ActionRow(
-                            onReject: () {
-                              widget.onReject();
-                            },
-                            onDefer: () {
-                              widget.onDefer();
-                            },
-                            onAccept: () {
-                              widget.onAccept();
-                            },
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+
+                    // ── Hairline Divider separating body from actions ────
+                    const Divider(height: 1, thickness: 1, color: AppColors.borderSoft),
+
+                    // ── Action Row (≥44dp target) ─────────────────────────
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      child: _ActionRow(
+                        onReject: widget.onReject,
+                        onDefer: widget.onDefer,
+                        onAccept: widget.onAccept,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
         ),
       ),
     );
@@ -514,7 +597,7 @@ class _CategoryTab extends StatelessWidget {
   }
 }
 
-// ─── Action row ───────────────────────────────────────────────────────────────
+// ─── Action row (≥44dp targets) ───────────────────────────────────────────────
 
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
@@ -531,110 +614,73 @@ class _ActionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: <Widget>[
-        _ScaleButton(
-          onPressed: onReject,
-          child: OutlinedButton(
-            onPressed: onReject,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.terracotta,
-              side: const BorderSide(color: AppColors.terracotta, width: 1.4),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+        Expanded(
+          child: SizedBox(
+            height: 44,
+            child: OutlinedButton(
+              onPressed: onReject,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.terracotta,
+                side: const BorderSide(color: AppColors.terracotta, width: 1.4),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                textStyle: GoogleFonts.ibmPlexSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              textStyle: GoogleFonts.ibmPlexSans(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              child: const Text('Reject'),
             ),
-            child: const Text('Reject'),
           ),
         ),
         const SizedBox(width: 8),
-        _ScaleButton(
-          onPressed: onDefer,
-          child: OutlinedButton(
-            onPressed: onDefer,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.inkSoft,
-              side: const BorderSide(color: AppColors.border, width: 1.4),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+        Expanded(
+          child: SizedBox(
+            height: 44,
+            child: OutlinedButton(
+              onPressed: onDefer,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.inkSoft,
+                side: const BorderSide(color: AppColors.border, width: 1.4),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                textStyle: GoogleFonts.ibmPlexSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              textStyle: GoogleFonts.ibmPlexSans(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              child: const Text('Defer'),
             ),
-            child: const Text('Defer'),
           ),
         ),
         const SizedBox(width: 8),
-        _ScaleButton(
-          onPressed: onAccept,
-          child: FilledButton(
-            onPressed: onAccept,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.sage,
-              foregroundColor: AppColors.onSage,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+        Expanded(
+          child: SizedBox(
+            height: 44,
+            child: FilledButton(
+              onPressed: onAccept,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.sage,
+                foregroundColor: AppColors.onSage,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                textStyle: GoogleFonts.ibmPlexSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+                elevation: 0,
               ),
-              textStyle: GoogleFonts.ibmPlexSans(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              elevation: 0,
+              child: const Text('Accept'),
             ),
-            child: const Text('Accept'),
           ),
         ),
       ],
-    );
-  }
-}
-
-// ─── Press-scale wrapper ──────────────────────────────────────────────────────
-
-class _ScaleButton extends StatefulWidget {
-  const _ScaleButton({required this.onPressed, required this.child});
-
-  final VoidCallback onPressed;
-  final Widget child;
-
-  @override
-  State<_ScaleButton> createState() => _ScaleButtonState();
-}
-
-class _ScaleButtonState extends State<_ScaleButton>
-    with SingleTickerProviderStateMixin {
-  double _scale = 1.0;
-
-  void _onTapDown(TapDownDetails _) => setState(() => _scale = 0.92);
-  void _onTapUp(TapUpDetails _) => setState(() => _scale = 1.0);
-  void _onTapCancel() => setState(() => _scale = 1.0);
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: _onTapDown,
-      onTapUp: _onTapUp,
-      onTapCancel: _onTapCancel,
-      // Tap handled by the child button — this wrapper only animates scale.
-      child: AnimatedScale(
-        scale: _scale,
-        duration: const Duration(milliseconds: 100),
-        curve: Curves.easeOut,
-        child: widget.child,
-      ),
     );
   }
 }
