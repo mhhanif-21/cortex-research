@@ -124,6 +124,11 @@ async def sync_user_schedules(
         now_utc=now_utc,
     )
 
+    tz = resolve_user_timezone(tz_name)
+    current_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    current_local = current_utc.astimezone(tz)
+    today_local_date = current_local.date()
+
     enqueued_job_ids: list[UUID] = []
     correlation_id = uuid4()
 
@@ -133,6 +138,21 @@ async def sync_user_schedules(
         idempotency_key = "v1"
         contract_version = "f134.v1"
         payload_ref = f"postgres://{job_type}/{target_date.isoformat()}"
+
+        # Remove any stale pending future job of the same type for a different target date
+        await conn.execute(
+            """
+            DELETE FROM job_queue
+            WHERE tenant_id = $1 AND user_id = $2 AND job_type = $3
+              AND status = 'queued' AND business_key <> $4
+              AND next_attempt_at > $5
+            """,
+            tenant_id,
+            user_id,
+            job_type,
+            business_key,
+            current_utc,
+        )
 
         # Insert or update next_attempt_at if the job is still queued
         persisted = await conn.fetchrow(
@@ -166,12 +186,103 @@ async def sync_user_schedules(
         if persisted is not None:
             enqueued_job_ids.append(UUID(str(persisted["job_id"])))
 
+    # Immediate Catch-Up: If there is an expired daily list from yesterday or earlier
+    # (>= 24 hours old) that has not yet been processed by inactivity_generation_runs,
+    # enqueue an immediate catch-up job with priority 10.
+    expired_row = await conn.fetchrow(
+        """
+        SELECT dl.local_date
+        FROM daily_lists dl
+        WHERE dl.tenant_id = $1 AND dl.user_id = $2
+          AND dl.local_date < $3
+          AND dl.status IN ('active', 'offered')
+          AND NOT EXISTS (
+              SELECT 1 FROM inactivity_generation_runs igr
+              WHERE igr.tenant_id = dl.tenant_id
+                AND igr.user_id = dl.user_id
+                AND igr.local_date = dl.local_date
+                AND igr.status IN ('selected', 'skipped', 'empty', 'notified')
+          )
+        ORDER BY dl.local_date DESC
+        LIMIT 1
+        """,
+        tenant_id,
+        user_id,
+        today_local_date,
+    )
+    if expired_row is not None:
+        expired_date = expired_row["local_date"]
+        catchup_job_id = uuid4()
+        catchup_business_key = f"inactivity_autonomous_generation:{expired_date.isoformat()}"
+        catchup_payload_ref = f"postgres://inactivity_autonomous_generation/{expired_date.isoformat()}"
+        catchup_persisted = await conn.fetchrow(
+            """
+            INSERT INTO job_queue (
+                job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
+                payload_ref, contract_version, status, priority, next_attempt_at,
+                correlation_id, created_at, updated_at, version
+            ) VALUES (
+                $1, $2, $3, 'inactivity_autonomous_generation', $4, 'v1',
+                $5, 'f134.v1', 'queued', 10, $6,
+                $7, now(), now(), 1
+            )
+            ON CONFLICT (user_id, job_type, business_key, idempotency_key)
+            DO UPDATE SET
+                next_attempt_at = EXCLUDED.next_attempt_at,
+                priority = 10,
+                updated_at = now(),
+                version = job_queue.version + 1
+            WHERE job_queue.status = 'queued'
+            RETURNING job_id
+            """,
+            catchup_job_id,
+            tenant_id,
+            user_id,
+            catchup_business_key,
+            catchup_payload_ref,
+            current_utc,
+            correlation_id,
+        )
+        if catchup_persisted is not None:
+            enqueued_job_ids.append(UUID(str(catchup_persisted["job_id"])))
+
     return enqueued_job_ids
 
 
 async def reconcile_all_active_schedules(pool: Any) -> int:
-    """Scans all user_settings in the database and seeds missing daily jobs."""
+    """Scans all active memberships and user_settings in the database and seeds missing daily jobs."""
     async with pool.acquire() as conn:
+        # First ensure default user_settings exist for any active memberships lacking them
+        memberships = await conn.fetch(
+            """
+            SELECT m.tenant_id, m.user_id 
+            FROM memberships m
+            WHERE m.status = 'active'
+              AND NOT EXISTS (
+                SELECT 1 FROM user_settings s
+                WHERE s.tenant_id = m.tenant_id AND s.user_id = m.user_id
+              )
+            """
+        )
+        for m in memberships:
+            tenant_id = UUID(str(m["tenant_id"]))
+            user_id = UUID(str(m["user_id"]))
+            await conn.execute(
+                """
+                INSERT INTO user_settings (
+                    id, tenant_id, user_id, timezone, fetch_time, notification_time, reminder_time,
+                    generation_config, personalization_config, created_at, updated_at, version
+                ) VALUES (
+                    $1, $2, $3, $4, $5, $6, $7,
+                    '{"min_reports": 1, "max_reports": 4}'::jsonb,
+                    '{"training_help": true}'::jsonb,
+                    now(), now(), 1
+                ) ON CONFLICT (tenant_id, user_id) DO NOTHING
+                """,
+                uuid4(), tenant_id, user_id, DEFAULT_TIMEZONE, DEFAULT_FETCH_TIME,
+                time(9, 0), DEFAULT_REMINDER_TIME,
+            )
+
         rows = await conn.fetch(
             "SELECT tenant_id, user_id FROM user_settings"
         )

@@ -237,9 +237,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Jelajahi Paper'), findsOneWidget);
-      expect(find.textContaining('Cari paper berdasarkan kategori riset'), findsOneWidget);
-      expect(find.text('Cari Paper'), findsOneWidget);
+      expect(find.text('Explore'), findsOneWidget);
+      expect(find.textContaining('Search recent arXiv papers'), findsOneWidget);
+      expect(find.text('Browse by category'), findsOneWidget);
     });
 
     testWidgets('renders results state after search', (tester) async {
@@ -279,8 +279,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Test Paper AI'), findsOneWidget);
-      expect(find.text('Cari Lagi'), findsOneWidget);
-      expect(find.textContaining('Buat Laporan'), findsOneWidget);
+      expect(find.text('Search again'), findsOneWidget);
+      expect(find.textContaining('Create Report'), findsOneWidget);
     });
 
     testWidgets('renders empty state when no papers found', (tester) async {
@@ -307,8 +307,8 @@ void main() {
       await viewModel.search(categoryKey: 'ai', maxResults: 5);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Tidak ada paper baru ditemukan'), findsOneWidget);
-      expect(find.text('Cari Lagi'), findsOneWidget);
+      expect(find.textContaining('No new papers found'), findsOneWidget);
+      expect(find.text('Search again'), findsOneWidget);
     });
   });
 }

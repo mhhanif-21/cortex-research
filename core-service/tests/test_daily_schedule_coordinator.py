@@ -118,6 +118,10 @@ async def test_sync_user_schedules_mock_conn():
         def __init__(self):
             self.fetchrow_calls = []
             self.executed_inserts = []
+            self.executed_deletes = []
+
+        async def execute(self, query, *args):
+            self.executed_deletes.append((query, args))
 
         async def fetchrow(self, query, *args):
             self.fetchrow_calls.append((query, args))
@@ -127,6 +131,8 @@ async def test_sync_user_schedules_mock_conn():
                     "fetch_time": time(7, 0),
                     "reminder_time": time(21, 0),
                 }
+            if "SELECT dl.local_date" in query:
+                return None
             if "INSERT INTO job_queue" in query:
                 self.executed_inserts.append(args)
                 return {"job_id": args[0]}
@@ -140,3 +146,47 @@ async def test_sync_user_schedules_mock_conn():
     assert "inactivity_autonomous_generation" in job_types
     assert "daily_fetch" in job_types
     assert "daily_reminder" in job_types
+
+
+@pytest.mark.asyncio
+async def test_sync_user_schedules_triggers_catchup_for_expired_daily_list():
+    tenant_id = uuid4()
+    user_id = uuid4()
+    yesterday = date(2026, 9, 21)
+
+    class FakeConnWithExpiredBatch:
+        def __init__(self):
+            self.fetchrow_calls = []
+            self.executed_inserts = []
+
+        async def execute(self, query, *args):
+            pass
+
+        async def fetchrow(self, query, *args):
+            self.fetchrow_calls.append((query, args))
+            if "SELECT timezone" in query:
+                return {
+                    "timezone": "Asia/Jakarta",
+                    "fetch_time": time(6, 0),
+                    "reminder_time": time(20, 0),
+                }
+            if "SELECT dl.local_date" in query:
+                return {"local_date": yesterday}
+            if "INSERT INTO job_queue" in query:
+                self.executed_inserts.append(args)
+                return {"job_id": args[0]}
+            return None
+
+    conn = FakeConnWithExpiredBatch()
+    now_utc = datetime(2026, 9, 22, 10, 0, 0, tzinfo=timezone.utc)
+    job_ids = await sync_user_schedules(conn, tenant_id, user_id, now_utc=now_utc)
+    # 3 regular schedules + 1 catchup schedule = 4
+    assert len(job_ids) == 4
+    assert len(conn.executed_inserts) == 4
+
+    catchup_insert = conn.executed_inserts[-1]
+    # args: [job_id, tenant_id, user_id, business_key, payload_ref, next_attempt_utc, correlation_id]
+    assert catchup_insert[3] == f"inactivity_autonomous_generation:{yesterday.isoformat()}"
+    assert catchup_insert[4] == f"postgres://inactivity_autonomous_generation/{yesterday.isoformat()}"
+    assert catchup_insert[5] == now_utc  # next_attempt_at is immediate!
+

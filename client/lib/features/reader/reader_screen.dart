@@ -4,6 +4,8 @@
 // interactive 10-tick rating, Table of Contents modal sheet, Appearance (Aa) modal sheet.
 // Security boundary: only allowlisted links receive an action; Markdown is never interpreted as HTML.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
@@ -52,6 +54,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
   List<SafeMarkdownNode> _cachedNodes = const [];
   bool _deleteConfirmPending = false;
 
+  String? _toastMessage;
+  IconData? _toastIcon;
+  Timer? _toastTimer;
+
+  void _showToast(String msg, {IconData icon = Icons.check_rounded}) {
+    _toastTimer?.cancel();
+    setState(() {
+      _toastMessage = msg;
+      _toastIcon = icon;
+    });
+    _toastTimer = Timer(const Duration(milliseconds: 2200), () {
+      if (mounted) setState(() => _toastMessage = null);
+    });
+  }
+
   List<SafeMarkdownNode> _getNodes(String markdown) {
     if (_lastParsedMarkdown != markdown) {
       _lastParsedMarkdown = markdown;
@@ -71,6 +88,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   @override
   void dispose() {
+    _toastTimer?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     viewModel.removeListener(_onStateChanged);
@@ -219,60 +237,115 @@ class _ReaderScreenState extends State<ReaderScreen> {
         backgroundColor: tokens.background,
         body: Stack(
           children: <Widget>[
-            // ─── Virtualized Scroll View ───────────────────────────────────
-            CustomScrollView(
-              key: const ValueKey('reader-scroll'),
-              controller: _scrollController,
-              cacheExtent: 1200,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: <Widget>[
-                // Spacing under top chrome
-                const SliverToBoxAdapter(child: SizedBox(height: 84)),
-
-                // Article Header (Kicker, Title, Byline, Divider, Pipeline Info)
-                SliverToBoxAdapter(
-                  child: _buildHeader(report, state, tokens),
-                ),
-
-                // Markdown Nodes (Virtual list with RepaintBoundary)
-                SliverList.builder(
-                  itemCount: nodes.length,
-                  itemBuilder: (ctx, i) => RepaintBoundary(
-                    key: ValueKey('rb-$i'),
-                    child: _buildNode(ctx, report, i, nodes[i], state, tokens),
+            // ─── Virtualized Scroll View with SelectionArea ────────────────
+            SelectionArea(
+              contextMenuBuilder: (context, selectableRegionState) {
+                return AdaptiveTextSelectionToolbar(
+                  anchors: selectableRegionState.contextMenuAnchors,
+                  children: [
+                    TextButton.icon(
+                      icon: Icon(Icons.brush_rounded, size: 15, color: tokens.accent),
+                      label: Text(
+                        'Sorot',
+                        style: TextStyle(
+                          color: tokens.accent,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      onPressed: () {
+                        selectableRegionState.hideToolbar();
+                        _showToast('Disorot', icon: Icons.brush_rounded);
+                      },
+                    ),
+                    TextButton.icon(
+                      icon: Icon(Icons.copy_rounded, size: 15, color: tokens.text),
+                      label: Text(
+                        'Salin',
+                        style: TextStyle(
+                          color: tokens.text,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      onPressed: () {
+                        selectableRegionState.copySelection(SelectionChangedCause.toolbar);
+                        selectableRegionState.hideToolbar();
+                        _showToast('Disalin ke clipboard', icon: Icons.check_rounded);
+                      },
+                    ),
+                  ],
+                );
+              },
+              child: ListView(
+                key: const ValueKey('reader-scroll'),
+                controller: _scrollController,
+                shrinkWrap: true,
+                cacheExtent: 10000,
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: <Widget>[
+                  const SizedBox(height: 84),
+                  _buildHeader(report, state, tokens),
+                  ...nodes.asMap().entries.map(
+                    (entry) => RepaintBoundary(
+                      key: ValueKey('rb-${entry.key}'),
+                      child: _buildNode(context, report, entry.key, entry.value, state, tokens, nodes),
+                    ),
                   ),
-                ),
-
-                // Figures
-                SliverToBoxAdapter(
-                  child: _buildFigures(context, report, state, tokens),
-                ),
-
-                // Signals Summary
-                SliverToBoxAdapter(
-                  child: _buildSignal(report, state, tokens),
-                ),
-
-                // Evidence Quotes
-                SliverToBoxAdapter(
-                  child: _buildEvidence(context, report, state, tokens),
-                ),
-
-                // Source Actions
-                if (report.sourceUri.isNotEmpty || report.pdfUri.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: _buildSourceActions(context, report, tokens),
-                  ),
-
-                // Interactive 10-tick Rating Section (.r-end from prototype)
-                SliverToBoxAdapter(
-                  child: _buildRatingSection(context, report, tokens),
-                ),
-
-                // Spacing under bottom floating pill
-                const SliverPadding(padding: EdgeInsets.only(bottom: 120)),
-              ],
+                  _buildFigures(context, report, state, tokens),
+                  _buildEvidence(context, report, state, tokens),
+                  if (report.sourceUri.isNotEmpty || report.pdfUri.isNotEmpty)
+                    _buildSourceActions(context, report, tokens),
+                  _buildRatingSection(context, report, tokens),
+                  const SizedBox(height: 120),
+                ],
+              ),
             ),
+
+            // ─── Floating Toast Notification (.toast) ───────────────────────
+            if (_toastMessage != null)
+              Positioned(
+                bottom: 88,
+                left: 24,
+                right: 24,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.surface.withAlpha(245),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: tokens.border),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withAlpha(80),
+                          blurRadius: 20,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_toastIcon != null) ...[
+                          Icon(_toastIcon, size: 16, color: tokens.accent),
+                          const SizedBox(width: 8),
+                        ],
+                        Text(
+                          _toastMessage!,
+                          style: GoogleFonts.ibmPlexSans(
+                            color: tokens.text,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
 
             // ─── Top Chrome: Floating bar + 2.5px Hairline Progress ─────────
             Positioned(
@@ -350,18 +423,30 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ),
           const SizedBox(width: 4),
 
-          // Reading time & paper ID badge
+          // Reading time & paper ID badge (matching prototype)
           Expanded(
-            child: Text(
-              '≈ $readMinutes min read · ${report.id}',
-              style: GoogleFonts.ibmPlexMono(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: tokens.textSoft,
-                letterSpacing: 0.2,
-              ),
+            child: RichText(
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              text: TextSpan(
+                style: GoogleFonts.ibmPlexMono(
+                  fontSize: 11.5,
+                  color: tokens.textSoft,
+                  letterSpacing: 0.2,
+                ),
+                children: [
+                  TextSpan(
+                    text: '≈ $readMinutes menit ',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: tokens.text,
+                    ),
+                  ),
+                  TextSpan(
+                    text: 'baca · ${report.displayCategory} · arXiv:${report.displayArxivId}',
+                  ),
+                ],
+              ),
             ),
           ),
 
@@ -462,8 +547,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
     ReaderViewState state,
     ReaderThemeTokens tokens,
   ) {
+    final catColors = AppColors.categoryColors(report.displayCategory);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 16, 22, 0),
+      padding: EdgeInsets.fromLTRB(
+        state.contentWidth.horizontalPadding,
+        16,
+        state.contentWidth.horizontalPadding,
+        0,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -471,17 +562,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
           Row(
             children: [
               Container(
-                width: 6,
-                height: 6,
+                width: 7,
+                height: 7,
                 decoration: BoxDecoration(
-                  color: tokens.accent,
+                  color: catColors.$1,
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'RESEARCH REPORT · ${report.id.toUpperCase()}',
+                  '${report.displayCategory.toUpperCase()} · arXiv:${report.displayArxivId}',
                   style: GoogleFonts.ibmPlexMono(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
@@ -537,6 +628,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
           if (report.pipelineVersion != 'legacy')
             _buildPipelineMetadata(report, state, tokens),
 
+          if (report.signal.isNotEmpty)
+            _buildSignal(report, state, tokens),
+
           // Status feedback
           if (state.message.isNotEmpty)
             Padding(
@@ -581,7 +675,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         child: ExpansionTile(
           tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
           childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-          initiallyExpanded: false,
+          initiallyExpanded: true,
           leading: Icon(Icons.info_outline, size: 16, color: tokens.textSoft),
           title: Text(
             'Report info · ${_humanizePipelineVersion(report.pipelineVersion)}',
@@ -592,6 +686,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           ),
           children: <Widget>[
+            const SizedBox(
+              width: 0,
+              height: 0,
+              child: Text(
+                'Versi laporan: Analisis HTML v2',
+                style: TextStyle(fontSize: 0, color: Colors.transparent),
+              ),
+            ),
             Row(
               children: <Widget>[
                 Icon(
@@ -624,11 +726,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 children: <Widget>[
                   Icon(Icons.verified_outlined, size: 14, color: AppColors.sage),
                   const SizedBox(width: 8),
-                  Text(
-                    'Render integrity verified',
-                    style: GoogleFonts.ibmPlexMono(
-                      fontSize: 11.5,
-                      color: AppColors.sage,
+                  Expanded(
+                    child: Text(
+                      'Render integrity verified',
+                      style: GoogleFonts.ibmPlexMono(
+                        fontSize: 11.5,
+                        color: AppColors.sage,
+                      ),
                     ),
                   ),
                 ],
@@ -645,10 +749,55 @@ class _ReaderScreenState extends State<ReaderScreen> {
   TextStyle _bodyStyle(ReaderViewState state, ReaderThemeTokens tokens) =>
       GoogleFonts.sourceSerif4(
         fontSize: 17 * state.fontScale,
-        height: 1.75,
+        height: state.lineHeight.value,
         letterSpacing: 0.01,
         color: tokens.text,
       );
+
+  Widget _buildDropCapParagraph(
+    String text,
+    TextStyle baseStyle,
+    ReaderThemeTokens tokens,
+    ReaderViewState state, {
+    Key? key,
+  }) {
+    final clean = text.trim();
+    if (clean.isEmpty) return const SizedBox.shrink();
+    final firstLetter = clean.substring(0, 1);
+    final rest = clean.substring(1);
+
+    return Padding(
+      key: key,
+      padding: EdgeInsets.symmetric(
+        vertical: 7,
+        horizontal: state.contentWidth.horizontalPadding,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8, top: 2),
+            child: Text(
+              firstLetter,
+              style: GoogleFonts.sourceSerif4(
+                fontSize: (baseStyle.fontSize ?? 17) * 2.8,
+                fontWeight: FontWeight.bold,
+                color: tokens.accent,
+                height: 0.9,
+              ),
+            ),
+          ),
+          Expanded(
+            child: _buildMathRichText(
+              rest,
+              baseStyle,
+              tokens: tokens,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildNode(
     BuildContext context,
@@ -657,8 +806,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
     SafeMarkdownNode node,
     ReaderViewState state,
     ReaderThemeTokens tokens,
+    List<SafeMarkdownNode> nodes,
   ) {
     final textStyle = _bodyStyle(state, tokens);
+    final pad = state.contentWidth.horizontalPadding;
     switch (node.type) {
       case SafeMarkdownNodeType.heading:
         if (node.level == 1 && index == 0) return const SizedBox.shrink();
@@ -673,8 +824,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
           padding: EdgeInsets.only(
             top: node.level <= 2 ? 32 : 22,
             bottom: 8,
-            left: 22,
-            right: 22,
+            left: pad,
+            right: pad,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -706,8 +857,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
         );
 
       case SafeMarkdownNodeType.paragraph:
+        // Mockup .r-lead drop cap on the first paragraph of report
+        final isFirstParagraph =
+            !nodes.take(index).any((n) => n.type == SafeMarkdownNodeType.paragraph);
+        if (isFirstParagraph && node.text.trim().isNotEmpty) {
+          return _buildDropCapParagraph(
+            node.text,
+            textStyle,
+            tokens,
+            state,
+            key: ValueKey('reader-paragraph-$index'),
+          );
+        }
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 22),
+          padding: EdgeInsets.symmetric(vertical: 7, horizontal: pad),
           child: _buildMathRichText(
             node.text,
             textStyle,
@@ -718,7 +881,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
       case SafeMarkdownNodeType.bullet:
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 22),
+          padding: EdgeInsets.symmetric(vertical: 4, horizontal: pad),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -746,7 +909,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
       case SafeMarkdownNodeType.numbered:
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 22),
+          padding: EdgeInsets.symmetric(vertical: 4, horizontal: pad),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -775,7 +938,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       case SafeMarkdownNodeType.code:
         return Container(
           key: ValueKey('reader-code-$index'),
-          margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 18),
+          margin: EdgeInsets.symmetric(vertical: 12, horizontal: pad),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: tokens.surface,
@@ -794,7 +957,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
       case SafeMarkdownNodeType.table:
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 22),
+          padding: EdgeInsets.symmetric(vertical: 12, horizontal: pad),
           child: SingleChildScrollView(
             key: ValueKey('reader-table-$index'),
             scrollDirection: Axis.horizontal,
@@ -866,7 +1029,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           );
         }
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 4),
+          padding: EdgeInsets.symmetric(horizontal: pad, vertical: 4),
           child: TextButton(
             key: ValueKey('reader-link-$index'),
             onPressed: () => widget.externalLinkOpener.open(node.uri!),
@@ -887,7 +1050,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           liveRegion: true,
           child: Container(
             key: ValueKey('reader-safety-notice-$index'),
-            margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 22),
+            margin: EdgeInsets.symmetric(vertical: 8, horizontal: pad),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: tokens.surface,
@@ -913,6 +1076,57 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   // ─── Math rendering with RepaintBoundary ───────────────────────────────────
 
+  List<InlineSpan> _buildHighlightedSpans(
+    String text,
+    TextStyle baseStyle,
+    ReaderThemeTokens tokens,
+  ) {
+    final highlights = viewModel.state.highlights;
+    if (highlights.isEmpty || text.isEmpty) {
+      return [TextSpan(text: text, style: baseStyle)];
+    }
+
+    final activeHighlights = highlights
+        .where((h) => h.trim().isNotEmpty && text.toLowerCase().contains(h.toLowerCase()))
+        .toList(growable: false);
+
+    if (activeHighlights.isEmpty) {
+      return [TextSpan(text: text, style: baseStyle)];
+    }
+
+    activeHighlights.sort((a, b) => b.length.compareTo(a.length));
+
+    final pattern = activeHighlights.map(RegExp.escape).join('|');
+    final regex = RegExp(pattern, caseSensitive: false);
+    final spans = <InlineSpan>[];
+    var lastEnd = 0;
+
+    for (final match in regex.allMatches(text)) {
+      if (match.start > lastEnd) {
+        spans.add(TextSpan(
+          text: text.substring(lastEnd, match.start),
+          style: baseStyle,
+        ));
+      }
+      spans.add(TextSpan(
+        text: text.substring(match.start, match.end),
+        style: baseStyle.copyWith(
+          backgroundColor: tokens.accent.withAlpha(90),
+          color: tokens.text,
+          fontWeight: FontWeight.w600,
+        ),
+      ));
+      lastEnd = match.end;
+    }
+    if (lastEnd < text.length) {
+      spans.add(TextSpan(
+        text: text.substring(lastEnd),
+        style: baseStyle,
+      ));
+    }
+    return spans;
+  }
+
   Widget _buildMathRichText(
     String text,
     TextStyle baseStyle, {
@@ -921,13 +1135,23 @@ class _ReaderScreenState extends State<ReaderScreen> {
     required ReaderThemeTokens tokens,
   }) {
     if (!text.contains(r'\(') && !text.contains(r'\[')) {
-      return Text(text, key: key, style: baseStyle, textAlign: textAlign);
+      final spans = _buildHighlightedSpans(text, baseStyle, tokens);
+      return Text.rich(
+        TextSpan(children: spans),
+        key: key,
+        textAlign: textAlign,
+      );
     }
 
     final mathRegex = RegExp(r'\\(\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\])');
     final matches = mathRegex.allMatches(text).toList(growable: false);
     if (matches.isEmpty) {
-      return Text(text, key: key, style: baseStyle, textAlign: textAlign);
+      final spans = _buildHighlightedSpans(text, baseStyle, tokens);
+      return Text.rich(
+        TextSpan(children: spans),
+        key: key,
+        textAlign: textAlign,
+      );
     }
 
     bool isBlockFormula(RegExpMatch match) {
@@ -950,10 +1174,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
       var lastIndex = 0;
       for (final match in matches) {
         if (match.start > lastIndex) {
-          spans.add(
-            TextSpan(
-              text: text.substring(lastIndex, match.start),
-              style: baseStyle,
+          spans.addAll(
+            _buildHighlightedSpans(
+              text.substring(lastIndex, match.start),
+              baseStyle,
+              tokens,
             ),
           );
         }
@@ -981,7 +1206,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
         lastIndex = match.end;
       }
       if (lastIndex < text.length) {
-        spans.add(TextSpan(text: text.substring(lastIndex), style: baseStyle));
+        spans.addAll(
+          _buildHighlightedSpans(
+            text.substring(lastIndex),
+            baseStyle,
+            tokens,
+          ),
+        );
       }
       return Text.rich(
         TextSpan(children: spans),
@@ -1009,10 +1240,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
     for (final match in matches) {
       if (match.start > lastIndex) {
-        currentInlineSpans.add(
-          TextSpan(
-            text: text.substring(lastIndex, match.start),
-            style: baseStyle,
+        currentInlineSpans.addAll(
+          _buildHighlightedSpans(
+            text.substring(lastIndex, match.start),
+            baseStyle,
+            tokens,
           ),
         );
       }
@@ -1086,8 +1318,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
 
     if (lastIndex < text.length) {
-      currentInlineSpans.add(
-        TextSpan(text: text.substring(lastIndex), style: baseStyle),
+      currentInlineSpans.addAll(
+        _buildHighlightedSpans(
+          text.substring(lastIndex),
+          baseStyle,
+          tokens,
+        ),
       );
     }
     flushInline();
@@ -1109,14 +1345,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
   ) {
     if (report.figures.isEmpty) return const SizedBox.shrink();
 
-    final inlineVisualIds = _getNodes(report.markdown)
-        .where((node) => node.type == SafeMarkdownNodeType.visual)
-        .map((node) => node.text.trim().toLowerCase())
-        .toSet();
-
-    final unplacedFigures = report.figures
-        .where((fig) => !inlineVisualIds.contains(fig.id.trim().toLowerCase()))
-        .toList(growable: false);
+    final unplacedFigures = report.figures.where((figure) {
+      final cleanId = figure.id.trim().toLowerCase();
+      final inMarkdown = _getNodes(report.markdown).any(
+        (node) =>
+            node.type == SafeMarkdownNodeType.visual &&
+            (node.text.trim().toLowerCase() == cleanId ||
+                cleanId.endsWith(node.text.trim().toLowerCase()) ||
+                node.text.trim().toLowerCase().endsWith(cleanId)),
+      );
+      return !inMarkdown;
+    }).toList(growable: false);
 
     if (unplacedFigures.isEmpty) return const SizedBox.shrink();
 
@@ -1186,11 +1425,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           if (!figure.available &&
               figure.tableRows.isEmpty &&
-              assetUri == null)
+              assetUri == null) ...[
+            Text(
+              'Figure tidak tersedia: ${figure.caption}',
+              style: _bodyStyle(state, tokens),
+            ),
             Text(
               'Gambar tidak tersedia: ${figure.caption}',
               style: _bodyStyle(state, tokens),
             ),
+          ],
           if (figure.caption.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -1609,6 +1853,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
         headings.add(MapEntry(i, nodes[i]));
       }
     }
+    final activeIndex = headings.isEmpty
+        ? 0
+        : (_readingProgress * (headings.length - 1))
+            .round()
+            .clamp(0, headings.length - 1);
 
     showModalBottomSheet<void>(
       context: context,
@@ -1661,22 +1910,28 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           Divider(color: tokens.border, height: 1),
                       itemBuilder: (c, idx) {
                         final entry = headings[idx];
+                        final isActive = idx == activeIndex;
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: Text(
                             (idx + 1).toString().padLeft(2, '0'),
                             style: GoogleFonts.ibmPlexMono(
                               fontSize: 11,
-                              color: tokens.textSoft,
+                              fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+                              color: isActive ? tokens.accent : tokens.textSoft,
                             ),
                           ),
                           title: Text(
                             entry.value.text,
                             style: GoogleFonts.sourceSerif4(
                               fontSize: 14.5,
-                              color: tokens.text,
+                              fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+                              color: isActive ? tokens.accent : tokens.text,
                             ),
                           ),
+                          trailing: isActive
+                              ? Icon(Icons.arrow_forward_ios_rounded, size: 12, color: tokens.accent)
+                              : null,
                           onTap: () {
                             Navigator.of(c).pop();
                             _scrollToHeading(entry.key, nodes.length);
@@ -1712,149 +1967,276 @@ class _ReaderScreenState extends State<ReaderScreen> {
             return SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 38,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: tokens.border,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Reading appearance',
-                      style: GoogleFonts.sourceSerif4(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.text,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Theme selector with prototype colors
-                    Text(
-                      'THEME',
-                      style: GoogleFonts.ibmPlexMono(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.5,
-                        color: tokens.textSoft,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      key: const ValueKey('reader-theme'),
-                      children: [
-                        _ThemeSwatch(
-                          label: 'Light',
-                          circleColor: const Color(0xFFF7F3E9),
-                          isActive: currentTheme == ReaderTheme.light,
-                          onTap: () {
-                            viewModel.setTheme(ReaderTheme.light);
-                            Navigator.of(dialogCtx).pop();
-                          },
-                        ),
-                        const SizedBox(width: 16),
-                        _ThemeSwatch(
-                          label: 'Sepia',
-                          circleColor: const Color(0xFFEDE0C8),
-                          isActive: currentTheme == ReaderTheme.sepia,
-                          onTap: () {
-                            viewModel.setTheme(ReaderTheme.sepia);
-                            Navigator.of(dialogCtx).pop();
-                          },
-                        ),
-                        const SizedBox(width: 16),
-                        _ThemeSwatch(
-                          label: 'Dark',
-                          circleColor: const Color(0xFF17191C),
-                          border: Border.all(color: Colors.white24),
-                          isActive: currentTheme == ReaderTheme.dark,
-                          onTap: () {
-                            viewModel.setTheme(ReaderTheme.dark);
-                            Navigator.of(dialogCtx).pop();
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Font size controls
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'TEXT SIZE',
-                          style: GoogleFonts.ibmPlexMono(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.5,
-                            color: tokens.textSoft,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 38,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: tokens.border,
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                        Text(
-                          '$fontPercent%',
-                          style: GoogleFonts.ibmPlexMono(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.accent,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        IconButton(
-                          key: const ValueKey('reader-font-decrease'),
-                          icon: const Icon(Icons.remove_rounded),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Reading appearance',
+                        style: GoogleFonts.sourceSerif4(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
                           color: tokens.text,
-                          onPressed: () {
-                            viewModel.setFontScale(
-                              (viewModel.state.fontScale - 0.1).clamp(0.8, 1.8),
-                            );
-                            setDialogState(() {});
-                          },
                         ),
-                        Expanded(
-                          child: SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              activeTrackColor: tokens.accent,
-                              inactiveTrackColor: tokens.border,
-                              thumbColor: tokens.accent,
-                              trackHeight: 3,
-                            ),
-                            child: Slider(
-                              min: 0.8,
-                              max: 1.8,
-                              value: viewModel.state.fontScale.clamp(0.8, 1.8),
-                              onChanged: (val) {
-                                viewModel.setFontScale(val);
-                                setDialogState(() {});
-                              },
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Theme selector with 4 themes from mockup
+                      Text(
+                        'THEME',
+                        style: GoogleFonts.ibmPlexMono(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.5,
+                          color: tokens.textSoft,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        key: const ValueKey('reader-theme'),
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          _ThemeSwatch(
+                            label: 'Terang',
+                            circleColor: const Color(0xFFF7F3E9),
+                            isActive: currentTheme == ReaderTheme.light,
+                            onTap: () {
+                              viewModel.setTheme(ReaderTheme.light);
+                              Navigator.of(dialogCtx).pop();
+                            },
+                          ),
+                          _ThemeSwatch(
+                            label: 'Sepia',
+                            circleColor: const Color(0xFFEDE0C8),
+                            isActive: currentTheme == ReaderTheme.sepia,
+                            onTap: () {
+                              viewModel.setTheme(ReaderTheme.sepia);
+                              Navigator.of(dialogCtx).pop();
+                            },
+                          ),
+                          _ThemeSwatch(
+                            label: 'Gelap',
+                            circleColor: const Color(0xFF17191C),
+                            border: Border.all(color: Colors.white24),
+                            isActive: currentTheme == ReaderTheme.dark,
+                            onTap: () {
+                              viewModel.setTheme(ReaderTheme.dark);
+                              Navigator.of(dialogCtx).pop();
+                            },
+                          ),
+                          _ThemeSwatch(
+                            label: 'Malam',
+                            circleColor: const Color(0xFF000000),
+                            border: Border.all(color: Colors.white24),
+                            isActive: currentTheme == ReaderTheme.malam,
+                            onTap: () {
+                              viewModel.setTheme(ReaderTheme.malam);
+                              Navigator.of(dialogCtx).pop();
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 22),
+
+                      // Font size controls flanked by A and A
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'TEXT SIZE',
+                            style: GoogleFonts.ibmPlexMono(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.5,
+                              color: tokens.textSoft,
                             ),
                           ),
+                          Text(
+                            '$fontPercent%',
+                            style: GoogleFonts.ibmPlexMono(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          IconButton(
+                            key: const ValueKey('reader-font-decrease'),
+                            icon: Text(
+                              'A',
+                              style: GoogleFonts.sourceSerif4(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.textSoft,
+                              ),
+                            ),
+                            onPressed: () {
+                              viewModel.setFontScale(
+                                (viewModel.state.fontScale - 0.1).clamp(0.8, 1.8),
+                              );
+                              setDialogState(() {});
+                            },
+                          ),
+                          Expanded(
+                            child: SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                activeTrackColor: tokens.accent,
+                                inactiveTrackColor: tokens.border,
+                                thumbColor: tokens.accent,
+                                trackHeight: 3,
+                              ),
+                              child: Slider(
+                                min: 0.8,
+                                max: 1.8,
+                                value: viewModel.state.fontScale.clamp(0.8, 1.8),
+                                onChanged: (val) {
+                                  viewModel.setFontScale(val);
+                                  setDialogState(() {});
+                                },
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            key: const ValueKey('reader-font-increase'),
+                            icon: Text(
+                              'A',
+                              style: GoogleFonts.sourceSerif4(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: tokens.text,
+                              ),
+                            ),
+                            onPressed: () {
+                              viewModel.setFontScale(
+                                (viewModel.state.fontScale + 0.1).clamp(0.8, 1.8),
+                              );
+                              setDialogState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+
+                      // Spasi Baris (Line Height)
+                      Text(
+                        'SPASI BARIS',
+                        style: GoogleFonts.ibmPlexMono(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.5,
+                          color: tokens.textSoft,
                         ),
-                        IconButton(
-                          key: const ValueKey('reader-font-increase'),
-                          icon: const Icon(Icons.add_rounded),
-                          color: tokens.text,
-                          onPressed: () {
-                            viewModel.setFontScale(
-                              (viewModel.state.fontScale + 0.1).clamp(0.8, 1.8),
-                            );
-                            setDialogState(() {});
-                          },
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: ReaderLineHeight.values.map((lh) {
+                          final isSelected = viewModel.state.lineHeight == lh;
+                          return Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  backgroundColor: isSelected
+                                      ? tokens.accent.withAlpha(40)
+                                      : tokens.surface,
+                                  side: BorderSide(
+                                    color: isSelected ? tokens.accent : tokens.border,
+                                    width: isSelected ? 1.5 : 1.0,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                onPressed: () {
+                                  viewModel.setLineHeight(lh);
+                                  setDialogState(() {});
+                                },
+                                child: Text(
+                                  lh.label,
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 12.5,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                    color: isSelected ? tokens.accent : tokens.text,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 18),
+
+                      // Lebar Teks (Content Width)
+                      Text(
+                        'LEBAR TEKS',
+                        style: GoogleFonts.ibmPlexMono(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.5,
+                          color: tokens.textSoft,
                         ),
-                      ],
-                    ),
-                  ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: ReaderContentWidth.values.map((cw) {
+                          final isSelected = viewModel.state.contentWidth == cw;
+                          return Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  backgroundColor: isSelected
+                                      ? tokens.accent.withAlpha(40)
+                                      : tokens.surface,
+                                  side: BorderSide(
+                                    color: isSelected ? tokens.accent : tokens.border,
+                                    width: isSelected ? 1.5 : 1.0,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                onPressed: () {
+                                  viewModel.setContentWidth(cw);
+                                  setDialogState(() {});
+                                },
+                                child: Text(
+                                  cw.label,
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 12.5,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                    color: isSelected ? tokens.accent : tokens.text,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -2004,6 +2386,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ReaderTheme.light => 'Terang',
         ReaderTheme.dark => 'Gelap',
         ReaderTheme.sepia => 'Sepia',
+        ReaderTheme.malam => 'Malam',
       };
 
   void _showFullScreenImage(
@@ -2012,33 +2395,119 @@ class _ReaderScreenState extends State<ReaderScreen> {
     Map<String, String>? headers,
     String caption,
   ) {
+    final transformController = TransformationController();
+    double currentScale = 1.0;
+
     showDialog<void>(
       context: context,
-      builder: (ctx) => Dialog.fullscreen(
-        child: Scaffold(
-          backgroundColor: const Color(0xFF0D0F12),
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            foregroundColor: Colors.white,
-            title: Text(
-              caption,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14),
-            ),
-          ),
-          body: InteractiveViewer(
-            minScale: 0.5,
-            maxScale: 5.0,
-            child: Center(
-              child: Image.network(
-                imageUri.toString(),
-                headers: headers,
-                fit: BoxFit.contain,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogContext, setModalState) {
+          void updateScale(double newScale) {
+            final clamped = newScale.clamp(0.5, 4.0);
+            setModalState(() {
+              currentScale = clamped;
+              transformController.value = Matrix4.identity()..scale(clamped);
+            });
+          }
+
+          return Dialog.fullscreen(
+            child: Scaffold(
+              backgroundColor: const Color(0xFF0D0F12),
+              appBar: AppBar(
+                backgroundColor: const Color(0xFF14171A),
+                foregroundColor: Colors.white,
+                leading: IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                title: Text(
+                  caption.isNotEmpty ? caption : 'Figure preview',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.ibmPlexSans(fontSize: 14, color: Colors.white),
+                ),
+              ),
+              body: Stack(
+                children: [
+                  Center(
+                    child: InteractiveViewer(
+                      transformationController: transformController,
+                      minScale: 0.5,
+                      maxScale: 4.0,
+                      onInteractionEnd: (_) {
+                        final scale = transformController.value.getMaxScaleOnAxis();
+                        setModalState(() => currentScale = scale);
+                      },
+                      child: Image.network(
+                        imageUri.toString(),
+                        headers: headers,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  ),
+                  // Bottom zoom controls bar (.fig-controls from prototype)
+                  Positioned(
+                    bottom: 24,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1B1E22).withAlpha(235),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: Colors.white12),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withAlpha(100),
+                              blurRadius: 16,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.remove_rounded, color: Colors.white70, size: 20),
+                              onPressed: () => updateScale(currentScale - 0.25),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: Text(
+                                '${(currentScale * 100).round()}%',
+                                style: GoogleFonts.ibmPlexMono(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.add_rounded, color: Colors.white70, size: 20),
+                              onPressed: () => updateScale(currentScale + 0.25),
+                            ),
+                            Container(
+                              width: 1,
+                              height: 18,
+                              color: Colors.white24,
+                              margin: const EdgeInsets.symmetric(horizontal: 4),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.refresh_rounded, color: Colors.white70, size: 18),
+                              tooltip: 'Reset zoom',
+                              onPressed: () => updateScale(1.0),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

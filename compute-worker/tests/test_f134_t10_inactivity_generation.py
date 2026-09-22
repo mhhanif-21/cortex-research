@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
 import asyncpg
@@ -241,3 +241,43 @@ def test_production_router_registers_inactivity_before_daily_fetch(monkeypatch):
     assert list(router._handlers)[:3] == ["inactivity_autonomous_generation", "inactivity_summary", "daily_fetch"]
     assert "report_generation_v2" in router._handlers
     assert isinstance(router._handlers["inactivity_autonomous_generation"], InactivityGenerationJobHandler)
+
+
+def test_local_router_also_registers_inactivity_handlers(monkeypatch):
+    monkeypatch.setenv("WORKER_RUNTIME_MODE", "local")
+
+    async def pool_provider():
+        raise AssertionError("composition must not open a pool")
+
+    router = get_job_router(pool_provider=pool_provider)
+    assert "inactivity_autonomous_generation" in router._handlers
+    assert "inactivity_summary" in router._handlers
+    assert isinstance(router._handlers["inactivity_autonomous_generation"], InactivityGenerationJobHandler)
+
+
+def test_resolve_target_date_from_payload_ref_or_fallback():
+    from compute_worker.service.inactivity_generation import InactivityGenerationService
+
+    service = InactivityGenerationService(repository=None, selector=None)
+    job_with_payload = _job()
+    job_with_payload = Job(
+        job_id=job_with_payload.id,
+        tenant_id=job_with_payload.tenant_id,
+        user_id=job_with_payload.user_id,
+        job_type=job_with_payload.type,
+        status=job_with_payload.status,
+        payload_ref="postgres://inactivity_autonomous_generation/2026-09-20",
+        business_key="inactivity_autonomous_generation:2026-09-20",
+        correlation_id=job_with_payload.correlation_id,
+        created_at=job_with_payload.created_at,
+        updated_at=job_with_payload.updated_at,
+    )
+    resolved = service.resolve_target_date(job_with_payload)
+    assert resolved == date(2026, 9, 20)
+
+    # Fallback to prior local date when payload_ref has no date
+    job_no_payload = _job()
+    fallback = service.resolve_target_date(job_no_payload, now=FIXED_NOW)
+    assert fallback == FIXED_NOW.date() - timedelta(days=1)
+
+

@@ -51,6 +51,7 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
         from compute_worker.service.daily_discovery_handler import DailyDiscoveryJobHandler
         from compute_worker.service.daily_reminder_handler import DailyReminderJobHandler
         from compute_worker.service.inactivity_generation_handler import InactivityGenerationJobHandler
+        from compute_worker.service.translation_handler import TranslationJobHandler
 
         if pool_provider is None:
             async def pool_provider():
@@ -58,11 +59,13 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
         inactivity_handler = InactivityGenerationJobHandler(pool_provider)
         daily_handler = DailyDiscoveryJobHandler(pool_provider)
         reminder_handler = DailyReminderJobHandler(pool_provider)
+        translation_handler = TranslationJobHandler(pool_provider)
         router.register("inactivity_autonomous_generation", inactivity_handler)
         router.register("inactivity_summary", inactivity_handler)
         router.register("daily_fetch", daily_handler)
         router.register("rank_candidates", daily_handler)
         router.register("daily_reminder", reminder_handler)
+        router.register("translation_batch", translation_handler)
         v2_handler = V2ReportJobHandler(
             pool_provider,
             worker_id=(worker_id or os.getenv("WORKER_ID", "").strip() or "worker-runtime"),
@@ -92,12 +95,28 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
         async def pool_provider():
             return await get_db_pool()
 
+    from compute_worker.service.translation_handler import TranslationJobHandler
+    router.register("translation_batch", TranslationJobHandler(pool_provider))
     v2_handler = V2ReportJobHandler(
         pool_provider,
         worker_id=(worker_id or os.getenv("WORKER_ID", "").strip() or "worker-runtime"),
     )
     router.register("report_generation_v2", v2_handler)
     router.report_notifier = V2ReportFailureNotifier(v2_handler)
+
+    from compute_worker.service.inactivity_generation_handler import InactivityGenerationJobHandler
+    from compute_worker.service.daily_discovery_handler import DailyDiscoveryJobHandler
+    from compute_worker.service.daily_reminder_handler import DailyReminderJobHandler
+
+    inactivity_handler = InactivityGenerationJobHandler(pool_provider)
+    daily_handler = DailyDiscoveryJobHandler(pool_provider)
+    reminder_handler = DailyReminderJobHandler(pool_provider)
+
+    router.register("inactivity_autonomous_generation", inactivity_handler)
+    router.register("inactivity_summary", inactivity_handler)
+    router.register("daily_fetch", daily_handler)
+    router.register("rank_candidates", daily_handler)
+    router.register("daily_reminder", reminder_handler)
     return router
 
 async def get_lease_manager(pool=Depends(get_db_pool), router=Depends(get_job_router)):

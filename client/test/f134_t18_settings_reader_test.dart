@@ -213,6 +213,8 @@ void main() {
         'training_help': true,
         'reader_theme': 'dark',
         'reader_font_scale': 1.5,
+        'reader_line_height': 'comfortable',
+        'reader_content_width': 'standard',
       },
       'base_version': 7,
     });

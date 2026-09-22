@@ -22,6 +22,7 @@ from compute_worker.domain.job import Job
 JAKARTA = ZoneInfo("Asia/Jakarta")
 RUNNING = "running"
 FINAL_RUN_STATUSES = frozenset({"skipped", "empty", "selected", "notified"})
+DEFAULT_RESEARCH_GOAL = "Memantau perkembangan Artificial Intelligence, Machine Learning, dan implementasinya."
 
 
 class InactivityGenerationStateError(RuntimeError):
@@ -102,8 +103,8 @@ class AsyncpgInactivityRepository:
                ORDER BY effective_from DESC,id DESC LIMIT 1""",
             job.tenant_id, job.user_id,
         )
-        if goal is None:
-            raise InactivityGenerationStateError("active research goal is required")
+        if not goal or not str(goal).strip():
+            goal = DEFAULT_RESEARCH_GOAL
         quota = await self._pool.fetchrow(
             """SELECT plan.generation_config AS plan_config,
                       settings.generation_config AS settings_config
@@ -136,6 +137,28 @@ class AsyncpgInactivityRepository:
                ORDER BY item.rank,item.id""",
             job.tenant_id, job.user_id, local_date,
         )
+        if not rows:
+            # Cold-start fallback: if yesterday's list is empty (e.g. fresh install/reinstall),
+            # gather untriaged papers offered or discovered for this user.
+            rows = await self._pool.fetch(
+                """SELECT paper.id, paper.title, paper.abstract_en, 1 AS rank
+                   FROM papers paper
+                   WHERE paper.tenant_id=$1 AND paper.user_id=$2
+                     AND paper.status IN ('offered', 'discovered', 'pending_triage')
+                     AND NOT EXISTS (
+                       SELECT 1 FROM triage_decisions decision
+                       WHERE decision.tenant_id=paper.tenant_id AND decision.user_id=paper.user_id
+                         AND decision.paper_id=paper.id
+                     )
+                     AND NOT EXISTS (
+                       SELECT 1 FROM exclusions e
+                       WHERE e.tenant_id=paper.tenant_id AND e.user_id=paper.user_id
+                         AND e.paper_id=paper.id
+                     )
+                   ORDER BY paper.created_at DESC
+                   LIMIT 10""",
+                job.tenant_id, job.user_id,
+            )
         signal_rows = await self._pool.fetch(
             """SELECT payload FROM compressed_signals
                WHERE tenant_id=$1 AND user_id=$2 AND created_at >= $3 AND created_at < $4
@@ -234,11 +257,11 @@ class AsyncpgInactivityRepository:
                     if decision.selected:
                         updated = await connection.execute(
                             """UPDATE papers SET status='processing',updated_at=now(),version=version+1
-                               WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND status='offered'""",
+                               WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND status IN ('offered', 'discovered', 'pending_triage')""",
                             decision.paper_id, job.tenant_id, job.user_id,
                         )
                         if updated.endswith("0"):
-                            raise InactivityGenerationStateError("selected paper is no longer offered")
+                            raise InactivityGenerationStateError("selected paper is no longer eligible")
                         await connection.execute(
                             """INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,
                                                       payload_ref,contract_version,status,priority,correlation_id)
@@ -310,8 +333,23 @@ class InactivityGenerationService:
             raise ValueError("inactivity clock must be timezone-aware")
         return value.astimezone(JAKARTA).date() - timedelta(days=1)
 
+    def resolve_target_date(self, job: Job, *, now: datetime | None = None) -> date:
+        if job.payload_ref and "inactivity_autonomous_generation/" in job.payload_ref:
+            try:
+                date_str = job.payload_ref.split("inactivity_autonomous_generation/")[-1].strip()
+                return date.fromisoformat(date_str)
+            except (ValueError, TypeError):
+                pass
+        if job.business_key and "inactivity_autonomous_generation:" in job.business_key:
+            try:
+                date_str = job.business_key.split("inactivity_autonomous_generation:")[-1].strip()
+                return date.fromisoformat(date_str)
+            except (ValueError, TypeError):
+                pass
+        return self.prior_local_date(now)
+
     async def generate(self, job: Job, *, now: datetime | None = None) -> InactivityRunResult:
-        local_date = self.prior_local_date(now)
+        local_date = self.resolve_target_date(job, now=now)
         if await self._repository.triage_count(job, local_date):
             return await self._repository.ensure_skipped(job, local_date)
         run_id, status, owns_run = await self._repository.begin(job, local_date)

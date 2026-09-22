@@ -47,6 +47,8 @@ class CoreReaderPreferencesRepository implements ReaderPreferencesRepository {
             ...personalization,
             'reader_theme': preferences.theme.name,
             'reader_font_scale': preferences.fontScale,
+            'reader_line_height': preferences.lineHeight.name,
+            'reader_content_width': preferences.contentWidth.name,
           },
           'base_version': _requiredInt(settings['version']),
         },
@@ -79,12 +81,28 @@ class CoreReaderPreferencesRepository implements ReaderPreferencesRepository {
     final theme = switch (personalization['reader_theme']) {
       'dark' => ReaderTheme.dark,
       'sepia' => ReaderTheme.sepia,
+      'malam' => ReaderTheme.malam,
       _ => ReaderTheme.light,
     };
     final fontScale = personalization['reader_font_scale'] is num
         ? (personalization['reader_font_scale'] as num).toDouble()
         : 1.0;
-    return ReaderPreferences(theme: theme, fontScale: fontScale);
+    final lineHeight = switch (personalization['reader_line_height']) {
+      'compact' => ReaderLineHeight.compact,
+      'spacious' => ReaderLineHeight.spacious,
+      _ => ReaderLineHeight.comfortable,
+    };
+    final contentWidth = switch (personalization['reader_content_width']) {
+      'narrow' => ReaderContentWidth.narrow,
+      'wide' => ReaderContentWidth.wide,
+      _ => ReaderContentWidth.standard,
+    };
+    return ReaderPreferences(
+      theme: theme,
+      fontScale: fontScale,
+      lineHeight: lineHeight,
+      contentWidth: contentWidth,
+    );
   }
 
   int _requiredInt(Object? value) {

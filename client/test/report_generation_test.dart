@@ -92,6 +92,12 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('reader-signal')), findsOneWidget);
+    // Figure card is below the fold in the tall reader header — scroll to mount it.
+    await tester.drag(
+      find.byKey(const ValueKey('reader-scroll')),
+      const Offset(0, -3000),
+    );
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('reader-figure-figure-1')),
       findsOneWidget,
