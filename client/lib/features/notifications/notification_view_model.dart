@@ -44,9 +44,29 @@ class NotificationViewModel extends ChangeNotifier {
   }
 
   Future<void> markRead(String notificationId) async {
-    await _repository.markRead(notificationId);
-    final notifications = await _repository.load();
-    _state = _state.copyWith(notifications: notifications);
-    notifyListeners();
+    final cleanId = notificationId.trim();
+    if (cleanId.isEmpty) return;
+
+    final index = _state.notifications.indexWhere(
+      (item) => item.notificationId == cleanId,
+    );
+    if (index >= 0 && !_state.notifications[index].isRead) {
+      final updatedList = List<NotificationEvent>.from(_state.notifications);
+      updatedList[index] = _state.notifications[index].copyWith(
+        isRead: true,
+        readAt: DateTime.now().toUtc(),
+      );
+      _state = _state.copyWith(notifications: updatedList);
+      notifyListeners();
+    }
+
+    try {
+      await _repository.markRead(cleanId);
+      final notifications = await _repository.load();
+      _state = _state.copyWith(notifications: notifications);
+      notifyListeners();
+    } catch (_) {
+      // Keep optimistic read state on transient failures
+    }
   }
 }

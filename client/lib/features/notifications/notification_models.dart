@@ -21,6 +21,7 @@ NotificationEventType? _parseEventType(String value) {
     case 'report_ready':
       return NotificationEventType.reportReady;
     case 'autonomous_summary_ready':
+    case 'daily_summary':
       return NotificationEventType.autonomousSummaryReady;
     case 'access_revoked':
       return NotificationEventType.accessRevoked;
@@ -42,6 +43,7 @@ class NotificationEvent {
     this.resourceId,
     this.isRead = false,
     this.pushFailed = false,
+    this.readAt,
   });
 
   final String notificationId;
@@ -54,8 +56,13 @@ class NotificationEvent {
   final String? resourceId;
   final bool isRead;
   final bool pushFailed;
+  final DateTime? readAt;
 
-  NotificationEvent copyWith({bool? isRead, bool? pushFailed}) {
+  NotificationEvent copyWith({
+    bool? isRead,
+    bool? pushFailed,
+    DateTime? readAt,
+  }) {
     return NotificationEvent(
       notificationId: notificationId,
       eventType: eventType,
@@ -67,6 +74,7 @@ class NotificationEvent {
       resourceId: resourceId,
       isRead: isRead ?? this.isRead,
       pushFailed: pushFailed ?? this.pushFailed,
+      readAt: readAt ?? this.readAt,
     );
   }
 
@@ -90,6 +98,8 @@ class NotificationEvent {
     'correlation_id',
     'created_at',
     'resource_id',
+    'read_at',
+    'is_read',
   };
 
   static bool _containsForbiddenKey(Object? value) {
@@ -145,6 +155,17 @@ class NotificationEvent {
         ? DateTime.tryParse(createdAtValue)
         : null;
 
+    final readAtValue = payload['read_at'];
+    final readAt = readAtValue is String
+        ? DateTime.tryParse(readAtValue)
+        : (readAtValue is DateTime ? readAtValue : null);
+    final isReadExplicit = payload['is_read'] == true;
+    final isRead = isReadExplicit ||
+        readAt != null ||
+        (readAtValue != null &&
+            readAtValue.toString().trim().isNotEmpty &&
+            readAtValue.toString().trim() != 'null');
+
     return NotificationPayloadResult.valid(
       NotificationEvent(
         notificationId: notificationId!,
@@ -155,6 +176,8 @@ class NotificationEvent {
         correlationId: correlationId!,
         createdAt: createdAt ?? DateTime.fromMillisecondsSinceEpoch(0),
         resourceId: stringValue('resource_id'),
+        isRead: isRead,
+        readAt: readAt,
       ),
     );
   }

@@ -133,7 +133,7 @@ async def test_zero_triage_is_idempotent_goal_only_and_notifies_once_after_termi
         repository = AsyncpgInactivityRepository(pool)
         assert await repository.persist_summary(summary_job) is True
         assert await repository.persist_summary(summary_job) is True
-        assert await pool.fetchval("SELECT count(*) FROM notifications WHERE event_type='daily_summary'") == 1
+        assert await pool.fetchval("SELECT count(*) FROM notifications WHERE event_type='autonomous_summary_ready'") == 1
     finally:
         await pool.close()
 

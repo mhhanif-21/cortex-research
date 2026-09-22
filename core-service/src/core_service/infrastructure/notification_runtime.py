@@ -39,7 +39,7 @@ class AsyncpgNotificationRepository:
     async def persist_daily_summary(self, tenant_id: str, user_id: str, count: int, correlation_id: UUID | None) -> UUID:
         if not 1 <= count <= 4:
             raise ValueError("daily summary count must be 1..4")
-        return await self.persist_before_push(tenant_id, user_id, event_type="daily_summary", title="Laporan baru", body=f"{count} laporan baru dibuat otomatis hari ini", deep_link="/library", correlation_id=correlation_id)
+        return await self.persist_before_push(tenant_id, user_id, event_type="autonomous_summary_ready", title="Autonomous Summary Ready", body=f"{count} new autonomous summaries generated today", deep_link="/library?source=autonomous", correlation_id=correlation_id)
 
 
 _repo: AsyncpgNotificationRepository | None = None

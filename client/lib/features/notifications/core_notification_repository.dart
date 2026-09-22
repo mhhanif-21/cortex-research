@@ -89,6 +89,8 @@ class CoreNotificationRepository implements NotificationRepository {
       'correlation_id',
       'created_at',
       'resource_id',
+      'read_at',
+      'is_read',
     };
     for (final entry in payload.entries) {
       if (entry.key is String && allowed.contains(entry.key)) {

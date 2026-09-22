@@ -299,21 +299,44 @@ class AsyncpgInactivityRepository:
                 if str(run["status"]) == "notified":
                     return True
                 states = await connection.fetch(
-                    """SELECT queue.status FROM inactivity_generation_items item
+                    """SELECT queue.status, item.paper_id, p.title FROM inactivity_generation_items item
                        JOIN job_queue queue ON queue.job_id=item.report_job_id
-                       WHERE item.run_id=$1 AND item.selected=true""", run_id,
+                       JOIN papers p ON p.id=item.paper_id
+                       WHERE item.run_id=$1 AND item.selected=true
+                       ORDER BY item.selection_rank ASC""", run_id,
                 )
                 if not states:
                     return True
                 if any(str(row["status"]) not in {"succeeded", "failed", "cancelled"} for row in states):
                     return None
-                success_count = sum(str(row["status"]) == "succeeded" for row in states)
-                await connection.execute(
-                    """INSERT INTO notifications(id,tenant_id,user_id,event_type,title,body,deep_link,correlation_id)
-                       VALUES($1,$2,$3,'daily_summary','Laporan otomatis selesai',$4,'/library',$5)""",
-                    uuid4(), job.tenant_id, job.user_id,
-                    f"{success_count} laporan otomatis selesai dibuat", job.correlation_id,
-                )
+                succeeded = [row for row in states if str(row["status"]) == "succeeded"]
+                if succeeded:
+                    first_paper = succeeded[0]
+                    report_row = await connection.fetchrow(
+                        """SELECT id FROM reports
+                           WHERE paper_id=$1 AND tenant_id=$2 AND user_id=$3 AND status='report_ready'
+                           ORDER BY created_at DESC LIMIT 1""",
+                        first_paper["paper_id"], job.tenant_id, job.user_id,
+                    )
+                    report_id = str(report_row["id"]) if report_row else None
+                    deep_link = f"/reports/{report_id}" if report_id else "/library?source=autonomous"
+
+                    raw_title = str(first_paper["title"] or "Paper").strip()
+                    paper_title = raw_title[:57] + "..." if len(raw_title) > 60 else raw_title
+
+                    if len(succeeded) == 1:
+                        title = f"Autonomous Summary: {paper_title}"
+                        body = f"Analysis report for '{paper_title}' is ready to read."
+                    else:
+                        title = f"{len(succeeded)} Autonomous Summaries Ready"
+                        body = f"Generated {len(succeeded)} reports starting with '{paper_title}'."
+
+                    await connection.execute(
+                        """INSERT INTO notifications(id,tenant_id,user_id,event_type,title,body,deep_link,correlation_id)
+                           VALUES($1,$2,$3,'autonomous_summary_ready',$4,$5,$6,$7)""",
+                        uuid4(), job.tenant_id, job.user_id,
+                        title, body, deep_link, job.correlation_id,
+                    )
                 await connection.execute(
                     """UPDATE inactivity_generation_runs SET status='notified',updated_at=now(),version=version+1
                        WHERE id=$1""", run_id,

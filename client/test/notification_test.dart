@@ -3,7 +3,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:cortex_research_client/core/api/api_models.dart';
+import 'package:cortex_research_client/core/api/fake_core_api_client.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
+import 'package:cortex_research_client/features/notifications/core_notification_repository.dart';
 import 'package:cortex_research_client/features/notifications/notification_deeplink.dart';
 import 'package:cortex_research_client/features/notifications/notification_handler.dart';
 import 'package:cortex_research_client/features/notifications/notification_models.dart';
@@ -161,6 +164,161 @@ void main() {
     expect(observer.lastRouteName, AppRoutes.report(ownedId));
     expect(find.text('Report reader'), findsOneWidget);
     expect((await repository.load()).single.isRead, isTrue);
+  });
+
+  test('payload parsing recognizes read_at and is_read flags', () {
+    final unread = NotificationEvent.tryParse(_payload()).event!;
+    expect(unread.isRead, isFalse);
+    expect(unread.readAt, isNull);
+
+    final readWithTimestamp = NotificationEvent.tryParse({
+      ..._payload(),
+      'read_at': '2026-09-22T10:30:00Z',
+    }).event!;
+    expect(readWithTimestamp.isRead, isTrue);
+    expect(readWithTimestamp.readAt, DateTime.utc(2026, 9, 22, 10, 30, 0));
+
+    final readWithFlag = NotificationEvent.tryParse({
+      ..._payload(),
+      'is_read': true,
+    }).event!;
+    expect(readWithFlag.isRead, isTrue);
+  });
+
+  test('CoreNotificationRepository parses read_at from backend into isRead=true', () async {
+    final client = FakeCoreApiClient();
+    client.respondWith(
+      '/v1/notifications',
+      ApiResult.success({
+        'items': [
+          {
+            ..._payload(notificationId: 'server-notif-1'),
+            'read_at': '2026-09-22T12:00:00Z',
+          },
+          {
+            ..._payload(notificationId: 'server-notif-2'),
+            'read_at': null,
+          },
+        ],
+      }),
+    );
+    final repo = CoreNotificationRepository(
+      client: client,
+      metadataFactory: ({idempotencyKey}) => const ApiRequestMetadata(
+        correlationId: 'corr-1',
+      ),
+    );
+    final events = await repo.load();
+    expect(events, hasLength(2));
+    expect(events[0].notificationId, 'server-notif-1');
+    expect(events[0].isRead, isTrue);
+    expect(events[0].readAt, DateTime.utc(2026, 9, 22, 12, 0, 0));
+
+    expect(events[1].notificationId, 'server-notif-2');
+    expect(events[1].isRead, isFalse);
+    expect(events[1].readAt, isNull);
+  });
+
+  testWidgets('clicking notification marks as read, decrements badge, and removes dot', (tester) async {
+    final event1 = NotificationEvent.tryParse(
+      _payload(
+        notificationId: 'notif-1',
+        eventType: 'report_ready',
+        deepLink: '/reports/$ownedId',
+      ),
+    ).event!;
+    final event2 = NotificationEvent.tryParse(
+      _payload(
+        notificationId: 'notif-2',
+        eventType: 'report_ready',
+        deepLink: '/reports/$ownedId',
+      ),
+    ).event!;
+    final repository = FakeNotificationRepository(initial: <NotificationEvent>[event1, event2]);
+    final viewModel = NotificationViewModel(repository: repository);
+    final navKey = GlobalKey<NavigatorState>();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navKey,
+        onGenerateRoute: (settings) {
+          if (settings.name == AppRoutes.notifications) {
+            return MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => NotificationScreen(
+                viewModel: viewModel,
+                session: const SessionState(
+                  isActive: true,
+                  scopedResourceIds: <String>{ownedId},
+                ),
+              ),
+            );
+          }
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (_) => const Scaffold(body: Text('Report Details')),
+          );
+        },
+        initialRoute: AppRoutes.notifications,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Initially 2 unread notifications, badge displays '2'
+    expect(find.text('2'), findsOneWidget);
+    expect(viewModel.state.unreadCount, 2);
+
+    // Tap first notification -> navigates to report details
+    await tester.tap(find.byKey(const ValueKey('notification-notif-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Report Details'), findsOneWidget);
+
+    // Return to NotificationScreen
+    navKey.currentState!.pop();
+    await tester.pumpAndSettle();
+
+    // First notification is marked read, badge decrements to '1'
+    expect(viewModel.state.unreadCount, 1);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('2'), findsNothing);
+
+    // Tap second notification -> navigates to report details
+    await tester.tap(find.byKey(const ValueKey('notification-notif-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Report Details'), findsOneWidget);
+
+    // Return to NotificationScreen
+    navKey.currentState!.pop();
+    await tester.pumpAndSettle();
+
+    // All notifications read, badge disappears
+    expect(viewModel.state.unreadCount, 0);
+    expect(find.text('1'), findsNothing);
+  });
+
+  test('autonomous summary events parse both autonomous_summary_ready and daily_summary', () {
+    final event1 = NotificationEvent.tryParse(
+      _payload(eventType: 'autonomous_summary_ready'),
+    ).event!;
+    expect(event1.eventType, NotificationEventType.autonomousSummaryReady);
+
+    final event2 = NotificationEvent.tryParse(
+      _payload(eventType: 'daily_summary'),
+    ).event!;
+    expect(event2.eventType, NotificationEventType.autonomousSummaryReady);
+  });
+
+  test('autonomous summary with report deeplink routes to report screen', () {
+    final authorizer = NotificationDeepLinkAuthorizer();
+    const session = SessionState(
+      isActive: true,
+      scopedResourceIds: <String>{ownedId},
+    );
+
+    final decision = authorizer.authorize('/reports/$ownedId', session);
+    expect(decision.isAllowed, isTrue);
+    expect(decision.routeName, AppRoutes.report(ownedId));
+    expect(decision.resourceId, ownedId);
   });
 }
 Map<String, Object?> _payload({
