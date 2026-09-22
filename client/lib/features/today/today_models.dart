@@ -36,6 +36,7 @@ class DailyPaper {
     required this.category,
     required this.sourceUrl,
     this.status = PaperStatus.newPaper,
+    this.reportId,
   });
 
   final String id;
@@ -46,8 +47,9 @@ class DailyPaper {
   final String category;
   final String sourceUrl;
   final PaperStatus status;
+  final String? reportId;
 
-  DailyPaper copyWith({PaperStatus? status}) {
+  DailyPaper copyWith({PaperStatus? status, String? reportId}) {
     return DailyPaper(
       id: id,
       title: title,
@@ -57,6 +59,7 @@ class DailyPaper {
       category: category,
       sourceUrl: sourceUrl,
       status: status ?? this.status,
+      reportId: reportId ?? this.reportId,
     );
   }
 }

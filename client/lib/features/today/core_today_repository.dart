@@ -3,6 +3,8 @@
 // Boundary: this adapter maps public Core paper DTOs to the presentation-safe
 // Today model. Durable encrypted offline storage remains the S7 boundary.
 
+import 'dart:convert';
+
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
 import 'today_models.dart';
@@ -29,8 +31,8 @@ class CoreTodayRepository implements TodayRepository {
   Future<List<DailyPaper>> loadCached() async => _cache;
 
   @override
-  Future<ApiResult<TodaySnapshot>> refresh() async {
-    final localDate = _jakartaDate(_nowUtc());
+  Future<ApiResult<TodaySnapshot>> refresh({String? targetDate}) async {
+    final localDate = targetDate ?? _jakartaDate(_nowUtc());
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(
         path: '/v1/daily-lists/$localDate',
@@ -38,10 +40,18 @@ class CoreTodayRepository implements TodayRepository {
       ),
     );
     if (!result.isSuccess) {
+      if (result.error?.kind == ApiErrorKind.notFound && targetDate == null) {
+        final yesterday = _jakartaDate(_nowUtc().subtract(const Duration(days: 1)));
+        return refresh(targetDate: yesterday);
+      }
       return ApiResult<TodaySnapshot>.failure(result.error!);
     }
     try {
       final papers = _papersFromPayload(result.value);
+      if (papers.isEmpty && targetDate == null) {
+        final yesterday = _jakartaDate(_nowUtc().subtract(const Duration(days: 1)));
+        return refresh(targetDate: yesterday);
+      }
       _cache = List<DailyPaper>.unmodifiable(papers);
       return ApiResult<TodaySnapshot>.success(
         TodaySnapshot(papers: _cache, fetchedAtUtc: _nowUtc()),
@@ -89,19 +99,46 @@ class CoreTodayRepository implements TodayRepository {
           ? arxivId
           : 'https://arxiv.org/abs/$arxivId',
       status: _paperStatus(_requiredString(value, 'status')),
+      reportId: _optionalString(value, 'report_id'),
     );
   }
 
   static String _authors(Object? value) {
-    if (value is! List || value.any((item) => item is! String)) {
-      throw const FormatException();
+    if (value == null) return 'Penulis tidak tersedia';
+    if (value is String) {
+      final trimmed = value.trim();
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        try {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is List) {
+            final list = decoded
+                .map((item) => item?.toString().trim() ?? '')
+                .where((item) => item.isNotEmpty)
+                .toList();
+            return list.isEmpty ? 'Penulis tidak tersedia' : list.join(', ');
+          }
+        } catch (_) {}
+      }
+      return trimmed.isNotEmpty ? trimmed : 'Penulis tidak tersedia';
     }
-    final authors = value
-        .cast<String>()
-        .map((author) => author.trim())
-        .where((author) => author.isNotEmpty)
-        .toList(growable: false);
-    return authors.isEmpty ? 'Penulis tidak tersedia' : authors.join(', ');
+    if (value is! List) return 'Penulis tidak tersedia';
+    final items = value
+        .map((item) => item?.toString().trim() ?? '')
+        .where((item) => item.isNotEmpty)
+        .toList();
+    if (items.length > 3 && items.first == '[' && (items.contains('"') || items.contains("'"))) {
+      try {
+        final decoded = jsonDecode(items.join(''));
+        if (decoded is List) {
+          final list = decoded
+              .map((item) => item?.toString().trim() ?? '')
+              .where((item) => item.isNotEmpty)
+              .toList();
+          return list.isEmpty ? 'Penulis tidak tersedia' : list.join(', ');
+        }
+      } catch (_) {}
+    }
+    return items.isEmpty ? 'Penulis tidak tersedia' : items.join(', ');
   }
 
   static PaperStatus _paperStatus(String value) {

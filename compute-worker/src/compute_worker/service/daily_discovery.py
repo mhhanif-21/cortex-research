@@ -24,13 +24,16 @@ JAKARTA = ZoneInfo("Asia/Jakarta")
 MAX_FALLBACK_WINDOWS = 24
 MAX_DAILY_OFFERS = 10
 DISCOVERY_ROUTE_VERSION = "daily-discovery.v1"
+DEFAULT_RESEARCH_GOAL = "Memantau perkembangan Artificial Intelligence, Machine Learning, dan implementasinya."
 
-_CATEGORY_KEYS = {
+_CATEGORY_KEYS: dict[str, str] = {
+    # Direct canonical keys
+    **{k.casefold(): k for k in ALLOWED_CATEGORIES},
+    # Human display names from canonical categories (e.g. "Natural Language Processing" -> "nlp")
+    **{cat.owner_name.strip().casefold(): k for k, cat in ALLOWED_CATEGORIES.items()},
+    # Subtopic aliases mapping to canonical arXiv categories
     "rag": "information-retrieval",
     "graph-rag": "information-retrieval",
-    "machine learning": "machine-learning",
-    "nlp": "nlp",
-    "computer vision": "computer-vision",
     "agentic ai": "ai",
     "knowledge graphs": "ai",
     "explainable ai": "ai",
@@ -40,7 +43,32 @@ _CATEGORY_KEYS = {
     "system design": "ai",
     "ai safety": "ai",
     "ai evaluation": "ai",
+    "llm": "nlp",
+    "large language models": "nlp",
 }
+
+
+def _parse_authors(raw: object) -> tuple[str, ...]:
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, (list, tuple)):
+                raw = parsed
+            else:
+                return (raw.strip(),) if raw.strip() else ()
+        except Exception:
+            return (raw.strip(),) if raw.strip() else ()
+    if isinstance(raw, (list, tuple)):
+        items = [str(x).strip() for x in raw if str(x).strip()]
+        if len(items) > 3 and items[0] == "[" and ('"' in items or "'" in items):
+            try:
+                parsed = json.loads("".join(items))
+                if isinstance(parsed, (list, tuple)):
+                    return tuple(str(x).strip() for x in parsed if str(x).strip())
+            except Exception:
+                pass
+        return tuple(items)
+    return ()
 
 
 class DailyDiscoveryStateError(RuntimeError):
@@ -87,14 +115,52 @@ class AsyncpgDailyDiscoveryRepository:
             """,
             job.tenant_id, job.user_id,
         )
+        if not slots:
+            default_categories = [
+                "Agentic AI",
+                "Machine Learning",
+                "Natural Language Processing",
+                "Computer Vision",
+                "RAG",
+            ]
+            async with self._pool.acquire() as connection:
+                async with connection.transaction():
+                    for rank, name in enumerate(default_categories, start=1):
+                        cat_id = uuid4()
+                        row = await connection.fetchrow(
+                            """INSERT INTO categories(id, tenant_id, user_id, name, created_at, updated_at, version)
+                               VALUES($1, $2, $3, $4, now(), now(), 1)
+                               ON CONFLICT (tenant_id, user_id, name) DO UPDATE SET updated_at=categories.updated_at
+                               RETURNING id""",
+                            cat_id, job.tenant_id, job.user_id, name,
+                        )
+                        final_cat_id = row["id"] if row else cat_id
+                        slot_id = uuid4()
+                        await connection.execute(
+                            """INSERT INTO topic_slots(id, tenant_id, user_id, category_id, rank, is_active, created_at, updated_at, version)
+                               VALUES($1, $2, $3, $4, $5, true, now(), now(), 1)
+                               ON CONFLICT (tenant_id, user_id, category_id) DO NOTHING""",
+                            slot_id, job.tenant_id, job.user_id, final_cat_id, rank,
+                        )
+            slots = await self._pool.fetch(
+                """
+                SELECT slot.id, category.name AS category_name, slot.rank, slot.historical_pointer_month
+                FROM topic_slots slot JOIN categories category ON category.id=slot.category_id
+                WHERE slot.tenant_id=$1 AND slot.user_id=$2 AND slot.is_active=true
+                  AND category.tenant_id=$1 AND category.user_id=$2 AND category.archived_at IS NULL
+                ORDER BY slot.rank,slot.id
+                LIMIT 10
+                """,
+                job.tenant_id, job.user_id,
+            )
         goal = await self._pool.fetchval(
             """SELECT goal_text FROM research_goals
                WHERE tenant_id=$1 AND user_id=$2 AND effective_to IS NULL
                ORDER BY effective_from DESC,id DESC LIMIT 1""",
             job.tenant_id, job.user_id,
         )
-        if goal is None:
-            raise DailyDiscoveryStateError("active research goal is required")
+        if not goal or not str(goal).strip():
+            goal = DEFAULT_RESEARCH_GOAL
         return [
             DiscoveryTopicSlot(
                 id=UUID(str(row["id"])), category_name=str(row["category_name"]),
@@ -116,22 +182,25 @@ class AsyncpgDailyDiscoveryRepository:
         fallback_pointer_month: date | None,
     ) -> int:
         inserted = 0
+        if not candidates:
+            return 0
         async with self._pool.acquire() as connection:
             async with connection.transaction():
+                candidate_ids = [c.arxiv_id for c in candidates]
+                excluded_rows = await connection.fetch(
+                    """
+                    SELECT DISTINCT paper.arxiv_id FROM exclusions exclusion
+                    JOIN papers paper ON paper.id=exclusion.paper_id
+                    WHERE exclusion.tenant_id=$1 AND exclusion.user_id=$2
+                      AND paper.tenant_id=$1 AND paper.user_id=$2
+                      AND paper.arxiv_id = ANY($3)
+                    """,
+                    job.tenant_id, job.user_id, candidate_ids,
+                )
+                excluded_set = {r["arxiv_id"] for r in excluded_rows}
+
                 for candidate in candidates:
-                    excluded = await connection.fetchval(
-                        """
-                        SELECT EXISTS(
-                          SELECT 1 FROM exclusions exclusion
-                          JOIN papers paper ON paper.id=exclusion.paper_id
-                          WHERE exclusion.tenant_id=$1 AND exclusion.user_id=$2
-                            AND paper.tenant_id=$1 AND paper.user_id=$2
-                            AND paper.arxiv_id=$3 AND paper.source_revision=$4
-                        )
-                        """,
-                        job.tenant_id, job.user_id, candidate.arxiv_id, candidate.revision,
-                    )
-                    if excluded:
+                    if candidate.arxiv_id in excluded_set:
                         continue
                     result = await connection.execute(
                         """
@@ -199,7 +268,7 @@ class AsyncpgDailyDiscoveryRepository:
                 topic_rank=rank_by_slot[UUID(str(item["topic_slot_id"]))], search_mode=str(item["search_mode"]),
                 window_start=item["window_start"], window_end=item["window_end"],
                 arxiv_id=str(item["arxiv_id"]), source_revision=str(item["source_revision"]),
-                title=str(item["title"]), authors=tuple(item["authors"] or []),
+                title=str(item["title"]), authors=_parse_authors(item["authors"]),
                 abstract_en=str(item["abstract_en"]), source_url=str(item["source_url"]),
                 published_at=item["published_at"], search_rank=int(item["search_rank"]),
             )
@@ -242,19 +311,48 @@ class AsyncpgDailyDiscoveryRepository:
                     daily_list_id, job.tenant_id, job.user_id, local_date,
                     "active" if selected else "empty_success",
                 )
+                translated_map: dict[str, tuple[str, str]] = {}
+                try:
+                    from compute_worker.domain.translation import TranslationBatchItem
+                    from compute_worker.integration.azure_translator_adapter import adapter_from_environment
+                    adapter = adapter_from_environment()
+                    translation_items = [
+                        TranslationBatchItem(
+                            arxiv_id=c.arxiv_id,
+                            revision=c.source_revision,
+                            title=c.title,
+                            abstract_en=c.abstract_en,
+                            source_url=c.source_url,
+                            source_hash=f"sha256:{hashlib.sha256(c.abstract_en.encode('utf-8')).hexdigest()}",
+                            status="translation_pending",
+                        )
+                        for c in selected
+                    ]
+                    batch_res = await adapter.translate_batch(translation_items)
+                    for ti in batch_res.items:
+                        if ti.abstract_id:
+                            translated_map[ti.arxiv_id] = (ti.abstract_id, ti.status)
+                except Exception:
+                    pass
+
                 for rank, candidate in enumerate(selected, start=1):
+                    abstract_id, tr_status = translated_map.get(
+                        candidate.arxiv_id, (None, "translation_pending")
+                    )
                     paper = await connection.fetchrow(
                         """
                         INSERT INTO papers(id,tenant_id,user_id,arxiv_id,source_revision,title,authors,abstract_en,
-                                           translation_status,published_at,status,abstract_hash)
-                        VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,'translation_pending',$9,'offered',$10)
+                                           abstract_id,translation_status,published_at,status,abstract_hash)
+                        VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,'offered',$12)
                         ON CONFLICT(tenant_id,arxiv_id,source_revision) DO UPDATE
-                        SET updated_at=papers.updated_at
+                        SET abstract_id=COALESCE(EXCLUDED.abstract_id, papers.abstract_id),
+                            translation_status=COALESCE(EXCLUDED.translation_status, papers.translation_status),
+                            updated_at=papers.updated_at
                         RETURNING id,tenant_id,user_id
                         """,
                         uuid4(), job.tenant_id, job.user_id, candidate.arxiv_id, candidate.source_revision,
-                        candidate.title, json.dumps(candidate.authors), candidate.abstract_en,
-                        candidate.published_at,
+                        candidate.title, json.dumps(list(_parse_authors(candidate.authors))), candidate.abstract_en,
+                        abstract_id, tr_status, candidate.published_at,
                         f"sha256:{hashlib.sha256(candidate.abstract_en.encode('utf-8')).hexdigest()}",
                     )
                     if paper is None or paper["tenant_id"] != job.tenant_id or paper["user_id"] != job.user_id:
@@ -273,7 +371,7 @@ class AsyncpgDailyDiscoveryRepository:
                             "source_rank": candidate.search_rank,
                         }), job.correlation_id,
                     )
-                if selected:
+                if selected and any(c.arxiv_id not in translated_map for c in selected):
                     await connection.execute(
                         """INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,payload_ref,contract_version,status,correlation_id)
                            VALUES($1,$2,$3,'translation_batch',$4,'initial',$5,'f134.v1','queued',$6)
@@ -323,6 +421,33 @@ class AsyncpgDailyDiscoveryRepository:
                     f"daily_fetch:{tomorrow_date.isoformat()}",
                     f"postgres://daily_fetch/{tomorrow_date.isoformat()}",
                     tomorrow_fetch_utc,
+                    job.correlation_id,
+                )
+                inactivity_utc = tomorrow_fetch_utc - timedelta(minutes=15)
+                await connection.execute(
+                    """
+                    INSERT INTO job_queue (
+                        job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
+                        payload_ref, contract_version, status, priority, next_attempt_at,
+                        correlation_id, created_at, updated_at, version
+                    ) VALUES (
+                        $1, $2, $3, 'inactivity_autonomous_generation', $4, 'v1',
+                        $5, 'f134.v1', 'queued', 0, $6,
+                        $7, now(), now(), 1
+                    )
+                    ON CONFLICT (user_id, job_type, business_key, idempotency_key)
+                    DO UPDATE SET
+                        next_attempt_at = EXCLUDED.next_attempt_at,
+                        updated_at = now(),
+                        version = job_queue.version + 1
+                    WHERE job_queue.status = 'queued'
+                    """,
+                    uuid4(),
+                    job.tenant_id,
+                    job.user_id,
+                    f"inactivity_autonomous_generation:{tomorrow_date.isoformat()}",
+                    f"postgres://inactivity_autonomous_generation/{tomorrow_date.isoformat()}",
+                    inactivity_utc,
                     job.correlation_id,
                 )
                 return DailyDiscoveryResult(local_date=local_date, selected_count=len(selected))

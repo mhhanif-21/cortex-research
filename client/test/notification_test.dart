@@ -86,6 +86,13 @@ void main() {
       const SessionState(isActive: false),
     );
 
+    final dailyHistory = authorizer.authorize(
+      '/daily-lists/2026-09-20',
+      activeOwner,
+    );
+    expect(dailyHistory.isAllowed, isTrue);
+    expect(dailyHistory.routeName, AppRoutes.dailyListHistory('2026-09-20'));
+
     expect(allowed.isAllowed, isTrue);
     expect(allowed.routeName, AppRoutes.report(ownedId));
     expect(foreign.isAllowed, isFalse);
@@ -100,6 +107,10 @@ void main() {
     expect(parser.parse('/reports/not-a-uuid'), isNull);
     expect(parser.parse('/library?source=other'), isNull);
     expect(parser.parse('/library?source=autonomous')?.routeName, AppRoutes.library);
+    expect(
+      parser.parse('/daily-lists/2026-09-20')?.routeName,
+      AppRoutes.dailyListHistory('2026-09-20'),
+    );
   });
 
   testWidgets('inbox shows unread state and routes valid notification', (tester) async {

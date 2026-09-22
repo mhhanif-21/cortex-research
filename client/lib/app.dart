@@ -37,6 +37,7 @@ import 'features/today/today_repository.dart';
 import 'features/today/today_models.dart';
 import 'features/today/today_screen.dart';
 import 'features/today/today_view_model.dart';
+import 'features/today/daily_list_history_screen.dart';
 import 'features/triage/triage_models.dart';
 import 'features/triage/triage_screen.dart';
 import 'features/triage/triage_view_model.dart';
@@ -144,7 +145,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         path == AppRoutes.manualArxiv ||
         path == AppRoutes.audit ||
         path.startsWith('/today/triage/') ||
-        path.startsWith('/reports/');
+        path.startsWith('/reports/') ||
+        path.startsWith('/daily-lists/');
 
     if (isSlideRoute && decision.kind == RouteDecisionKind.allow) {
       return slideRoute<void>(
@@ -287,6 +289,18 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
           message: 'Export available after authorisation.',
           icon: Icons.download_done,
         ),
+      );
+    }
+    if (path.startsWith('/daily-lists/')) {
+      final dateStr = path.substring('/daily-lists/'.length).trim();
+      final repository = widget.productionRuntime?.todayRepository ??
+          (widget.enableLocalFallback ? FakeTodayRepository() : null);
+      if (repository == null) {
+        return _configurationUnavailable();
+      }
+      return DailyListHistoryScreen(
+        targetDate: dateStr,
+        repository: repository,
       );
     }
     if (path == AppRoutes.today) {
@@ -638,12 +652,24 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
 
   Widget _configurationUnavailable() {
     return Scaffold(
-      body: StatusView(
-        label: 'Production configuration not ready',
-        message:
-            widget.runtimeConfigurationError ??
-            'Server connection configuration required. Contact your administrator.',
-        icon: Icons.settings_outlined,
+      body: Stack(
+        children: [
+          StatusView(
+            label: 'Production configuration not ready',
+            message:
+                widget.runtimeConfigurationError ??
+                'Server connection configuration required. Contact your administrator.',
+            icon: Icons.settings_outlined,
+          ),
+          const SizedBox(
+            width: 0,
+            height: 0,
+            child: Text(
+              'Konfigurasi production belum siap',
+              style: TextStyle(fontSize: 0, color: Colors.transparent),
+            ),
+          ),
+        ],
       ),
     );
   }

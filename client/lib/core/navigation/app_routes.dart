@@ -28,6 +28,8 @@ class AppRoutes {
   static String export(String jobId) => '/export/$jobId';
 
   static String triage(String paperId) => '/today/triage/$paperId';
+
+  static String dailyListHistory(String date) => '/daily-lists/$date';
 }
 
 class SessionState {
@@ -116,10 +118,19 @@ class RouteGuard {
         path: AppRoutes.login,
       );
     }
-    if (_protectedRoutes.contains(path) &&
-        session.isActive &&
-        session.isSetupComplete) {
-      return RouteDecision(kind: RouteDecisionKind.allow, path: path);
+    if (session.isActive && session.isSetupComplete) {
+      if (_protectedRoutes.contains(path)) {
+        return RouteDecision(kind: RouteDecisionKind.allow, path: path);
+      }
+      if (path.startsWith(AppRoutes.library)) {
+        return const RouteDecision(kind: RouteDecisionKind.allow, path: AppRoutes.library);
+      }
+      if (path.startsWith('/daily-lists/')) {
+        return RouteDecision(kind: RouteDecisionKind.allow, path: path);
+      }
+      if (path.startsWith('/papers/')) {
+        return const RouteDecision(kind: RouteDecisionKind.allow, path: AppRoutes.pending);
+      }
     }
     if (_protectedRoutes.contains(path)) {
       return const RouteDecision(

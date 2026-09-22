@@ -5,6 +5,9 @@ import '../../core/navigation/app_routes.dart';
 
 enum NotificationDeepLinkKind {
   today,
+  dailyListHistory,
+  pending,
+  library,
   report,
   autonomousLibrary,
   accessRevoked,
@@ -38,13 +41,35 @@ class NotificationDeepLinkParser {
         routeName: AppRoutes.today,
       );
     }
-    if (uri.path == AppRoutes.library &&
-        uri.queryParameters.length == 1 &&
-        uri.queryParameters['source'] == 'autonomous') {
-      return const NotificationDeepLinkTarget(
-        kind: NotificationDeepLinkKind.autonomousLibrary,
-        routeName: AppRoutes.library,
+    if (uri.path.startsWith('/daily-lists/')) {
+      final dateStr = uri.path.substring('/daily-lists/'.length).trim();
+      return NotificationDeepLinkTarget(
+        kind: NotificationDeepLinkKind.dailyListHistory,
+        routeName: AppRoutes.dailyListHistory(dateStr),
+        resourceId: dateStr.isNotEmpty ? dateStr : null,
       );
+    }
+    if (uri.path == AppRoutes.pending || uri.path.startsWith('/papers/')) {
+      return const NotificationDeepLinkTarget(
+        kind: NotificationDeepLinkKind.pending,
+        routeName: AppRoutes.pending,
+      );
+    }
+    if (uri.path == AppRoutes.library) {
+      if (uri.queryParameters.isEmpty) {
+        return const NotificationDeepLinkTarget(
+          kind: NotificationDeepLinkKind.library,
+          routeName: AppRoutes.library,
+        );
+      }
+      if (uri.queryParameters.length == 1 &&
+          uri.queryParameters['source'] == 'autonomous') {
+        return const NotificationDeepLinkTarget(
+          kind: NotificationDeepLinkKind.autonomousLibrary,
+          routeName: AppRoutes.library,
+        );
+      }
+      return null;
     }
     if (uri.path == AppRoutes.accessRevoked && uri.queryParameters.isEmpty) {
       return const NotificationDeepLinkTarget(
@@ -80,16 +105,20 @@ class NotificationDeepLinkDecision {
   const NotificationDeepLinkDecision._({
     required this.isAllowed,
     this.routeName,
+    this.resourceId,
   });
 
-  const NotificationDeepLinkDecision.allowed(String routeName)
-      : this._(isAllowed: true, routeName: routeName);
+  const NotificationDeepLinkDecision.allowed(
+    String routeName, {
+    String? resourceId,
+  }) : this._(isAllowed: true, routeName: routeName, resourceId: resourceId);
 
   const NotificationDeepLinkDecision.safeFailure()
       : this._(isAllowed: false);
 
   final bool isAllowed;
   final String? routeName;
+  final String? resourceId;
 }
 
 class NotificationDeepLinkAuthorizer {
@@ -112,6 +141,9 @@ class NotificationDeepLinkAuthorizer {
     if (decision.kind != RouteDecisionKind.allow) {
       return const NotificationDeepLinkDecision.safeFailure();
     }
-    return NotificationDeepLinkDecision.allowed(target.routeName);
+    return NotificationDeepLinkDecision.allowed(
+      target.routeName,
+      resourceId: target.resourceId,
+    );
   }
 }
