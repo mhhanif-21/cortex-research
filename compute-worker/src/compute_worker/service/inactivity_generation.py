@@ -357,16 +357,21 @@ class InactivityGenerationService:
         return value.astimezone(JAKARTA).date() - timedelta(days=1)
 
     def resolve_target_date(self, job: Job, *, now: datetime | None = None) -> date:
+        # The business_key and payload_ref encode the *scheduled execution date*
+        # (tomorrow_date from daily_discovery.publish_ranked), which is always
+        # one day after the daily list's local_date (the offer date).
+        # We subtract 1 day to recover the actual offer date so that
+        # triage_count and load_context operate on the correct daily list.
         if job.payload_ref and "inactivity_autonomous_generation/" in job.payload_ref:
             try:
                 date_str = job.payload_ref.split("inactivity_autonomous_generation/")[-1].strip()
-                return date.fromisoformat(date_str)
+                return date.fromisoformat(date_str) - timedelta(days=1)
             except (ValueError, TypeError):
                 pass
         if job.business_key and "inactivity_autonomous_generation:" in job.business_key:
             try:
                 date_str = job.business_key.split("inactivity_autonomous_generation:")[-1].strip()
-                return date.fromisoformat(date_str)
+                return date.fromisoformat(date_str) - timedelta(days=1)
             except (ValueError, TypeError):
                 pass
         return self.prior_local_date(now)

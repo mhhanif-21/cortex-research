@@ -28,6 +28,11 @@ def run_migrations_online() -> None:
     configuration = config.get_section(config.config_ini_section, {})
     url = os.environ.get("DATABASE_URL")
     if url:
+        # Normalize to psycopg2 driver — newer SQLAlchemy defaults to psycopg3
+        # when scheme is plain 'postgresql://', but we only have psycopg2-binary.
+        if url.startswith("postgresql://") or url.startswith("postgres://"):
+            url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
+            url = url.replace("postgres://", "postgresql+psycopg2://", 1)
         configuration["sqlalchemy.url"] = url
         
     connectable = engine_from_config(
