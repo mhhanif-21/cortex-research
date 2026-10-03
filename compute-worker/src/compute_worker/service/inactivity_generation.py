@@ -279,6 +279,28 @@ class AsyncpgInactivityRepository:
                     uuid4(), job.tenant_id, job.user_id, f"inactivity-summary:{run_id}",
                     f"postgres://inactivity-generation/{run_id}", job.correlation_id,
                 )
+                # Notify user immediately so they know which papers the LLM selected
+                # before the full report is generated (Bug #4 transparency fix).
+                if selected:
+                    titles = [c.title for c in candidates if any(d.paper_id == c.paper_id and d.selected for d in decisions)]
+                    if len(titles) == 1:
+                        notif_title = "LLM memilih 1 paper untuk Anda"
+                        notif_body = f"'{titles[0][:70]}' dipilih secara otomatis dari daftar {local_date.isoformat()}."
+                    elif len(titles) <= 3:
+                        joined = ", ".join(f"'{t[:30]}'" for t in titles)
+                        notif_title = f"LLM memilih {len(titles)} paper untuk Anda"
+                        notif_body = f"{joined} dipilih dari daftar {local_date.isoformat()}."
+                    else:
+                        first = titles[0][:50]
+                        notif_title = f"LLM memilih {len(titles)} paper untuk Anda"
+                        notif_body = f"Termasuk '{first}' dan {len(titles) - 1} paper lainnya dari daftar {local_date.isoformat()}."
+                    await connection.execute(
+                        """INSERT INTO notifications(id,tenant_id,user_id,event_type,title,body,deep_link,correlation_id)
+                           VALUES($1,$2,$3,'inactivity_papers_selected',$4,$5,$6,$7)""",
+                        uuid4(), job.tenant_id, job.user_id,
+                        notif_title, notif_body,
+                        f"/daily-lists/{local_date.isoformat()}", job.correlation_id,
+                    )
                 await connection.execute(
                     """UPDATE inactivity_generation_runs SET status='selected',updated_at=now(),version=version+1
                        WHERE id=$1""", run_id,

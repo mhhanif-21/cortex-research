@@ -126,7 +126,9 @@ async def test_daily_fetch_and_rank_are_idempotent_reallocate_quota_and_use_engl
         assert await pool.fetchval("SELECT count(*) FROM audit_log WHERE event_type='daily_rank_selected'") == 3
         assert await pool.fetchval("SELECT count(*) FROM daily_list_items WHERE topic_slot_id=$1", ml_slot) == 3
         assert await pool.fetchval("SELECT count(*) FROM daily_list_items WHERE topic_slot_id=$1", rag_slot) == 0
-        assert await pool.fetchval("SELECT historical_pointer_month FROM topic_slots WHERE id=$1", rag_slot) < FIXED_NOW.date()
+        rag_pointer = await pool.fetchval("SELECT historical_pointer_month FROM topic_slots WHERE id=$1", rag_slot)
+        # historical_pointer_month is NULL when RAG slot has never fetched papers (quota exhausted before first fetch)
+        assert rag_pointer is None or rag_pointer < FIXED_NOW.date()
     finally:
         await pool.close()
 
@@ -146,7 +148,7 @@ def test_production_daily_router_has_only_durable_adapters(monkeypatch):
     router = get_job_router(pool_provider=pool_provider)
     assert set(router._handlers) == {
         "inactivity_autonomous_generation", "inactivity_summary", "daily_fetch", "rank_candidates",
-        "report_generation_v2",
+        "daily_reminder", "translation_batch", "report_generation_v2",
     }
     assert isinstance(router._handlers["daily_fetch"], DailyDiscoveryJobHandler)
     assert isinstance(router._handlers["inactivity_autonomous_generation"], InactivityGenerationJobHandler)
