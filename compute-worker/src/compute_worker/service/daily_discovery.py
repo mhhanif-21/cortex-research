@@ -332,8 +332,12 @@ class AsyncpgDailyDiscoveryRepository:
                     for ti in batch_res.items:
                         if ti.abstract_id:
                             translated_map[ti.arxiv_id] = (ti.abstract_id, ti.status)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    import logging
+                    logging.getLogger(__name__).warning(
+                        "Inline translation failed for daily-list %s, will retry via translation_batch job: %s",
+                        daily_list_id, exc,
+                    )
 
                 for rank, candidate in enumerate(selected, start=1):
                     abstract_id, tr_status = translated_map.get(
@@ -371,7 +375,11 @@ class AsyncpgDailyDiscoveryRepository:
                             "source_rank": candidate.search_rank,
                         }), job.correlation_id,
                     )
-                if selected and any(c.arxiv_id not in translated_map for c in selected):
+                # Always enqueue a translation_batch job when papers are selected so that:
+                #  1. Any papers that failed inline translation are retried.
+                #  2. The daily_list_ready notification is sent by the handler AFTER
+                #     abstracts are confirmed ready, not before (Bug #3/#9 fix).
+                if selected:
                     await connection.execute(
                         """INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,payload_ref,contract_version,status,correlation_id)
                            VALUES($1,$2,$3,'translation_batch',$4,'initial',$5,'f134.v1','queued',$6)
@@ -379,12 +387,10 @@ class AsyncpgDailyDiscoveryRepository:
                         uuid4(), job.tenant_id, job.user_id, f"daily-list:{daily_list_id}",
                         f"postgres://daily-lists/{daily_list_id}", job.correlation_id,
                     )
-                    await connection.execute(
-                        """INSERT INTO notifications(id,tenant_id,user_id,event_type,title,body,deep_link,correlation_id)
-                           VALUES($1,$2,$3,'daily_list_ready','Daftar paper harian siap',$4,$5,$6)""",
-                        uuid4(), job.tenant_id, job.user_id, f"{len(selected)} paper siap ditinjau",
-                        f"/daily-lists/{local_date.isoformat()}", job.correlation_id,
-                    )
+                    # NOTE: daily_list_ready notification is now sent by TranslationJobHandler
+                    # after it finishes updating abstract_ids, ensuring users only see
+                    # translated abstracts when they open the notification.
+
                 await connection.execute(
                     """UPDATE daily_discovery_runs SET status='ranked',updated_at=now(),version=version+1 WHERE id=$1""",
                     run_id,

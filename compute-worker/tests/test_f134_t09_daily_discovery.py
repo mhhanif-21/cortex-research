@@ -119,7 +119,9 @@ async def test_daily_fetch_and_rank_are_idempotent_reallocate_quota_and_use_engl
         assert ranker.abstracts == ["English abstract 1", "English abstract 2", "English abstract 3"]
         assert await pool.fetchval("SELECT count(*) FROM daily_lists") == 1
         assert await pool.fetchval("SELECT count(*) FROM daily_list_items") == 3
-        assert await pool.fetchval("SELECT count(*) FROM notifications WHERE event_type='daily_list_ready'") == 1
+        # daily_list_ready notification is now sent by TranslationJobHandler AFTER translation
+        # completes (Bug #3/#9 fix). After fetch+rank only: notification count is 0.
+        assert await pool.fetchval("SELECT count(*) FROM notifications WHERE event_type='daily_list_ready'") == 0
         assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='translation_batch'") == 1
         assert await pool.fetchval("SELECT count(*) FROM audit_log WHERE event_type='daily_rank_selected'") == 3
         assert await pool.fetchval("SELECT count(*) FROM daily_list_items WHERE topic_slot_id=$1", ml_slot) == 3

@@ -5,7 +5,7 @@ import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from compute_worker.domain.job import Job, JobExecutionResult, JobOutcome
 from compute_worker.domain.router import JobContext, JobHandler
@@ -27,8 +27,11 @@ class TranslationJobHandler(JobHandler):
         business_key = job.business_key or ""
         payload_ref = job.payload_ref or ""
 
+        is_daily_list_job = "daily-list:" in business_key or "daily-lists/" in payload_ref
+        daily_list_id: UUID | None = None
+
         async with pool.acquire() as conn:
-            if "daily-list:" in business_key or "daily-lists/" in payload_ref:
+            if is_daily_list_job:
                 raw_id = (
                     business_key.replace("daily-list:", "").strip()
                     if "daily-list:" in business_key
@@ -75,6 +78,10 @@ class TranslationJobHandler(JobHandler):
                 )
 
             if not rows:
+                # All papers already translated (inline path succeeded).
+                # For daily-list jobs we still need to send the notification.
+                if is_daily_list_job and daily_list_id is not None:
+                    await _send_daily_list_notification(conn, job, daily_list_id)
                 return JobOutcome.SUCCEEDED
 
             items: list[TranslationBatchItem] = []
@@ -97,6 +104,8 @@ class TranslationJobHandler(JobHandler):
                 )
 
             if not items:
+                if is_daily_list_job and daily_list_id is not None:
+                    await _send_daily_list_notification(conn, job, daily_list_id)
                 return JobOutcome.SUCCEEDED
 
             try:
@@ -112,10 +121,60 @@ class TranslationJobHandler(JobHandler):
                             """,
                             item.abstract_id, item.status, job.tenant_id, job.user_id, item.arxiv_id, item.revision,
                         )
+                # Notify user now that translated abstracts are available.
+                if is_daily_list_job and daily_list_id is not None:
+                    await _send_daily_list_notification(conn, job, daily_list_id)
                 return JobOutcome.SUCCEEDED
             except Exception as exc:
                 LOGGER.warning("Translation batch failed: %s", exc)
                 return JobOutcome.RETRYABLE
+
+
+async def _send_daily_list_notification(conn: Any, job: Job, daily_list_id: UUID) -> None:
+    """Insert a daily_list_ready notification idempotently after translation is done."""
+    row = await conn.fetchrow(
+        """
+        SELECT dl.local_date, count(dli.id) AS paper_count
+        FROM daily_lists dl
+        JOIN daily_list_items dli ON dli.daily_list_id = dl.id
+        WHERE dl.id = $1 AND dl.tenant_id = $2 AND dl.user_id = $3
+        GROUP BY dl.local_date
+        """,
+        daily_list_id, job.tenant_id, job.user_id,
+    )
+    if row is None:
+        LOGGER.warning("daily_list %s not found for notification dispatch", daily_list_id)
+        return
+    local_date = row["local_date"]
+    paper_count = int(row["paper_count"])
+    # Guard against duplicate notifications on job retry (notifications has no unique index).
+    already_sent = await conn.fetchval(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM notifications
+            WHERE tenant_id=$1 AND user_id=$2 AND event_type='daily_list_ready'
+              AND deep_link=$3
+        )
+        """,
+        job.tenant_id, job.user_id, f"/daily-lists/{local_date.isoformat()}",
+    )
+    if already_sent:
+        LOGGER.debug("daily_list_ready already sent for %s, skipping", local_date)
+        return
+    await conn.execute(
+        """
+        INSERT INTO notifications(id,tenant_id,user_id,event_type,title,body,deep_link,correlation_id)
+        VALUES($1,$2,$3,'daily_list_ready','Daftar paper harian siap',$4,$5,$6)
+        """,
+        uuid4(), job.tenant_id, job.user_id,
+        f"{paper_count} paper siap ditinjau (abstrak sudah diterjemahkan)",
+        f"/daily-lists/{local_date.isoformat()}", job.correlation_id,
+    )
+    LOGGER.info(
+        "daily_list_ready notification sent for daily_list=%s local_date=%s papers=%d",
+        daily_list_id, local_date, paper_count,
+    )
+
 
 
 __all__ = ["TranslationJobHandler"]

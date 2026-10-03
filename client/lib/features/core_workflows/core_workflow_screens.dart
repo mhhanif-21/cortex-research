@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_routes.dart';
 import '../../core/widgets/status_view.dart';
+import '../notifications/notification_deeplink.dart';
 import '../notifications/notification_models.dart';
 import 'core_workflow_repository.dart';
 
@@ -14,10 +15,12 @@ class CoreTodayWorkflowScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.onTriageRequested,
+    this.targetDate,
   });
 
   final CoreWorkflowRepository repository;
   final ValueChanged<String> onTriageRequested;
+  final String? targetDate;
 
   @override
   State<CoreTodayWorkflowScreen> createState() => _CoreTodayWorkflowScreenState();
@@ -27,6 +30,8 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
   CoreWorkflowResult<List<WorkflowPaper>> _result =
       CoreWorkflowResult<List<WorkflowPaper>>.empty();
   bool _loading = true;
+  String? _targetDate;
+  bool _initializedArgs = false;
 
   @override
   void initState() {
@@ -34,9 +39,23 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
     _load();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initializedArgs) {
+      _initializedArgs = true;
+      final args = ModalRoute.of(context)?.settings.arguments;
+      if (args is String && args.isNotEmpty && _targetDate == null) {
+        _targetDate = args;
+        _load();
+      }
+    }
+  }
+
   Future<void> _load() async {
     setState(() => _loading = true);
-    final result = await widget.repository.loadToday();
+    final target = widget.targetDate ?? _targetDate;
+    final result = await widget.repository.loadToday(targetDate: target);
     if (mounted) setState(() { _result = result; _loading = false; });
   }
 
@@ -55,10 +74,44 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
     ),
     body: _loading
         ? const Center(child: CircularProgressIndicator())
-        : _CoreResultSurface<List<WorkflowPaper>>(
-            result: _result,
-            emptyLabel: 'Today kosong',
-            emptyMessage: 'Belum ada paper untuk hari ini.',
+        : _result.state == CoreWorkflowState.empty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const StatusView(
+                        label: 'Today kosong',
+                        message: 'Belum ada paper untuk hari ini. Anda dapat memeriksa paper tertunda atau menjelajahi paper baru.',
+                        icon: Icons.inbox_outlined,
+                      ),
+                      const SizedBox(height: 20),
+                      FilledButton.icon(
+                        onPressed: () => Navigator.of(context).pushNamed(AppRoutes.pending),
+                        icon: const Icon(Icons.schedule),
+                        label: const Text('Buka Paper Tertunda'),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => Navigator.of(context).pushNamed(AppRoutes.explore),
+                        icon: const Icon(Icons.explore_outlined),
+                        label: const Text('Jelajahi Paper Terbaru'),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => Navigator.of(context).pushNamed(AppRoutes.library),
+                        icon: const Icon(Icons.menu_book_outlined),
+                        label: const Text('Pustaka Laporan'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : _CoreResultSurface<List<WorkflowPaper>>(
+                result: _result,
+                emptyLabel: 'Today kosong',
+                emptyMessage: 'Belum ada paper untuk hari ini.',
             builder: (papers) => ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               physics: const AlwaysScrollableScrollPhysics(),
@@ -921,9 +974,21 @@ class _CoreNotificationWorkflowScreenState extends State<CoreNotificationWorkflo
   Future<void> _open(NotificationEvent event) async {
     await widget.repository.markNotificationRead(event.notificationId);
     if (!mounted) return;
-    final decision = RouteGuard().resolve(event.deepLink, widget.session);
+    // Use the same NotificationDeepLinkAuthorizer as NotificationScreen so that
+    // routing behaviour is identical in production and non-production runtimes.
+    // This fixes Bug #2: old daily_list_ready notifications no longer route to
+    // /today — they always open the correct dated DailyListHistoryScreen.
+    final decision = NotificationDeepLinkAuthorizer().authorize(
+      event.deepLink,
+      widget.session,
+    );
+    if (!decision.isAllowed || decision.routeName == null) {
+      Navigator.of(context).pushNamed('/not-found');
+      return;
+    }
     Navigator.of(context).pushNamed(
-      decision.kind == RouteDecisionKind.allow ? decision.path : '/not-found',
+      decision.routeName!,
+      arguments: decision.resourceId,
     );
   }
 
