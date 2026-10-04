@@ -1,23 +1,23 @@
 """
 tests/test_llm_provider_port.py
 ================================
-Unit test untuk ReportGenerationPort, FakeLlmProvider, dan ReplayLlmProvider (S5-T03).
+Unit test untuk ReportGenerationPort, FakeLlmProvider, dan ReplayLlmProvider .
 
 Semua test bersifat pure unit — tidak ada network call, tidak ada API key,
 tidak ada quota usage (AID-016 §6: "CI never uses production data or provider quota").
 
-TC-001 : Replay deterministik — output hash sama untuk input fixture yang sama
-TC-002 : Schema-invalid output dikembalikan sebagai LlmResponse (downstream validator yang reject)
-TC-003 : Timeout mapped ke LlmError(TIMEOUT, retryable=True)
-TC-004 : Quota exhausted mapped ke LlmError(QUOTA_EXHAUSTED, retryable=False), no fallback
-TC-005 : FakeLlmProvider tidak melakukan network call (default test env)
+TC-001: Replay deterministik — output hash sama untuk input fixture yang sama
+TC-002: Schema-invalid output dikembalikan sebagai LlmResponse (downstream validator yang reject)
+TC-003: Timeout mapped ke LlmError(TIMEOUT, retryable=True)
+TC-004: Quota exhausted mapped ke LlmError(QUOTA_EXHAUSTED, retryable=False), no fallback
+TC-005: FakeLlmProvider tidak melakukan network call (default test env)
 
 Referensi:
-- AID-016 §5  : Replay mismatch → diagnostic finding, bukan silent update
-- AID-016 §6  : CI tidak menggunakan live quota
-- AID-003 §5  : Error taxonomy
-- IC-LLM-001  : No fallback, bounded retry
-- SA-004       : No secret/CoT di log
+- AID-016 §5: Replay mismatch → diagnostic finding, bukan silent update
+- AID-016 §6: CI tidak menggunakan live quota
+- AID-003 §5: Error taxonomy
+- IC-LLM-001: No fallback, bounded retry
+- SA-004: No secret/CoT di log
 """
 
 import asyncio
@@ -90,10 +90,10 @@ def _get_fixtures_dir() -> Path:
     Resolve fixtures directory dari posisi test file.
 
     Inside Docker: test file di /app/tests/, fixtures di /app/src/compute_worker/adapters/fixtures/
-    Di host:       test file di compute-worker/tests/, fixtures di compute-worker/src/compute_worker/adapters/fixtures/
+    Di host: test file di compute-worker/tests/, fixtures di compute-worker/src/compute_worker/adapters/fixtures/
     """
     # __file__ = /app/tests/test_llm_provider_port.py (Docker)
-    #           atau compute-worker/tests/test_llm_provider_port.py (host)
+    # atau compute-worker/tests/test_llm_provider_port.py (host)
     test_dir = Path(__file__).parent          # /app/tests atau compute-worker/tests
     app_root = test_dir.parent                # /app atau compute-worker
     return app_root / "src" / "compute_worker" / "adapters" / "fixtures"
@@ -345,8 +345,8 @@ class TestQuotaExhausted:
         """
         TC-004: Verifikasi bahwa ReportGenerationPort tidak memiliki fallback.
 
-        FakeLlmProvider tidak memiliki method fallback() atau secondary provider.
-        Ini membuktikan tidak ada fallback di port layer (IC-LLM-001, CDR-S5-001).
+        FakeLlmProvider tidak memiliki method fallback atau secondary provider.
+        Ini membuktikan tidak ada fallback di port layer (IC-LLM-001, CDR--001).
         """
         provider = FakeLlmProvider(fixtures_dir=_get_fixtures_dir())
         assert not hasattr(provider, "fallback_provider"), (

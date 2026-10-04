@@ -1,4 +1,4 @@
-"""S5A-T10 local report/status/notification persistence regressions."""
+"""local report/status/notification persistence regressions."""
 
 from __future__ import annotations
 

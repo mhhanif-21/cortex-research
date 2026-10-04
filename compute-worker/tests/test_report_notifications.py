@@ -1,4 +1,4 @@
-"""S5-T08 tests for report notification construction and post-commit hooks."""
+"""tests for report notification construction and post-commit hooks."""
 
 from __future__ import annotations
 

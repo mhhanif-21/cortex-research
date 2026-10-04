@@ -144,12 +144,33 @@ async def run_once() -> int:
         await pool.close()
 
 
+async def run_daemon(poll_interval: int = 15) -> None:
+    """Continuously poll and execute queued jobs for local development."""
+    LOGGER.info("Starting Worker in daemon mode (poll interval: %ds)...", poll_interval)
+    while True:
+        try:
+            processed = await run_once()
+            if processed > 0:
+                LOGGER.info("Daemon processed %d jobs.", processed)
+        except Exception as exc:
+            LOGGER.error("Daemon cycle encountered error: %s", exc)
+        await asyncio.sleep(poll_interval)
+
+
 def main() -> None:
-    """Execute one bounded Job invocation and emit only aggregate metadata."""
+    """Execute one bounded Job invocation or loop continuously in daemon mode."""
 
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
-    processed_count = asyncio.run(run_once())
-    LOGGER.info("Worker Job invocation completed", extra={"processed_count": processed_count})
+    daemon_mode = os.getenv("WORKER_DAEMON_MODE", "").strip().casefold() in {"true", "1", "yes"}
+    if daemon_mode:
+        poll_interval = int(os.getenv("WORKER_POLL_INTERVAL", "15"))
+        try:
+            asyncio.run(run_daemon(poll_interval))
+        except (KeyboardInterrupt, SystemExit):
+            LOGGER.info("Worker daemon stopped.")
+    else:
+        processed_count = asyncio.run(run_once())
+        LOGGER.info("Worker Job invocation completed", extra={"processed_count": processed_count})
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from contracts.api.v1.f134 import (
+from contracts.api.v1.custom_search import (
     CustomSearchCandidate,
     CustomSearchGenerateResponse,
     CustomSearchResponse,

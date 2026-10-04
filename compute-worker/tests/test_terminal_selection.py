@@ -1,4 +1,4 @@
-"""Deterministic S5A-T05 parser and provenance-state tests."""
+"""Deterministic parser and provenance-state tests."""
 
 from datetime import datetime, timezone
 from hashlib import sha256

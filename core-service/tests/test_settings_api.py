@@ -1,11 +1,11 @@
-"""F134-T18 settings projection and model-status HTTP contracts."""
+"""settings projection and model-status HTTP contracts."""
 
 from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from contracts.api.v1.f134 import OnnxModelStatus
+from contracts.api.v1.onnx_models import OnnxModelStatus
 from contracts.auth import MembershipStatus, Principal, Role, TenantScope
 from core_service.api import personalization_models, settings
 from core_service.api.dependencies import MembershipRepository, TokenVerifier, set_auth_deps

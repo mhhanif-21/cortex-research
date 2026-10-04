@@ -1,4 +1,4 @@
-"""PostgreSQL integration tests for F134-T05 durable triage transactions."""
+"""PostgreSQL integration tests for durable triage transactions."""
 
 from __future__ import annotations
 

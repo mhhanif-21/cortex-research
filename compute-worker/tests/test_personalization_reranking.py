@@ -1,4 +1,4 @@
-"""F134-T15 real ONNX/PostgreSQL evidence for the two personalization consumers."""
+"""real ONNX/PostgreSQL evidence for the two personalization consumers."""
 
 from __future__ import annotations
 

@@ -52,7 +52,7 @@ class FilesystemCheckpointStore(CheckpointStore):
 
     @classmethod
     def from_environment(cls) -> "FilesystemCheckpointStore":
-        root = os.getenv("S5A_PRIVATE_ARTIFACT_DIR", "/app/private-artifacts")
+        root = os.getenv("PRIVATE_ARTIFACT_DIR", "/app/private-artifacts")
         return cls(root, FilesystemPrivateArtifactStore(root))
 
     async def save(self, state: ReportRunState) -> str:

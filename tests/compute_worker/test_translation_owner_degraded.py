@@ -22,7 +22,7 @@ from compute_worker.domain.translation import (
 REPOSITORY_ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
 
-import s5a_t04_azure_translation as owner_command  # noqa: E402
+import azure_translation_batch as owner_command  # noqa: E402
 
 
 def _candidate(index: int) -> RawCandidate:
@@ -68,8 +68,8 @@ def test_owner_command_renders_all_ten_english_abstracts_after_provider_failure(
             calls += 1
             raise failure
 
-    monkeypatch.setenv("S5A_LIVE_ARXIV_APPROVED", "yes")
-    monkeypatch.setenv("S5A_LIVE_TRANSLATOR_APPROVED", "yes")
+    monkeypatch.setenv("TERMINAL_LIVE_ARXIV_APPROVED", "yes")
+    monkeypatch.setenv("TERMINAL_LIVE_TRANSLATOR_APPROVED", "yes")
     monkeypatch.setattr(owner_command, "execute_search", fake_execute_search)
     monkeypatch.setattr(owner_command, "adapter_from_environment", lambda: FailingTranslator())
 

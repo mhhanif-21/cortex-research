@@ -1,4 +1,4 @@
-"""Focused S5-T06 tests for lineage, status transitions, and redaction."""
+"""Focused tests for lineage, status transitions, and redaction."""
 
 import asyncio
 from uuid import uuid4

@@ -27,6 +27,13 @@ async def _lifespan(_: FastAPI):
     """Bind auth, membership, and report persistence to Supabase when configured."""
 
     pool = await configure_core_runtime_from_environment()
+    if pool is not None:
+        try:
+            from .infrastructure.daily_schedule_coordinator import reconcile_all_active_schedules
+            await reconcile_all_active_schedules(pool)
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("Failed to reconcile daily schedules on startup: %s", exc)
     try:
         yield
     finally:
@@ -61,7 +68,7 @@ def create_app() -> FastAPI:
     if core_runtime_mode() == "production":
         # Production mounts only capabilities with an explicit durable binding.
         # Incomplete legacy capability routers remain unavailable until their
-        # own F134 task binds a PostgreSQL adapter and enables them explicitly.
+        # own task binds a PostgreSQL adapter and enables them explicitly.
         if "papers" in enabled_core_capabilities():
             app.include_router(paper_reads.router)
         if "triage" in enabled_core_capabilities():

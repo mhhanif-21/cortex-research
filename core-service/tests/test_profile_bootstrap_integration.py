@@ -1,4 +1,4 @@
-"""PostgreSQL integration coverage for the F134 owner-profile bootstrap."""
+"""PostgreSQL integration coverage for the owner-profile bootstrap."""
 
 from __future__ import annotations
 
@@ -11,7 +11,10 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
-from contracts.api.v1.f134 import OWNER_CATEGORY_NAMES, OWNER_RESEARCH_GOAL
+from contracts.api.v1.owner_profile import (
+    OWNER_CATEGORY_NAMES,
+    OWNER_RESEARCH_GOAL,
+)
 from core_service.infrastructure.profile_bootstrap import (
     DEFAULT_GENERATION_CONFIG,
     DEFAULT_TIMEZONE,

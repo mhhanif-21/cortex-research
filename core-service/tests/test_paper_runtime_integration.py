@@ -1,4 +1,4 @@
-"""PostgreSQL integration coverage for the durable F134 paper/daily adapter."""
+"""PostgreSQL integration coverage for the durable paper/daily adapter."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Readable owner-facing rendering for the S5A-T03 Arxiv command.
+"""Readable owner-facing rendering for the Arxiv command.
 
 The renderer changes presentation only. It does not alter the policy, provider
 request, candidate count, or error/exit semantics. Long query and metadata

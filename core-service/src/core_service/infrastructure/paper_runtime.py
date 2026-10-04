@@ -6,15 +6,16 @@ import base64
 import json
 from datetime import date, datetime, timezone
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import asyncpg
 
 from contracts.api.v1.papers import DailyList, Paper, PaperPage
-from core_service.domain.paper_repository import AsyncPaperReadRepository, PaperConflictError
+from core_service.domain.paper_repository import AsyncPaperReadRepository
+from core_service.infrastructure.paper_write_operations import PaperWriteMixin
 
 
-class AsyncpgPaperRepository(AsyncPaperReadRepository):
+class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
     """Tenant- and user-scoped canonical paper, daily-list, and exclusion adapter."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -50,7 +51,26 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
         return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
 
     @staticmethod
-    def _paper(row: asyncpg.Record) -> Paper:
+    def _string_list(value: object) -> list[str]:
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                return [value.strip()] if value.strip() else []
+        if not isinstance(value, (list, tuple)):
+            return []
+        items = [str(item).strip() for item in value if str(item).strip()]
+        if len(items) > 3 and items[0] == "[" and ('"' in items or "'" in items):
+            try:
+                parsed = json.loads("".join(items))
+                if isinstance(parsed, (list, tuple)):
+                    return [str(x).strip() for x in parsed if str(x).strip()]
+            except Exception:
+                pass
+        return items
+
+    @classmethod
+    def _paper(cls, row: asyncpg.Record) -> Paper:
         published_at = row["published_at"]
         if published_at is None:
             raise ValueError("canonical paper is missing published_at")
@@ -59,7 +79,7 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
             arxiv_id=str(row["arxiv_id"]),
             source_revision=str(row["source_revision"]),
             title=str(row["title"]),
-            authors=list(row["authors"] or []),
+            authors=cls._string_list(row["authors"]) if "authors" in row else [],
             abstract_en=str(row["abstract_en"] or ""),
             abstract_id=row["abstract_id"],
             translation_status=row["translation_status"],
@@ -251,92 +271,3 @@ class AsyncpgPaperRepository(AsyncPaperReadRepository):
     async def list_papers_by_status(self, tenant_id: str, user_id: str, status: str, cursor: str | None = None, page_size: int = 25) -> PaperPage:
         return await self._page(tenant_id=tenant_id, user_id=user_id, cursor=cursor, page_size=page_size, status=status)
 
-    async def save_canonical_paper(
-        self,
-        *,
-        paper_id: str,
-        tenant_id: str,
-        user_id: str,
-        arxiv_id: str,
-        source_revision: str,
-        title: str,
-        authors: list[str],
-        abstract_en: str,
-        published_at: datetime,
-        status: str = "pending_triage",
-    ) -> None:
-        """Persist one canonical revision; the database uniqueness rule rejects duplicates."""
-        try:
-            await self._pool.execute(
-                """
-                INSERT INTO papers (
-                    id, tenant_id, user_id, arxiv_id, source_revision, title, authors,
-                    abstract_en, published_at, status
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10::paper_status)
-                """,
-                self._uuid(paper_id), self._uuid(tenant_id), self._uuid(user_id), arxiv_id,
-                source_revision, title, json.dumps(authors), abstract_en, published_at, status,
-            )
-        except asyncpg.UniqueViolationError as exc:
-            raise PaperConflictError("canonical paper revision already exists") from exc
-
-    async def create_daily_list(self, tenant_id: str, user_id: str, local_date: date) -> str:
-        """Create exactly one scoped daily list per local date, returning its stable identifier."""
-        tenant_uuid, user_uuid = self._uuid(tenant_id), self._uuid(user_id)
-        async with self._pool.acquire() as connection:
-            async with connection.transaction():
-                row = await connection.fetchrow(
-                    """
-                    INSERT INTO daily_lists (id, tenant_id, user_id, local_date, status)
-                    VALUES ($1, $2, $3, $4, 'generated')
-                    ON CONFLICT (user_id, local_date) DO NOTHING
-                    RETURNING id
-                    """,
-                    uuid4(), tenant_uuid, user_uuid, local_date,
-                )
-                if row is not None:
-                    return str(row["id"])
-                existing = await connection.fetchrow(
-                    """
-                    SELECT id FROM daily_lists
-                    WHERE tenant_id = $1 AND user_id = $2 AND local_date = $3
-                    """,
-                    tenant_uuid, user_uuid, local_date,
-                )
-                if existing is None:
-                    raise PaperConflictError("daily list belongs to a different tenant scope")
-                return str(existing["id"])
-
-    async def add_daily_list_item(
-        self, *, daily_list_id: str, tenant_id: str, user_id: str, paper_id: str, rank: int
-    ) -> None:
-        await self._pool.execute(
-            """
-            INSERT INTO daily_list_items (id, tenant_id, user_id, daily_list_id, paper_id, rank)
-            SELECT $1, $2, $3, $4, $5, $6
-            WHERE EXISTS (
-                SELECT 1 FROM daily_lists
-                WHERE id = $4 AND tenant_id = $2 AND user_id = $3
-            ) AND EXISTS (
-                SELECT 1 FROM papers
-                WHERE id = $5 AND tenant_id = $2 AND user_id = $3
-            )
-            ON CONFLICT (daily_list_id, paper_id) DO NOTHING
-            """,
-            uuid4(), self._uuid(tenant_id), self._uuid(user_id), self._uuid(daily_list_id),
-            self._uuid(paper_id), rank,
-        )
-
-    async def exclude_paper(self, *, tenant_id: str, user_id: str, paper_id: str, reason: str) -> None:
-        await self._pool.execute(
-            """
-            INSERT INTO exclusions (id, tenant_id, user_id, paper_id, reason)
-            SELECT $1, $2, $3, $4, $5
-            WHERE EXISTS (
-                SELECT 1 FROM papers
-                WHERE id = $4 AND tenant_id = $2 AND user_id = $3
-            )
-            ON CONFLICT (user_id, paper_id) DO NOTHING
-            """,
-            uuid4(), self._uuid(tenant_id), self._uuid(user_id), self._uuid(paper_id), reason,
-        )

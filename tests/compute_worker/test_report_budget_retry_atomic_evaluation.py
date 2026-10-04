@@ -1,11 +1,11 @@
-"""Deterministic S5-E02 evaluation for budget, retry, and timeout oracles.
+"""Deterministic evaluation for budget, retry, and timeout oracles.
 
 The tests use synthetic state and the in-memory lineage repository. They do not
 call Gemini, Azure Translator, a live database, or any external provider.
 Database state transitions and atomic persistence are covered by the paired
 compute-worker integration test with the Docker-first harness.
 
-Traceability: S5-E02, FR-GEN-004/010/011/018, BIZ-006, NFR-REL-001/002/004,
+Traceability:, FR-GEN-004/010/011/018, BIZ-006, NFR-REL-001/002/004,
 AID-001/AID-002, AID-007, IC-LLM-001, and IC-JOB-001.
 """
 

@@ -1,5 +1,9 @@
 from fastapi import APIRouter, Depends, Header
-from contracts.api.v1.f134 import ManualArxivPreviewRequest, ManualArxivPreviewResponse, ManualArxivRequest
+from contracts.api.v1.manual_arxiv import (
+    ManualArxivPreviewRequest,
+    ManualArxivPreviewResponse,
+    ManualArxivRequest,
+)
 from contracts.context import RequestContext
 from core_service.api.dependencies import get_request_context
 from core_service.api.reports import get_tenant_id

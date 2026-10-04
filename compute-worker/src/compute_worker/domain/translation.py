@@ -1,6 +1,6 @@
-"""Typed presentation-translation models for the S5A-T04 owner path.
+"""Typed presentation-translation models for the owner path.
 
-The English abstract remains immutable and canonical.  Translation fields are
+The English abstract remains immutable and canonical. Translation fields are
 presentation-only metadata and may degrade without blocking the paper flow.
 References: FR-TRN-001..008, IC-TRANS-001, and LLD-007.
 """

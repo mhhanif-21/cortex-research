@@ -1,4 +1,4 @@
-"""Docker-mounted owner regressions for S5A-T06 source readiness output."""
+"""Docker-mounted owner regressions for source readiness output."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from compute_worker.domain.arxiv import ArxivMalformedDataError, SourceArtifact
 REPOSITORY_ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
 
-import s5a_t06_source_acquisition as owner_command  # noqa: E402
+import private_source_acquisition as owner_command  # noqa: E402
 
 
 def _artifact() -> SourceArtifact:
@@ -44,8 +44,8 @@ def test_owner_command_renders_ready_source_without_raw_content(monkeypatch, cap
             assert request.expected_content == "full_text"
             return _artifact()
 
-    monkeypatch.setenv("S5A_EXECUTION_BOUNDARY", "docker")
-    monkeypatch.setenv("S5A_LIVE_ARXIV_APPROVED", "yes")
+    monkeypatch.setenv("TERMINAL_EXECUTION_BOUNDARY", "docker")
+    monkeypatch.setenv("TERMINAL_LIVE_ARXIV_APPROVED", "yes")
     monkeypatch.setattr(owner_command, "ArxivLiveAdapter", lambda: FakeAdapter())
 
     exit_code = asyncio.run(
@@ -71,8 +71,8 @@ def test_owner_command_blocks_unreadable_source(monkeypatch, capsys):
         async def fetch_arxiv(self, request):
             raise ArxivMalformedDataError("private provider payload must not be shown")
 
-    monkeypatch.setenv("S5A_EXECUTION_BOUNDARY", "docker")
-    monkeypatch.setenv("S5A_LIVE_ARXIV_APPROVED", "yes")
+    monkeypatch.setenv("TERMINAL_EXECUTION_BOUNDARY", "docker")
+    monkeypatch.setenv("TERMINAL_LIVE_ARXIV_APPROVED", "yes")
     monkeypatch.setattr(owner_command, "ArxivLiveAdapter", lambda: FailingAdapter())
 
     exit_code = asyncio.run(
@@ -91,8 +91,8 @@ def test_owner_command_blocks_unreadable_source(monkeypatch, capsys):
 @pytest.mark.parametrize(
     "environment",
     [
-        {"S5A_EXECUTION_BOUNDARY": "host", "S5A_LIVE_ARXIV_APPROVED": "yes"},
-        {"S5A_EXECUTION_BOUNDARY": "docker", "S5A_LIVE_ARXIV_APPROVED": "no"},
+        {"TERMINAL_EXECUTION_BOUNDARY": "host", "TERMINAL_LIVE_ARXIV_APPROVED": "yes"},
+        {"TERMINAL_EXECUTION_BOUNDARY": "docker", "TERMINAL_LIVE_ARXIV_APPROVED": "no"},
     ],
 )
 def test_owner_command_requires_docker_and_explicit_live_opt_in(monkeypatch, capsys, environment):

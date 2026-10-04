@@ -1,4 +1,4 @@
-"""F134-T14 PostgreSQL, private Storage adapter, and real ONNX Runtime evidence."""
+"""PostgreSQL, private Storage adapter, and real ONNX Runtime evidence."""
 
 from __future__ import annotations
 
@@ -16,7 +16,10 @@ import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
 
-from contracts.api.v1.f134 import OnnxModelManifest, OnnxModelMetrics
+from contracts.api.v1.onnx_models import (
+    OnnxModelManifest,
+    OnnxModelMetrics,
+)
 from contracts.auth import MembershipStatus, Principal, Role, TenantScope
 from core_service.api.dependencies import MembershipRepository, TokenVerifier, set_auth_deps
 from core_service.app import create_app

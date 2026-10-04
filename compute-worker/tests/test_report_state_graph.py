@@ -444,14 +444,14 @@ def test_t08_lineage_is_durable_and_redacted(tmp_path):
 
 @pytest.mark.asyncio
 async def test_gemini_adapter_requires_explicit_owner_opt_in(monkeypatch):
-    monkeypatch.delenv("S5A_LIVE_GEMINI_APPROVED", raising=False)
+    monkeypatch.delenv("TERMINAL_LIVE_GEMINI_APPROVED", raising=False)
     result = await GeminiAdapter(api_key="test-key").generate(provider_request())
     assert result.code.value == "SECURITY_BLOCKED"
 
 
 @pytest.mark.asyncio
 async def test_gemini_adapter_uses_official_https_endpoint(monkeypatch):
-    monkeypatch.setenv("S5A_LIVE_GEMINI_APPROVED", "yes")
+    monkeypatch.setenv("TERMINAL_LIVE_GEMINI_APPROVED", "yes")
     seen: list[httpx.Request] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -469,7 +469,7 @@ async def test_gemini_adapter_uses_official_https_endpoint(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_gemini_adapter_binds_canonical_plan_response_schema(monkeypatch):
-    monkeypatch.setenv("S5A_LIVE_GEMINI_APPROVED", "yes")
+    monkeypatch.setenv("TERMINAL_LIVE_GEMINI_APPROVED", "yes")
     seen: list[httpx.Request] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -510,7 +510,7 @@ async def test_gemini_adapter_binds_canonical_plan_response_schema(monkeypatch):
     ],
 )
 async def test_gemini_adapter_binds_response_schema_for_every_t08_stage(monkeypatch, schema_id):
-    monkeypatch.setenv("S5A_LIVE_GEMINI_APPROVED", "yes")
+    monkeypatch.setenv("TERMINAL_LIVE_GEMINI_APPROVED", "yes")
     seen: list[httpx.Request] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:

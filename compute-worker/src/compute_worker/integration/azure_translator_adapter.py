@@ -1,6 +1,6 @@
-"""Bounded Azure Translator Text adapter for the S5A-T04 live path.
+"""Bounded Azure Translator Text adapter for the live path.
 
-Only public English abstracts are sent to Azure.  The adapter validates an
+Only public English abstracts are sent to Azure. The adapter validates an
 allowlisted Azure HTTPS endpoint, limits the batch and character count, retries only approved
 transient failures once, and never logs credentials or provider payloads.
 """

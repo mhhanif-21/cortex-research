@@ -1,4 +1,4 @@
-"""Deterministic Arxiv category and query policy for S5A-T02.
+"""Deterministic Arxiv category and query policy for.
 
 This module prepares and validates the owner-facing search boundary before an
 Arxiv adapter is called. It does not perform network I/O, rank papers, or
@@ -16,6 +16,7 @@ from typing import Iterable, Literal, Mapping
 from pydantic import BaseModel, ConfigDict
 
 from compute_worker.domain.arxiv import ArxivPort, SearchInput, SearchOutput
+from contracts.arxiv import ALLOWED_CATEGORIES as CANONICAL_ARXIV_CATEGORIES
 
 
 POLICY_VERSION = "s5a-t02-v1"
@@ -57,22 +58,10 @@ class CategoryDefinition(BaseModel):
 
 
 # Owner-facing keys remain stable even if the terminal label is translated.
-# The values are canonical Arxiv categories, not arbitrary provider input.
+# The values are canonical Arxiv categories derived from the shared contracts.arxiv single source of truth.
 ALLOWED_CATEGORIES: Mapping[str, CategoryDefinition] = {
-    "ai": CategoryDefinition(key="ai", owner_name="Artificial Intelligence", arxiv_category="cs.AI"),
-    "machine-learning": CategoryDefinition(
-        key="machine-learning", owner_name="Machine Learning", arxiv_category="cs.LG"
-    ),
-    "nlp": CategoryDefinition(key="nlp", owner_name="Natural Language Processing", arxiv_category="cs.CL"),
-    "computer-vision": CategoryDefinition(
-        key="computer-vision", owner_name="Computer Vision", arxiv_category="cs.CV"
-    ),
-    "information-retrieval": CategoryDefinition(
-        key="information-retrieval", owner_name="Information Retrieval", arxiv_category="cs.IR"
-    ),
-    "statistical-ml": CategoryDefinition(
-        key="statistical-ml", owner_name="Statistical Machine Learning", arxiv_category="stat.ML"
-    ),
+    key: CategoryDefinition(key=key, owner_name=name, arxiv_category=cat)
+    for key, (name, cat) in CANONICAL_ARXIV_CATEGORIES.items()
 }
 
 

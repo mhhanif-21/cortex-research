@@ -136,7 +136,7 @@ async def sync_user_schedules(
         job_id = uuid4()
         business_key = f"{job_type}:{target_date.isoformat()}"
         idempotency_key = "v1"
-        contract_version = "f134.v1"
+        contract_version = "core.v1"
         payload_ref = f"postgres://{job_type}/{target_date.isoformat()}"
 
         # Remove any stale pending future job of the same type for a different target date
@@ -223,7 +223,7 @@ async def sync_user_schedules(
                 correlation_id, created_at, updated_at, version
             ) VALUES (
                 $1, $2, $3, 'inactivity_autonomous_generation', $4, 'v1',
-                $5, 'f134.v1', 'queued', 10, $6,
+                $5, 'core.v1', 'queued', 10, $6,
                 $7, now(), now(), 1
             )
             ON CONFLICT (user_id, job_type, business_key, idempotency_key)

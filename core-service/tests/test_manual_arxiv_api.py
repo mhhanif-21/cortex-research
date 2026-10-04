@@ -55,7 +55,7 @@ class _RecordingManualService:
     async def preview(self, **kwargs):
         self.preview_args = kwargs
         from datetime import datetime, timezone
-        from contracts.api.v1.f134 import ManualArxivPreviewResponse
+        from contracts.api.v1.manual_arxiv import ManualArxivPreviewResponse
         return ManualArxivPreviewResponse(
             identifier="2401.12345",
             revision="v1",

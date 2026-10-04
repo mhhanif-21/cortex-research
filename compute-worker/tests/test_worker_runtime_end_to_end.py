@@ -1,4 +1,4 @@
-"""S10-E2E-T01 runtime-composition regressions."""
+"""runtime-composition regressions."""
 
 from __future__ import annotations
 

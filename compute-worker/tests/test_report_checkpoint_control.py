@@ -1,4 +1,4 @@
-"""Regression tests for S5A-T09 checkpoint and owner control semantics."""
+"""Regression tests for checkpoint and owner control semantics."""
 
 from __future__ import annotations
 

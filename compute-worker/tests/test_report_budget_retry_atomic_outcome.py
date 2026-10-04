@@ -1,4 +1,4 @@
-"""S5-E02 Docker/database evaluation for retry scheduling and atomic outcome."""
+"""Docker/database evaluation for retry scheduling and atomic outcome."""
 
 from __future__ import annotations
 

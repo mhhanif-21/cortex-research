@@ -1,7 +1,7 @@
-"""Durable owner-scoped model-route persistence for F134-T08.
+"""Durable owner-scoped model-route persistence for.
 
-Routes are stored as JSONB only after the shared F134 contract validates the
-exact four-model allowlist.  Every mutation uses compare-and-swap versioning,
+Routes are stored as JSONB only after the shared contract validates the
+exact four-model allowlist. Every mutation uses compare-and-swap versioning,
 so two owner sessions cannot silently overwrite one another.
 """
 
@@ -11,7 +11,12 @@ import json
 from typing import Any
 from uuid import UUID, uuid4
 
-from contracts.api.v1.f134 import GEMINI_MODEL_IDS, MODEL_ROUTE_KEYS, ModelRoute, ModelRoutePatch
+from contracts.api.v1.model_routes import (
+    GEMINI_MODEL_IDS,
+    MODEL_ROUTE_KEYS,
+    ModelRoute,
+    ModelRoutePatch,
+)
 
 
 class ModelRouteConflictError(ValueError):

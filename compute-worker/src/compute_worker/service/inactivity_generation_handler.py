@@ -71,7 +71,7 @@ class InactivityGenerationJobHandler(JobHandler):
                     correlation_id, created_at, updated_at, version
                 ) VALUES (
                     $1, $2, $3, 'inactivity_autonomous_generation', $4, 'v1',
-                    $5, 'f134.v1', 'queued', 0, $6,
+                    $5, 'core.v1', 'queued', 0, $6,
                     $7, now(), now(), 1
                 )
                 ON CONFLICT (user_id, job_type, business_key, idempotency_key)

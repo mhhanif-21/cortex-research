@@ -1,4 +1,4 @@
-"""F134-T08 deterministic fallback, snapshot, and redacted-ledger tests."""
+"""deterministic fallback, snapshot, and redacted-ledger tests."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ from uuid import uuid4
 
 import pytest
 
-from contracts.api.v1.f134 import GEMINI_MODEL_IDS, MODEL_ROUTE_KEYS
+from contracts.api.v1.model_routes import (
+    GEMINI_MODEL_IDS,
+    MODEL_ROUTE_KEYS,
+)
 from compute_worker.domain.job import Job, JobStatus
 from compute_worker.service.gemini_route_router import (
     GeminiRouteRouter,

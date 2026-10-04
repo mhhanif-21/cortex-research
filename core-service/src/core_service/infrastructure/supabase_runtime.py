@@ -1,7 +1,7 @@
 """Supabase/PostgreSQL runtime composition for the Core service.
 
 The Core uses the database as its source of truth and resolves tenant scope
-from server-side memberships.  Client keys are intentionally not used by
+from server-side memberships. Client keys are intentionally not used by
 this adapter; the database URL and JWT secret are runtime secrets.
 """
 
@@ -124,7 +124,7 @@ def validate_core_runtime_configuration() -> None:
     """Reject non-production Core adapter selection before startup opens resources.
 
     ``CORE_REPOSITORY_BINDING`` is an adapter identifier, never a connection
-    string or credential.  Later F134 repository tasks will bind the concrete
+    string or credential. Later repository tasks will bind the concrete
     Supabase/PostgreSQL adapters behind this fail-closed boundary.
     """
 
@@ -177,7 +177,7 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
     """Bind Core auth and report persistence when DATABASE_URL is configured.
 
     A test that injects auth dependencies owns its in-process composition and
-    is left untouched.  A real database runtime always requires a JWT secret;
+    is left untouched. A real database runtime always requires a JWT secret;
     production additionally requires the Supabase project URL and verifies
     token expiry.
     """

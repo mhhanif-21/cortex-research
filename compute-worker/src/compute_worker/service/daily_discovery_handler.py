@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Awaitable, Callable
 
@@ -52,11 +53,14 @@ class DailyDiscoveryJobHandler(JobHandler):
                 router.release_job(job)
             return JobOutcome.SUCCEEDED
         except ArxivError as exc:
+            logging.exception("Daily discovery ArxivError for job %s: %s", job.job_id, exc)
             return JobOutcome.RETRYABLE if exc.retryable else JobOutcome.FAILED
-        except DailyDiscoveryStateError:
+        except DailyDiscoveryStateError as exc:
+            logging.exception("Daily discovery state error for job %s: %s", job.job_id, exc)
             return JobOutcome.FAILED
-        except Exception:
+        except Exception as exc:
             # Provider/database failure details are redacted; queue policy owns retries.
+            logging.exception("Daily discovery unexpected error for job %s: %s", job.job_id, exc)
             return JobOutcome.RETRYABLE
 
     async def _components(self) -> tuple[DailyDiscoveryService, GeminiRouteRouter]:

@@ -4,9 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from abc import ABC, abstractmethod
 from urllib.parse import urlsplit
 
-# -------------------------------------------------------------------
 # Error Taxonomy (from AID-003)
-# -------------------------------------------------------------------
 
 class ArxivError(Exception):
     """Base exception for Arxiv adapter errors."""
@@ -30,9 +28,7 @@ class ArxivMalformedDataError(ArxivError):
     def __init__(self, message: str = "Arxiv API returned malformed data"):
         super().__init__(message, retryable=False) # Validation error, terminal
 
-# -------------------------------------------------------------------
 # DTOs
-# -------------------------------------------------------------------
 
 class SearchInput(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -126,9 +122,7 @@ class SourceArtifact(BaseModel):
             raise ValueError("ready extraction requires an extractor version")
         return self
 
-# -------------------------------------------------------------------
 # Port (Interface)
-# -------------------------------------------------------------------
 
 class ArxivPort(ABC):
     @abstractmethod

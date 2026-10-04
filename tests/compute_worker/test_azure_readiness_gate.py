@@ -1,10 +1,10 @@
-"""Deterministic S5-E04 audit for the Azure construction boundary.
+"""Deterministic audit for the Azure construction boundary.
 
-This suite validates only repository-local, fail-closed evidence.  It never
+This suite validates only repository-local, fail-closed evidence. It never
 loads ``.env``, calls Azure/Gemini, resolves a provider credential, or treats a
 local configuration template as proof of external Azure readiness.
 
-Traceability: S5-E04, AZURE-CON-001, OPS-RUN-001, DEL-CICD-001,
+Traceability:, AZURE-CON-001, OPS-RUN-001, DEL-CICD-001,
 SEC-RUN-001, OPS-COST-001, LLD-007/008, and UCN-DES-CON-001.
 """
 

@@ -1,4 +1,4 @@
-"""Versioned report prompt registry for the S5A baseline.
+"""Versioned report prompt registry for the baseline.
 
 The registry is the construction-time source of truth for the eight report
 workflow prompts. It separates trusted instructions from paper content and
@@ -292,7 +292,7 @@ _BASELINE_PROMPTS: tuple[PromptDefinition, ...] = (
 
 
 class PromptRegistry:
-    """Resolve and validate the immutable S5A v0 prompt set."""
+    """Resolve and validate the immutable v0 prompt set."""
 
     def __init__(self, prompts: Iterable[PromptDefinition] = _BASELINE_PROMPTS) -> None:
         self._prompts = tuple(prompts)

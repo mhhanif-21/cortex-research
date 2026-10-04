@@ -179,7 +179,7 @@ def _live_provider_approved() -> bool:
     return (
         os.getenv("PROVIDER_MODE", "mock").strip().casefold() in {"live", "gemini"}
         and os.getenv("LIVE_PROVIDER_SMOKE_ENABLED", "false").strip().casefold() == "true"
-        and os.getenv("S5A_LIVE_GEMINI_APPROVED", "").strip().casefold() == "yes"
+        and os.getenv("TERMINAL_LIVE_GEMINI_APPROVED", "").strip().casefold() == "yes"
     )
 
 

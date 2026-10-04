@@ -1,4 +1,4 @@
-"""Structural and configuration checks for the Core F134 production root."""
+"""Structural and configuration checks for the Core production root."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from core_service.infrastructure.supabase_runtime import (
     RuntimeConfigurationError,
     validate_core_runtime_configuration,
 )
-from contracts.api.v1.f134 import ModelRoute
+from contracts.api.v1.model_routes import ModelRoute
 
 
 def test_production_rejects_fake_repository_binding(monkeypatch) -> None:

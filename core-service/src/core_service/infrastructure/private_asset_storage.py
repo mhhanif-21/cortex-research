@@ -63,7 +63,8 @@ class SupabasePrivateAssetGateway:
         value = response.json().get("signedURL")
         if not isinstance(value, str) or not value.startswith("/"):
             raise PrivateAssetStorageConfigurationError("private asset signing response is invalid")
-        return f"{self._base_url}{value}"
+        path = value if value.startswith("/storage/v1/") else f"/storage/v1{value}"
+        return f"{self._base_url}{path}"
 
     async def delete_objects(self, object_keys: tuple[str, ...]) -> None:
         """Delete a bounded reconciled key set from the dedicated private bucket."""

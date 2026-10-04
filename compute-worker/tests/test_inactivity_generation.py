@@ -1,4 +1,4 @@
-"""F134-T10 durable inactivity selection tests against PostgreSQL."""
+"""durable inactivity selection tests against PostgreSQL."""
 
 from __future__ import annotations
 
@@ -261,7 +261,7 @@ def test_resolve_target_date_from_payload_ref_or_fallback():
     service = InactivityGenerationService(repository=None, selector=None)
     job_with_payload = _job()
     # business_key and payload_ref hold the *scheduled execution date* (tomorrow),
-    # which is offer_date + 1.  resolve_target_date must subtract 1 to return the
+    # which is offer_date + 1. resolve_target_date must subtract 1 to return the
     # actual daily-list offer date.
     scheduled_date = "2026-09-20"   # scheduled = 2026-09-20 → offer = 2026-09-19
     job_with_payload = Job(

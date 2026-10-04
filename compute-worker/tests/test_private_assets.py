@@ -1,4 +1,4 @@
-"""Docker/PostgreSQL coverage for F134-T13 private report asset delivery."""
+"""Docker/PostgreSQL coverage for private report asset delivery."""
 
 from __future__ import annotations
 

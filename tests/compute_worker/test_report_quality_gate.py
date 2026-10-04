@@ -1,4 +1,4 @@
-"""Focused S5-T05 tests for the report quality gate."""
+"""Focused tests for the report quality gate."""
 
 from hashlib import sha256
 

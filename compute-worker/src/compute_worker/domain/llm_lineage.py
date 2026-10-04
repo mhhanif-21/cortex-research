@@ -186,7 +186,7 @@ class FilesystemLlmCallLogRepository:
 
     @classmethod
     def from_environment(cls) -> "FilesystemLlmCallLogRepository":
-        return cls(os.getenv("S5A_LLM_LINEAGE_DIR", "/app/private-artifacts/llm-lineage"))
+        return cls(os.getenv("LLM_LINEAGE_DIR", "/app/private-artifacts/llm-lineage"))
 
     def create(self, record: LlmCallLineageRecord) -> None:
         if record.status is not LlmCallStatus.REQUESTED:

@@ -1,10 +1,10 @@
-"""Deterministic S5-E01 evaluation for report quality and safe publication.
+"""Deterministic evaluation for report quality and safe publication.
 
 The suite drives the existing report quality gate with synthetic fixtures and a
 replay semantic checklist. It proves the evaluation oracle without calling a
 live LLM, Translator, database, or external network.
 
-Traceability: S5-E01, AID-004, AID-005, AID-007, AID-016, BIZ-006,
+Traceability:, AID-004, AID-005, AID-007, AID-016, BIZ-006,
 BIZ-015, FR-GEN-014/015/016/017/019, and SA-004.
 """
 

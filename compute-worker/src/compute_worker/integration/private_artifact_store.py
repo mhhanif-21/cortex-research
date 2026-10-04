@@ -32,7 +32,7 @@ class FilesystemPrivateArtifactStore(PrivateArtifactStore):
 
     @classmethod
     def from_environment(cls) -> "FilesystemPrivateArtifactStore":
-        return cls(os.getenv("S5A_PRIVATE_ARTIFACT_DIR", DEFAULT_PRIVATE_ARTIFACT_ROOT))
+        return cls(os.getenv("PRIVATE_ARTIFACT_DIR", DEFAULT_PRIVATE_ARTIFACT_ROOT))
 
     def put_immutable(
         self,

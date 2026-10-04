@@ -17,25 +17,19 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
 
-from contracts.api.v1.f134 import ManualArxivPreviewResponse
+from contracts.api.v1.manual_arxiv import ManualArxivPreviewResponse
 
-_ID = re.compile(r"^(\d{4}\.\d{4,5})(?:v(\d+))?$")
-_URL = re.compile(r"^https://arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5})(?:v(\d+))?(?:\.pdf)?$")
-_ATOM = "{http://www.w3.org/2005/Atom}"
+from contracts.arxiv import (
+    ALLOWED_CATEGORIES,
+    ArxivLiveMetadataAdapter,
+    ArxivMetadata,
+    ArxivNotFoundError,
+    ArxivReference,
+    ManualArxivError,
+    WithdrawnConfirmationRequired,
+    parse_arxiv_reference,
+)
 
-
-class ManualArxivError(ValueError): pass
-class ArxivNotFoundError(ManualArxivError): pass
-class WithdrawnConfirmationRequired(ManualArxivError): pass
-
-@dataclass(frozen=True)
-class ArxivReference:
-    identifier: str
-    revision: str | None
-
-@dataclass(frozen=True)
-class ArxivMetadata:
-    identifier: str; revision: str; title: str; abstract_en: str; authors: list[str]; published_at: datetime; withdrawn: bool
 
 class ManualArxivResult(BaseModel):
     outcome: str
@@ -45,19 +39,6 @@ class ManualArxivResult(BaseModel):
     resolved_revision: str
     status: str
 
-_ID_EXTRACT = re.compile(r"(\d{4}\.\d{4,5})(?:v(\d+))?")
-
-def parse_arxiv_reference(value: str) -> ArxivReference:
-    normalized = value.strip()
-    if "?" in normalized:
-        normalized = normalized.split("?", 1)[0]
-    if "#" in normalized:
-        normalized = normalized.split("#", 1)[0]
-    normalized = normalized.rstrip("/")
-    match = _ID_EXTRACT.search(normalized)
-    if not match:
-        raise ManualArxivError("arxiv_input must be an Arxiv ID or https://arxiv.org URL")
-    return ArxivReference(match.group(1), f"v{match.group(2)}" if match.group(2) else None)
 
 def _normalize_public_status(status: str) -> str:
     if status == "running":
@@ -67,144 +48,6 @@ def _normalize_public_status(status: str) -> str:
     if status in {"failed", "cancelled"}:
         return "failed"
     return "queued"
-
-class ArxivLiveMetadataAdapter:
-    """Official HTTPS Atom lookup; no synthetic metadata is available at runtime."""
-    async def resolve(self, reference: ArxivReference) -> ArxivMetadata:
-        query = urllib.parse.urlencode({"id_list": reference.identifier + (reference.revision or "")})
-        url = f"https://export.arxiv.org/api/query?{query}"
-        try:
-            payload = await asyncio.to_thread(self._fetch, url)
-        except (OSError, TimeoutError) as exc:
-            raise ManualArxivError("Arxiv metadata is temporarily unavailable") from exc
-        try:
-            root = ET.fromstring(payload)
-        except ET.ParseError as exc:
-            raise ManualArxivError("Arxiv returned invalid metadata") from exc
-        entry = root.find(f"{_ATOM}entry")
-        if entry is None:
-            raise ArxivNotFoundError("Arxiv paper not found")
-        identifier = (entry.findtext(f"{_ATOM}id") or "").rstrip("/").rsplit("/", 1)[-1]
-        parsed = _ID.fullmatch(identifier)
-        if parsed is None:
-            raise ManualArxivError("Arxiv returned an invalid identifier")
-        revision = f"v{parsed.group(2) or '1'}"
-        if reference.revision and revision != reference.revision:
-            raise ArxivNotFoundError("requested Arxiv revision was not found")
-        title = " ".join((entry.findtext(f"{_ATOM}title") or "").split())
-        abstract = " ".join((entry.findtext(f"{_ATOM}summary") or "").split())
-        try:
-            published = datetime.fromisoformat(
-                (entry.findtext(f"{_ATOM}published") or "").replace("Z", "+00:00")
-            )
-        except ValueError as exc:
-            raise ManualArxivError("Arxiv metadata has an invalid publication time") from exc
-        if not title or not abstract:
-            raise ManualArxivError("Arxiv metadata is incomplete")
-        authors = [" ".join((a.findtext(f"{_ATOM}name") or "").split()) for a in entry.findall(f"{_ATOM}author")]
-        withdrawn = "withdrawn" in abstract.casefold() or "withdrawn" in title.casefold()
-        return ArxivMetadata(parsed.group(1), revision, title, abstract, [a for a in authors if a], published, withdrawn)
-    @staticmethod
-    def _fetch(url: str) -> bytes:
-        for attempt in range(2):
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": "cortex-research/2.0"})
-                with urllib.request.urlopen(req, timeout=30) as response:
-                    return response.read(1_000_000)
-            except (OSError, TimeoutError):
-                if attempt == 0:
-                    time.sleep(2)
-                    continue
-                raise
-
-    async def search_by_category(self, category: str, max_results: int = 30) -> list[ArxivMetadata]:
-        query = urllib.parse.urlencode({
-            "search_query": f"cat:{category}",
-            "sortBy": "submittedDate",
-            "sortOrder": "descending",
-            "max_results": max_results
-        })
-        url = f"https://export.arxiv.org/api/query?{query}"
-        try:
-            payload = await asyncio.to_thread(self._fetch, url)
-        except (OSError, TimeoutError) as exc:
-            raise ManualArxivError("Arxiv metadata is temporarily unavailable") from exc
-        try:
-            root = ET.fromstring(payload)
-        except ET.ParseError as exc:
-            raise ManualArxivError("Arxiv returned invalid metadata") from exc
-        
-        results = []
-        for entry in root.findall(f"{_ATOM}entry"):
-            identifier = (entry.findtext(f"{_ATOM}id") or "").rstrip("/").rsplit("/", 1)[-1]
-            parsed = _ID.fullmatch(identifier)
-            if parsed is None:
-                continue
-            revision = f"v{parsed.group(2) or '1'}"
-            title = " ".join((entry.findtext(f"{_ATOM}title") or "").split())
-            abstract = " ".join((entry.findtext(f"{_ATOM}summary") or "").split())
-            try:
-                published = datetime.fromisoformat(
-                    (entry.findtext(f"{_ATOM}published") or "").replace("Z", "+00:00")
-                )
-            except ValueError:
-                continue
-            if not title or not abstract:
-                continue
-            authors = [" ".join((a.findtext(f"{_ATOM}name") or "").split()) for a in entry.findall(f"{_ATOM}author")]
-            withdrawn = "withdrawn" in abstract.casefold() or "withdrawn" in title.casefold()
-            results.append(ArxivMetadata(parsed.group(1), revision, title, abstract, [a for a in authors if a], published, withdrawn))
-        return results
-
-    async def check_html_availability(self, identifier: str, revision: str | None = None) -> tuple[bool, str | None]:
-        headers = {"User-Agent": "cortex-research/2.0 (+source-precheck)"}
-        rev_suffix = revision if revision else ""
-        for mode, host in [("native_arxiv_html", "arxiv.org"), ("ar5iv_html", "ar5iv.labs.arxiv.org")]:
-            urls = [f"https://{host}/html/{identifier}{rev_suffix}"]
-            if rev_suffix:
-                urls.append(f"https://{host}/html/{identifier}")
-            for url in urls:
-                try:
-                    sample = await asyncio.to_thread(self._fetch_sample, url, headers)
-                    if sample:
-                        lower = sample.lower()
-                        if "<html" in lower and (
-                            "ltx_document" in lower
-                            or "<article" in lower
-                            or "ltx_page_main" in lower
-                        ):
-                            return True, mode
-                except Exception:
-                    continue
-        return False, None
-
-    @staticmethod
-    def _fetch_sample(url: str, headers: dict[str, str]) -> str | None:
-        try:
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                if resp.status == 200:
-                    chunks = []
-                    total = 0
-                    max_sample = 131072  # Read up to 128 KB
-                    while total < max_sample:
-                        chunk = resp.read(min(32768, max_sample - total))
-                        if not chunk:
-                            break
-                        chunks.append(chunk)
-                        total += len(chunk)
-                        decoded = b"".join(chunks).decode("utf-8", errors="ignore")
-                        lower = decoded.lower()
-                        if "<html" in lower and (
-                            "ltx_document" in lower
-                            or "<article" in lower
-                            or "ltx_page_main" in lower
-                        ):
-                            return decoded
-                    return b"".join(chunks).decode("utf-8", errors="ignore")
-        except Exception:
-            return None
-        return None
 
 class AsyncpgManualArxivRepository:
     def __init__(self, pool: Any, daily_limit: int) -> None:
@@ -239,7 +82,13 @@ class AsyncpgManualArxivRepository:
                     raise WithdrawnConfirmationRequired("withdrawn paper requires explicit confirmation")
                 paper_id = existing["id"] if existing else uuid4()
                 if not existing:
-                    await conn.execute("""INSERT INTO papers(id,tenant_id,user_id,arxiv_id,source_revision,title,authors,abstract_en,translation_status,published_at,status,abstract_hash) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,'translation_pending',$9,'pending_triage',$10)""", paper_id,tenant,user,metadata.identifier,metadata.revision,metadata.title,json.dumps(metadata.authors),metadata.abstract_en,metadata.published_at,"sha256:"+hashlib.sha256(metadata.abstract_en.encode()).hexdigest())
+                    from .translator import translate_abstracts
+                    translated = await translate_abstracts([metadata.abstract_en])
+                    abstract_id = translated[0] if translated else None
+                    translation_status = "azure_translate" if abstract_id else "translation_pending"
+                    await conn.execute("""INSERT INTO papers(id,tenant_id,user_id,arxiv_id,source_revision,title,authors,abstract_en,abstract_id,translation_status,published_at,status,abstract_hash) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,'pending_triage',$12)""", paper_id,tenant,user,metadata.identifier,metadata.revision,metadata.title,json.dumps(metadata.authors),metadata.abstract_en,abstract_id,translation_status,metadata.published_at,"sha256:"+hashlib.sha256(metadata.abstract_en.encode()).hexdigest())
+                    if not abstract_id:
+                        await conn.execute("""INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,contract_version,status,correlation_id) VALUES($1,$2,$3,'translation_batch',$4,'initial','core.v1','queued',$5) ON CONFLICT(user_id,job_type,business_key,idempotency_key) DO NOTHING""", uuid4(),tenant,user,f"paper:{paper_id}",correlation_id)
                 used = await conn.fetchval("SELECT COALESCE(sum(units),0) FROM quota_usage_log WHERE tenant_id=$1 AND user_id=$2 AND capability='manual-report-generation' AND period_start=CURRENT_DATE",tenant,user)
                 deferred = int(used or 0) >= self._daily_limit
                 status, action, source = ("deferred","defer","manual_arxiv_quota_deferred") if deferred else ("processing","accept","manual_arxiv_implicit_accept")
@@ -249,7 +98,7 @@ class AsyncpgManualArxivRepository:
                 if deferred:
                     return ManualArxivResult(outcome="deferred",paper_id=paper_id,resolved_revision=metadata.revision,status="deferred")
                 job_id=uuid4(); key=f"report:html_single_paper_v2:{paper_id}"
-                row=await conn.fetchrow("""INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,contract_version,status,correlation_id) VALUES($1,$2,$3,'report_generation_v2',$4,$5,'f134.v1','queued',$6) ON CONFLICT(user_id,job_type,business_key,idempotency_key) DO UPDATE SET updated_at=job_queue.updated_at RETURNING job_id""",job_id,tenant,user,key,idempotency_key,correlation_id)
+                row=await conn.fetchrow("""INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,contract_version,status,correlation_id) VALUES($1,$2,$3,'report_generation_v2',$4,$5,'core.v1','queued',$6) ON CONFLICT(user_id,job_type,business_key,idempotency_key) DO UPDATE SET updated_at=job_queue.updated_at RETURNING job_id""",job_id,tenant,user,key,idempotency_key,correlation_id)
                 await conn.execute("INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units,correlation_id) VALUES($1,$2,$3,'manual-report-generation','gemini',CURRENT_DATE,1,$4)",uuid4(),tenant,user,correlation_id)
                 return ManualArxivResult(outcome="queued",paper_id=paper_id,job_id=row["job_id"],resolved_revision=metadata.revision,status="queued")
 

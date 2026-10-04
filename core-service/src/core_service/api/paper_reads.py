@@ -1,4 +1,4 @@
-"""Durable paper and daily-list read routes enabled by F134-T04 production composition."""
+"""Durable paper and daily-list read routes enabled by production composition."""
 
 from datetime import date
 from typing import Literal, Optional

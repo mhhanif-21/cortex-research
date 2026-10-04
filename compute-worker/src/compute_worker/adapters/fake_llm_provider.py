@@ -1,6 +1,5 @@
 """
 adapters/fake_llm_provider.py
-==============================
 Deterministic fake dan replay provider untuk ReportGenerationPort.
 
 PENTING — hanya untuk test dan CI:
@@ -149,9 +148,7 @@ def _fixture_to_result(
     return LlmError.from_code(code=error_code, message=redacted_message)
 
 
-# ---------------------------------------------------------------------------
 # FakeLlmProvider
-# ---------------------------------------------------------------------------
 
 class FakeLlmProvider(ReportGenerationPort):
     """
@@ -231,9 +228,7 @@ class FakeLlmProvider(ReportGenerationPort):
         return result
 
 
-# ---------------------------------------------------------------------------
 # ReplayLlmProvider
-# ---------------------------------------------------------------------------
 
 class ReplayLlmProvider(ReportGenerationPort):
     """

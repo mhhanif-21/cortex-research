@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header
 
-from contracts.api.v1.f134 import (
+from contracts.api.v1.custom_search import (
     CustomSearchGenerateRequest,
     CustomSearchGenerateResponse,
     CustomSearchRequest,

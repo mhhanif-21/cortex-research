@@ -1,4 +1,4 @@
-"""Regression tests for readable S5A-T03 owner terminal output."""
+"""Regression tests for readable owner terminal output."""
 
 from datetime import datetime, timezone
 

@@ -1,4 +1,4 @@
-"""F134-T09 PostgreSQL workflow, production composition, and live-Arxiv smoke tests."""
+"""PostgreSQL workflow, production composition, and live-Arxiv smoke tests."""
 
 from __future__ import annotations
 

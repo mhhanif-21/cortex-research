@@ -1,6 +1,6 @@
-"""Persisted F134 model-route resolution for every Gemini capability.
+"""Persisted model-route resolution for every Gemini capability.
 
-The router is deliberately independent from the report graph.  A worker binds
+The router is deliberately independent from the report graph. A worker binds
 one immutable 12-route snapshot to a logical job before any provider call, so
 an owner reorder can be hot-reloaded for later jobs without changing lineage
 inside a running job.
@@ -15,7 +15,10 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 from uuid import UUID, uuid4
 
-from contracts.api.v1.f134 import GEMINI_MODEL_IDS, MODEL_ROUTE_KEYS
+from contracts.api.v1.model_routes import (
+    GEMINI_MODEL_IDS,
+    MODEL_ROUTE_KEYS,
+)
 from contracts.report_pipeline_v2 import PipelineStage, ProviderAttemptArtifact
 from compute_worker.domain.job import Job
 from compute_worker.service.gemini_stage_fallback import (

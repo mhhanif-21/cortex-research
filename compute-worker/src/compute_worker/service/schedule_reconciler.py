@@ -96,7 +96,7 @@ async def reconcile_active_schedules(pool: Any, *, now_utc: datetime | None = No
                         correlation_id, created_at, updated_at, version
                     ) VALUES (
                         $1, $2, $3, $4, $5, 'v1',
-                        $6, 'f134.v1', 'queued', 0, $7,
+                        $6, 'core.v1', 'queued', 0, $7,
                         $8, now(), now(), 1
                     )
                     ON CONFLICT (user_id, job_type, business_key, idempotency_key)

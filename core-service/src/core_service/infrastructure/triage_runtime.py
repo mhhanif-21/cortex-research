@@ -137,7 +137,7 @@ class AsyncpgTriageRepository:
                             next_attempt_at, created_at, updated_at, version
                         ) VALUES (
                             $1, $2, $3, 'report_generation_v2', $4, $5,
-                            $6, 'f134.v1', 'queued', 10, $7,
+                            $6, 'core.v1', 'queued', 10, $7,
                             $8, $8, $8, 1
                         )
                         ON CONFLICT (user_id, job_type, business_key, idempotency_key)

@@ -1,4 +1,4 @@
-"""Owner-only ONNX upload, activation, and revocation routes for F134-T14."""
+"""Owner-only ONNX upload, activation, and revocation routes for."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from pydantic import ValidationError
 
-from contracts.api.v1.f134 import (
+from contracts.api.v1.onnx_models import (
     OnnxModelManifest,
     OnnxModelMetrics,
     OnnxModelStatus,

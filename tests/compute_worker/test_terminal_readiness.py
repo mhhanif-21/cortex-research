@@ -1,10 +1,10 @@
-"""Deterministic tests for the S5A local terminal readiness contract.
+"""Deterministic tests for the local terminal readiness contract.
 
 These tests validate configuration decisions and redacted output only. They
 never load the owner ``.env`` file, call Core, connect to PostgreSQL, or call a
 live provider.
 
-Traceability: S5A-T01 AC-001/002/003, IC-JOB-001, OPS-RUN-001.
+Traceability: AC-001/002/003, IC-JOB-001, OPS-RUN-001.
 """
 
 from __future__ import annotations
@@ -16,13 +16,13 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
 
-import s5a_terminal_e2e as readiness  # noqa: E402
+import terminal_readiness as readiness  # noqa: E402
 
 
 def _valid_environment() -> dict[str, str]:
     """Return a synthetic, bounded live configuration without real secrets."""
     values = {
-        "S5A_EXECUTION_BOUNDARY": "docker",
+        "TERMINAL_EXECUTION_BOUNDARY": "docker",
         "DATABASE_URL": "postgresql://test-user:test-password@db:5432/test",
         "PROVIDER_MODE": "live",
         "LIVE_PROVIDER_SMOKE_ENABLED": "true",
@@ -63,7 +63,7 @@ def test_valid_live_environment_passes_configuration_gate() -> None:
 def test_host_execution_is_blocked() -> None:
     """The command cannot silently bypass the Docker-first execution boundary."""
     values = _valid_environment()
-    values.pop("S5A_EXECUTION_BOUNDARY")
+    values.pop("TERMINAL_EXECUTION_BOUNDARY")
 
     checks = readiness.check_environment(values)
 
@@ -85,7 +85,7 @@ def test_missing_secret_reports_only_variable_name() -> None:
     assert "synthetic-gemini-key" not in gemini.detail
 
 
-def test_mock_mode_is_blocked_for_real_s5a_acceptance() -> None:
+def test_mock_mode_is_blocked_for_real_terminal_acceptance() -> None:
     """Mock mode remains valid for safety tests but cannot pass owner readiness."""
     values = _valid_environment()
     values["PROVIDER_MODE"] = "mock"

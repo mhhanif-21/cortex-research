@@ -1,16 +1,16 @@
 """
 tests/test_report_job_handler.py
 =================================
-Unit test untuk ReportJobHandler dan ReportRunState (S5-T02).
+Unit test untuk ReportJobHandler dan ReportRunState .
 
 Test ini bersifat pure unit (tidak butuh DB atau network).
-Semua skenario sesuai task ticket S5-T02 acceptance criteria.
+Semua skenario sesuai task ticket acceptance criteria.
 
 Referensi:
-- TC-001 : fresh job inisialisasi run baru (AID-002, AC-001)
-- TC-002 : resume dari checkpoint valid (AID-002, AC-001/002)
-- TC-003 : checkpoint corrupt ditolak — tidak spekulatif restart (AID-002, AC-003)
-- TC-004 : checkpoint terminal — tidak memutasi state (AID-002, AC-001)
+- TC-001: fresh job inisialisasi run baru (AID-002, AC-001)
+- TC-002: resume dari checkpoint valid (AID-002, AC-001/002)
+- TC-003: checkpoint corrupt ditolak — tidak spekulatif restart (AID-002, AC-003)
+- TC-004: checkpoint terminal — tidak memutasi state (AID-002, AC-001)
 """
 
 import asyncio
@@ -309,7 +309,7 @@ class TestCorruptCheckpoint:
         # Buat state yang hash-nya sengaja di-tamper (simulasi korupsi)
         corrupt_state = _make_state_for_run(run, tamper_hash=True)
 
-        # Simpan langsung ke store (bypass save() yang pakai state asli)
+        # Simpan langsung ke store (bypass save yang pakai state asli)
         corrupt_data = corrupt_state.to_dict()
         corrupt_data["checkpoint_hash"] = corrupt_state.checkpoint_hash  # hash yang salah
         payload_ref = f"memory://{run.run_id}/999"
@@ -328,7 +328,7 @@ class TestCorruptCheckpoint:
         assert outcome == JobOutcome.RETRYABLE
 
     def test_corrupt_hash_detection_via_is_hash_valid(self):
-        """TC-003: is_hash_valid() mengembalikan False untuk hash yang dimodifikasi."""
+        """TC-003: is_hash_valid mengembalikan False untuk hash yang dimodifikasi."""
         now = datetime(2026, 8, 6, 10, 0, 0, tzinfo=timezone.utc)
         run_id = uuid4()
         state = ReportRunState(

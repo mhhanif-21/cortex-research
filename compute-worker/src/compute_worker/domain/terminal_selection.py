@@ -1,4 +1,4 @@
-"""Typed state and command parsing for the S5A-T05 owner terminal loop.
+"""Typed state and command parsing for the owner terminal loop.
 
 The session keeps the selected paper tied to the active query and translation
 batch. Network orchestration remains in the owner script so this module can be

@@ -1,4 +1,4 @@
-"""Legacy paper mutation routes, intentionally excluded from production in F134-T04."""
+"""Legacy paper mutation routes, intentionally excluded from production in."""
 
 import json
 from typing import Any

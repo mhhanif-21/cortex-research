@@ -27,7 +27,7 @@ def test_implemented_path_missing_from_openapi(api_spec, app_openapi):
     spec_paths = set(api_spec.get("paths", {}).keys())
     app_paths = set(app_openapi.get("paths", {}).keys())
     
-    # We only care about /v1/ endpoints implemented in S2
+    # We only care about /v1/ endpoints implemented in 
     s2_endpoints = {
         "/v1/settings",
         "/v1/papers",

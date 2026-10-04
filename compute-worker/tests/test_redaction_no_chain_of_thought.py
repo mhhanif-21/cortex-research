@@ -1,4 +1,4 @@
-"""Docker/PostgreSQL S5-E03 audit and notification redaction regression."""
+"""Docker/PostgreSQL audit and notification redaction regression."""
 
 from __future__ import annotations
 

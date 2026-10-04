@@ -1,4 +1,4 @@
-"""S5A-T07 prompt registry, hash, context, and redacted lineage tests."""
+"""prompt registry, hash, context, and redacted lineage tests."""
 
 from __future__ import annotations
 

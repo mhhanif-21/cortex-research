@@ -1,4 +1,4 @@
-"""Deterministic S5A-T02 tests; no live Arxiv network is used."""
+"""Deterministic tests; no live Arxiv network is used."""
 
 from datetime import datetime, timezone
 

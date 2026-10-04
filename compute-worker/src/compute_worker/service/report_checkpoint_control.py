@@ -1,4 +1,4 @@
-"""Checkpoint control semantics for the S5A owner terminal boundary.
+"""Checkpoint control semantics for the owner terminal boundary.
 
 This service validates durable checkpoint metadata and creates explicit control
 directives. Provider execution remains behind the Worker graph; the service

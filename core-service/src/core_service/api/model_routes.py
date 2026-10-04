@@ -2,7 +2,11 @@
 
 from fastapi import APIRouter, Depends
 
-from contracts.api.v1.f134 import ModelRoute, ModelRoutePatch, ModelRouteSet
+from contracts.api.v1.model_routes import (
+    ModelRoute,
+    ModelRoutePatch,
+    ModelRouteSet,
+)
 from contracts.auth import Role
 from contracts.context import RequestContext
 from core_service.api.dependencies import get_request_context

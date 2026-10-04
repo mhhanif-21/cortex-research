@@ -1,4 +1,4 @@
-"""Structural and configuration checks for the Worker F134 production root."""
+"""Structural and configuration checks for the Worker production root."""
 
 from __future__ import annotations
 

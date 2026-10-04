@@ -1,4 +1,4 @@
-"""F134-T08 API and PostgreSQL evidence for owner model-route configuration."""
+"""API and PostgreSQL evidence for owner model-route configuration."""
 
 from __future__ import annotations
 
@@ -10,7 +10,12 @@ import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
 
-from contracts.api.v1.f134 import GEMINI_MODEL_IDS, MODEL_ROUTE_KEYS, ModelRoute, ModelRoutePatch
+from contracts.api.v1.model_routes import (
+    GEMINI_MODEL_IDS,
+    MODEL_ROUTE_KEYS,
+    ModelRoute,
+    ModelRoutePatch,
+)
 from contracts.auth import MembershipStatus, Principal, Role, TenantScope
 from core_service.api.dependencies import MembershipRepository, TokenVerifier, set_auth_deps
 from core_service.app import create_app

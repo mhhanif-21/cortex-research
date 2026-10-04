@@ -123,7 +123,7 @@ def auth_deps_configured() -> bool:
 async def get_request_context(
     request: Request,
     authorization: Optional[str] = Header(None),
-    x_correlation_id: str = Header(...),
+    x_correlation_id: Optional[str] = Header(None),
     idempotency_key: Optional[str] = Header(None)
 ) -> RequestContext:
     if not authorization or not authorization.startswith("Bearer "):
@@ -164,14 +164,18 @@ async def get_request_context(
         import uuid
         idempotency_key = f"read-only-{uuid.uuid4()}"
         
-    try:
-        correlation_id = UUID(x_correlation_id)
-    except (TypeError, ValueError) as exc:
-        raise ApplicationError(
-            status_code=422,
-            code="validation_error",
-            message="X-Correlation-ID must be a valid UUID",
-        ) from exc
+    if not x_correlation_id:
+        import uuid
+        correlation_id = uuid.uuid4()
+    else:
+        try:
+            correlation_id = UUID(x_correlation_id)
+        except (TypeError, ValueError) as exc:
+            raise ApplicationError(
+                status_code=422,
+                code="validation_error",
+                message="X-Correlation-ID must be a valid UUID",
+            ) from exc
 
     return RequestContext(
         correlation_id=correlation_id,

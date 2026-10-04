@@ -1,16 +1,16 @@
 """
 tests/test_report_run.py
 ========================
-Unit test untuk domain model ReportRun (S5-T01).
+Unit test untuk domain model ReportRun .
 
 Test ini bersifat pure unit (tidak butuh DB atau container).
-Semua skenario sesuai task ticket S5-T01 acceptance criteria.
+Semua skenario sesuai task ticket acceptance criteria.
 
 Referensi:
-- TC-001 : consume_llm_call() mencapai cap 30 (FR-GEN-004, AC-002)
-- TC-002 : call ke-31 menghasilkan BudgetExhaustedError (FR-GEN-004, AC-002)
-- TC-003 : transisi pada terminal run menghasilkan InvalidStatusTransitionError (AC-003)
-- TC-004 : mark_failed_retryable() saat attempt=1 → status FAILED_RETRYABLE (FR-GEN-010, AC-001)
+- TC-001: consume_llm_call mencapai cap 30 (FR-GEN-004, AC-002)
+- TC-002: call ke-31 menghasilkan BudgetExhaustedError (FR-GEN-004, AC-002)
+- TC-003: transisi pada terminal run menghasilkan InvalidStatusTransitionError (AC-003)
+- TC-004: mark_failed_retryable saat attempt=1 → status FAILED_RETRYABLE (FR-GEN-010, AC-001)
 """
 
 import pytest
@@ -70,14 +70,14 @@ def _make_budget(
 
 
 # ---------------------------------------------------------------------------
-# TC-001: consume_llm_call() bisa mencapai tepat 30 call
+# TC-001: consume_llm_call bisa mencapai tepat 30 call
 # ---------------------------------------------------------------------------
 
 class TestBudgetConsumption:
     """TC-001: Konsumsi LLM call sampai batas hard cap (FR-GEN-004)."""
 
     def test_consume_llm_call_increments_actual_count(self):
-        """Setiap consume_llm_call() menaikkan llm_calls_actual sebesar 1."""
+        """Setiap consume_llm_call menaikkan llm_calls_actual sebesar 1."""
         run = _make_run()
         assert run.budget.llm_calls_actual == 0
 
@@ -116,7 +116,7 @@ class TestBudgetConsumption:
         assert run.status == original_status
 
     def test_run_is_immutable_on_call_consumption(self):
-        """consume_llm_call() mengembalikan instance baru, bukan mutasi in-place."""
+        """consume_llm_call mengembalikan instance baru, bukan mutasi in-place."""
         run = _make_run()
         original_budget = run.budget
 
@@ -147,7 +147,7 @@ class TestBudgetExhausted:
             budget_at_cap.with_call_consumed()
 
     def test_exhausted_budget_via_run_entity(self):
-        """BudgetExhaustedError muncul melalui ReportRun.consume_llm_call() setelah 30 call."""
+        """BudgetExhaustedError muncul melalui ReportRun.consume_llm_call setelah 30 call."""
         run = _make_run()
 
         # Habiskan semua 30 call
@@ -232,14 +232,14 @@ class TestTerminalImmutability:
 
 
 # ---------------------------------------------------------------------------
-# TC-004: mark_failed_retryable() pada attempt pertama
+# TC-004: mark_failed_retryable pada attempt pertama
 # ---------------------------------------------------------------------------
 
 class TestFailedRetryable:
     """TC-004: Kegagalan sementara menghasilkan FAILED_RETRYABLE (FR-GEN-010)."""
 
     def test_mark_failed_retryable_sets_status(self):
-        """TC-004: mark_failed_retryable() pada attempt=1 menghasilkan FAILED_RETRYABLE."""
+        """TC-004: mark_failed_retryable pada attempt=1 menghasilkan FAILED_RETRYABLE."""
         run = _make_run(attempt=1)
         now = datetime(2026, 8, 6, 10, 15, 0, tzinfo=timezone.utc)
 
@@ -252,7 +252,7 @@ class TestFailedRetryable:
         assert retryable_run.budget == run.budget
 
     def test_mark_failed_retryable_updates_timestamp(self):
-        """mark_failed_retryable() memperbarui updated_at."""
+        """mark_failed_retryable memperbarui updated_at."""
         started_at = datetime(2026, 8, 6, 10, 0, 0, tzinfo=timezone.utc)
         run = _make_run(started_at=started_at)
         later = datetime(2026, 8, 6, 10, 5, 0, tzinfo=timezone.utc)
@@ -284,7 +284,7 @@ class TestFailedRetryable:
 # ---------------------------------------------------------------------------
 
 class TestReportRunFactory:
-    """Verifikasi bahwa ReportRun.create() menghasilkan run yang valid."""
+    """Verifikasi bahwa ReportRun.create menghasilkan run yang valid."""
 
     def test_create_starts_in_active_status(self):
         """Run baru selalu dimulai dalam status ACTIVE."""
@@ -332,7 +332,7 @@ class TestReportBudget:
             budget.llm_calls_actual = 5  # type: ignore
 
     def test_with_call_consumed_returns_new_instance(self):
-        """with_call_consumed() mengembalikan instance baru, bukan mutasi."""
+        """with_call_consumed mengembalikan instance baru, bukan mutasi."""
         budget = _make_budget()
         new_budget = budget.with_call_consumed()
 
@@ -341,7 +341,7 @@ class TestReportBudget:
         assert new_budget is not budget
 
     def test_repair_remaining_decreases_via_with_repair_consumed(self):
-        """with_repair_consumed() mengurangi repair_remaining sebesar 1."""
+        """with_repair_consumed mengurangi repair_remaining sebesar 1."""
         budget = _make_budget(repair_remaining=3)
         budget_after = budget.with_repair_consumed()
 

@@ -1,10 +1,10 @@
-"""Deterministic S5-E03 evaluation for privacy-safe logs and notifications.
+"""Deterministic evaluation for privacy-safe logs and notifications.
 
 The evaluator uses synthetic sensitive markers and checks only metadata,
 redacted lineage, and safe notification identity. It never sends a provider
 request and never persists a raw prompt, response, secret, or hidden reasoning.
 
-Traceability: S5-E03, SA-004, AID-011, AID-016, IC-LLM-001, IC-NOTIF-001,
+Traceability:, SA-004, AID-011, AID-016, IC-LLM-001, IC-NOTIF-001,
 ERR-001..009, and TDS-012.
 """
 

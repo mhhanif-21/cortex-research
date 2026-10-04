@@ -1,4 +1,4 @@
-"""S5-T07 PostgreSQL integration tests for atomic report persistence."""
+"""PostgreSQL integration tests for atomic report persistence."""
 
 from __future__ import annotations
 

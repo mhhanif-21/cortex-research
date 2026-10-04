@@ -1,4 +1,4 @@
-"""S5A-T11 single-command owner-flow regressions."""
+"""single-command owner-flow regressions."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from compute_worker.domain.arxiv import RawCandidate, SearchOutput, SourceArtifa
 from compute_worker.domain.arxiv_policy import build_search_plan
 from compute_worker.domain.translation import TranslationBatchResult, translation_item_from_candidate
 
-import s5a_e2e
+import terminal_pipeline_e2e as pipeline
 
 
 def _args(**overrides):
@@ -47,23 +47,23 @@ def _batch():
 
 
 def test_t11_live_owner_gate_requires_docker_and_all_provider_opt_ins(monkeypatch):
-    monkeypatch.delenv("S5A_EXECUTION_BOUNDARY", raising=False)
+    monkeypatch.delenv("TERMINAL_EXECUTION_BOUNDARY", raising=False)
     with pytest.raises(RuntimeError, match="docker_execution_boundary_required"):
-        s5a_e2e._require_owner_gate()
+        pipeline._require_owner_gate()
 
-    monkeypatch.setenv("S5A_EXECUTION_BOUNDARY", "docker")
-    monkeypatch.setenv("S5A_LIVE_ARXIV_APPROVED", "yes")
-    monkeypatch.setenv("S5A_LIVE_TRANSLATOR_APPROVED", "yes")
-    monkeypatch.delenv("S5A_LIVE_GEMINI_APPROVED", raising=False)
-    with pytest.raises(RuntimeError, match="S5A_LIVE_GEMINI_APPROVED"):
-        s5a_e2e._require_owner_gate()
+    monkeypatch.setenv("TERMINAL_EXECUTION_BOUNDARY", "docker")
+    monkeypatch.setenv("TERMINAL_LIVE_ARXIV_APPROVED", "yes")
+    monkeypatch.setenv("TERMINAL_LIVE_TRANSLATOR_APPROVED", "yes")
+    monkeypatch.delenv("TERMINAL_LIVE_GEMINI_APPROVED", raising=False)
+    with pytest.raises(RuntimeError, match="TERMINAL_LIVE_GEMINI_APPROVED"):
+        pipeline._require_owner_gate()
 
 
 def test_t11_owner_args_clear_interactive_inputs(monkeypatch):
     answers = iter(["machine-learning", "transformers, diffusion", "", ""])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
 
-    resolved = s5a_e2e._owner_args(_args(category=None, keywords=None, date_from=None, date_to=None))
+    resolved = pipeline._owner_args(_args(category=None, keywords=None, date_from=None, date_to=None))
 
     assert resolved.category == "machine-learning"
     assert resolved.keywords == ["transformers", "diffusion"]
@@ -97,13 +97,13 @@ async def test_t11_selection_requires_exactly_ten_translations_and_returns_prove
         async def translate_batch(self, batch):
             return translation
 
-    monkeypatch.setattr(s5a_e2e.t05, "adapter_from_environment", lambda: FakeTranslator())
-    monkeypatch.setattr(s5a_e2e.t05, "_build_plan", lambda args, category: plan)
-    monkeypatch.setattr(s5a_e2e.t05, "_retrieve_and_translate", lambda plan, translator: _async_pair(output, translation))
+    monkeypatch.setattr(pipeline.t05, "adapter_from_environment", lambda: FakeTranslator())
+    monkeypatch.setattr(pipeline.t05, "_build_plan", lambda args, category: plan)
+    monkeypatch.setattr(pipeline.t05, "_retrieve_and_translate", lambda plan, translator: _async_pair(output, translation))
     commands = iter(["11", "3"])
     monkeypatch.setattr("builtins.input", lambda _: next(commands))
 
-    selected = await s5a_e2e._select_paper(_args())
+    selected = await pipeline._select_paper(_args())
 
     assert selected is not None
     assert selected.item.arxiv_id == candidates[2].arxiv_id
@@ -137,10 +137,10 @@ async def test_t11_source_stage_passes_selected_identity_and_private_provenance(
                 report_ready=True,
             )
 
-    monkeypatch.setattr(s5a_e2e, "ArxivLiveAdapter", FakeAdapter)
+    monkeypatch.setattr(pipeline, "ArxivLiveAdapter", FakeAdapter)
     selected = SimpleNamespace(item=SimpleNamespace(arxiv_id="2502.07071", revision="v3"))
 
-    artifact = await s5a_e2e._acquire_source(selected)
+    artifact = await pipeline._acquire_source(selected)
 
     assert captured["request"].arxiv_id == "2502.07071"
     assert captured["request"].revision == "v3"
@@ -150,7 +150,7 @@ async def test_t11_source_stage_passes_selected_identity_and_private_provenance(
 
 @pytest.mark.asyncio
 async def test_t11_missing_checkpoint_does_not_start_controls(capsys):
-    await s5a_e2e._control_loop(None)
+    await pipeline._control_loop(None)
 
     output = capsys.readouterr().out
     assert "controls=unavailable" in output
@@ -159,10 +159,10 @@ async def test_t11_missing_checkpoint_does_not_start_controls(capsys):
 
 @pytest.mark.asyncio
 async def test_t11_missing_live_gate_fails_before_owner_prompt(monkeypatch, capsys):
-    monkeypatch.delenv("S5A_EXECUTION_BOUNDARY", raising=False)
+    monkeypatch.delenv("TERMINAL_EXECUTION_BOUNDARY", raising=False)
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("owner prompt must not run"))
 
-    status = await s5a_e2e.run_e2e(_args())
+    status = await pipeline.run_e2e(_args())
 
     assert status == 2
     assert "S5A-E2E status=BLOCKED" in capsys.readouterr().out

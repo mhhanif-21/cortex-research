@@ -14,7 +14,7 @@ from compute_worker.domain.translation import TranslationBatchItem, TranslationB
 REPOSITORY_ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
 
-import s5a_t05_terminal_selection as owner_command  # noqa: E402
+import terminal_paper_selection as owner_command  # noqa: E402
 
 
 def _candidate(index: int) -> RawCandidate:
@@ -64,8 +64,8 @@ def test_owner_loop_routes_only_explicit_commands_to_provider(monkeypatch, capsy
 
     commands = iter(["1", "retranslate", "refresh", "change-category", "nlp", "quit"])
     prompts = []
-    monkeypatch.setenv("S5A_LIVE_ARXIV_APPROVED", "yes")
-    monkeypatch.setenv("S5A_LIVE_TRANSLATOR_APPROVED", "yes")
+    monkeypatch.setenv("TERMINAL_LIVE_ARXIV_APPROVED", "yes")
+    monkeypatch.setenv("TERMINAL_LIVE_TRANSLATOR_APPROVED", "yes")
     monkeypatch.setattr(owner_command, "execute_search", fake_execute_search)
     monkeypatch.setattr(owner_command, "adapter_from_environment", lambda: FakeTranslator())
     monkeypatch.setattr("builtins.input", lambda prompt="": (prompts.append(prompt), next(commands))[1])

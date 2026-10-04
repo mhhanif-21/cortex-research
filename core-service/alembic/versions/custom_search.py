@@ -34,6 +34,7 @@ def upgrade() -> None:
         title           text NOT NULL,
         authors         jsonb NOT NULL,
         abstract_en     text NOT NULL,
+        abstract_id     text,
         published_at    timestamptz NOT NULL,
         source_url      text NOT NULL,
         search_rank     integer NOT NULL CHECK (search_rank > 0),
