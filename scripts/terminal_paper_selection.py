@@ -1,4 +1,4 @@
-"""Docker-bound S5A-T05 interactive paper selection loop.
+"""Docker-bound interactive paper selection loop.
 
 The loop starts from the T02/T03/T04 owner boundaries, keeps a ten-paper
 provenance-safe batch, and performs provider calls only for explicit refresh,
@@ -96,10 +96,10 @@ def _render_batch(session: TerminalSelectionSession, *, mode: str) -> None:
 async def _run(args: argparse.Namespace) -> int:
     """Run the interactive owner loop until selection, quit, or EOF."""
 
-    if os.getenv("S5A_LIVE_ARXIV_APPROVED", "").strip().lower() != "yes":
+    if os.getenv("TERMINAL_LIVE_ARXIV_APPROVED", "").strip().lower() != "yes":
         print("S5A-T05 status=BLOCKED reason=explicit live Arxiv opt-in is required")
         return 2
-    if os.getenv("S5A_LIVE_TRANSLATOR_APPROVED", "").strip().lower() != "yes":
+    if os.getenv("TERMINAL_LIVE_TRANSLATOR_APPROVED", "").strip().lower() != "yes":
         print("S5A-T05 status=BLOCKED reason=explicit live Translator opt-in is required")
         return 2
 

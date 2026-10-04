@@ -1,4 +1,4 @@
-"""Single-command Docker-bound S5A owner flow.
+"""Single-command Docker-bound owner flow.
 
 This module coordinates the existing T05 selection, T06 source acquisition,
 and T08/T10 report publication boundaries. Provider calls remain in those
@@ -15,8 +15,8 @@ from datetime import datetime
 import os
 import sys
 
-import s5a_t05_terminal_selection as t05
-import s5a_t08_gemini_report as t08
+import terminal_paper_selection as t05
+import gemini_report_preview as t08
 from compute_worker.domain.arxiv import ArxivFetchInput, ArxivError
 from compute_worker.domain.arxiv_policy import ALLOWED_CATEGORIES, ArxivPolicyError
 from compute_worker.domain.terminal_selection import (
@@ -98,12 +98,12 @@ def _owner_args(args: argparse.Namespace) -> argparse.Namespace:
 def _require_owner_gate() -> None:
     """Fail closed unless the owner path is explicitly Docker/live enabled."""
 
-    if os.getenv("S5A_EXECUTION_BOUNDARY", "").strip().lower() != "docker":
+    if os.getenv("TERMINAL_EXECUTION_BOUNDARY", "").strip().lower() != "docker":
         raise RuntimeError("docker_execution_boundary_required")
     required = (
-        ("S5A_LIVE_ARXIV_APPROVED", "Arxiv"),
-        ("S5A_LIVE_TRANSLATOR_APPROVED", "Translator"),
-        ("S5A_LIVE_GEMINI_APPROVED", "Gemini"),
+        ("TERMINAL_LIVE_ARXIV_APPROVED", "Arxiv"),
+        ("TERMINAL_LIVE_TRANSLATOR_APPROVED", "Translator"),
+        ("TERMINAL_LIVE_GEMINI_APPROVED", "Gemini"),
     )
     missing = [name for name, label in required if os.getenv(name, "").strip().lower() != "yes"]
     if missing:
@@ -196,7 +196,7 @@ async def _control_loop(checkpoint_ref: str | None) -> None:
         return
     artifact_store = FilesystemPrivateArtifactStore.from_environment()
     checkpoint_store = FilesystemCheckpointStore(
-        os.getenv("S5A_PRIVATE_ARTIFACT_DIR", "/app/private-artifacts"),
+        os.getenv("PRIVATE_ARTIFACT_DIR", "/app/private-artifacts"),
         artifact_store,
     )
     service = CheckpointControlService(checkpoint_store)

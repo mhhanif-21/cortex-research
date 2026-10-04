@@ -1,4 +1,4 @@
-"""Run the bounded S5-E05 direct provider smoke without leaking payloads.
+"""Run the bounded direct provider smoke without leaking payloads.
 
 This harness is deliberately narrower than the production report pipeline. It
 proves that the owner-local development credentials can reach Gemini and
@@ -6,7 +6,7 @@ Azure Translator once, while recording only redacted metadata. It does not
 persist provider payloads, print prompts/responses, exercise the translation
 cache, or replace the future Core/ACA adapter boundary.
 
-Traceability: S5-E05 AC-003/004/006, NFR-REL-004/005, IC-TRANS-001,
+Traceability: AC-003/004/006, NFR-REL-004/005, IC-TRANS-001,
 LLD-007, LLD-008, and OPS-COST-002.
 """
 

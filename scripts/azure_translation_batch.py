@@ -1,8 +1,8 @@
-"""Docker-bound S5A-T04 owner command for ten live Azure translations.
+"""Docker-bound owner command for ten live Azure translations.
 
 The command retrieves real Arxiv candidates through T03, sends only their
 English abstracts to Azure Translator, and prints translated presentation
-text plus redacted evidence.  It requires two explicit live-provider opt-ins.
+text plus redacted evidence. It requires two explicit live-provider opt-ins.
 """
 
 from __future__ import annotations
@@ -44,10 +44,10 @@ def _parse_datetime(raw_value: str | None) -> datetime | None:
 async def _run(args: argparse.Namespace) -> int:
     """Retrieve exactly ten real candidates and translate their abstracts."""
 
-    if os.getenv("S5A_LIVE_ARXIV_APPROVED", "").strip().lower() != "yes":
+    if os.getenv("TERMINAL_LIVE_ARXIV_APPROVED", "").strip().lower() != "yes":
         print("S5A-T04 status=BLOCKED reason=explicit live Arxiv opt-in is required")
         return 2
-    if os.getenv("S5A_LIVE_TRANSLATOR_APPROVED", "").strip().lower() != "yes":
+    if os.getenv("TERMINAL_LIVE_TRANSLATOR_APPROVED", "").strip().lower() != "yes":
         print("S5A-T04 status=BLOCKED reason=explicit live Translator opt-in is required")
         return 2
 

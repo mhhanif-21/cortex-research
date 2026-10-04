@@ -1,4 +1,4 @@
-"""Owner-only inspection command for the S5A-T07 prompt registry.
+"""Owner-only inspection command for the prompt registry.
 
 This command is read-only and never invokes a provider. Normal application
 logs still expose only prompt identity and hash; raw text is printed here

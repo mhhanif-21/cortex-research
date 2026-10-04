@@ -22,5 +22,5 @@ TEST_TARGET=${1:-../compute-worker/tests/}
 echo "Running tests against: $TEST_TARGET"
 docker run --rm -v $(pwd):/workspace -w /workspace/compute-worker --network test-db-net \
   -e DATABASE_URL=postgresql://postgres:postgres@cortex-test-db:5432/cortex \
-  -e PYTHONPATH=/workspace/compute-worker/src:/workspace \
+  -e PYTHONPATH=/workspace/compute-worker/src:/workspace/compute-worker:/workspace/scripts:/workspace/core-service/src:/workspace \
   python:3.12-slim bash -c "pip install -r tests/requirements.txt && python -m pytest $TEST_TARGET"

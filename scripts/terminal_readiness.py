@@ -1,11 +1,11 @@
-"""Run the Docker-bound local readiness gate for Sprint 5A terminal E2E.
+"""Menjalankan gerbang kesiapan runtime lokal untuk pipeline terminal.
 
-The command checks only runtime reachability and configuration shape. It never
-prints secret values, provider payloads, or chain-of-thought. The script is
-intentionally executed from the Worker image through ``make s5a-readiness`` so
-the Docker-first construction boundary cannot be bypassed accidentally.
+Perintah hanya memeriksa keterjangkauan runtime dan bentuk konfigurasi, tanpa
+mencetak rahasia, payload provider, atau chain-of-thought. Skrip dijalankan dari
+image Worker melalui ``make terminal-readiness`` agar batas Docker-first tidak
+dapat dilewati.
 
-Traceability: S5A-T01, IC-JOB-001, OPS-RUN-001, TS-BE-001/002, TS-DATA-003.
+Traceability: IC-JOB-001, OPS-RUN-001, TS-BE-001/002, TS-DATA-003.
 """
 
 from __future__ import annotations
@@ -116,10 +116,10 @@ def check_environment(env: Mapping[str, str] | None = None) -> list[ReadinessChe
     values = env or os.environ
     checks: list[ReadinessCheck] = []
 
-    if values.get("S5A_EXECUTION_BOUNDARY", "").strip().lower() == "docker":
+    if values.get("TERMINAL_EXECUTION_BOUNDARY", "").strip().lower() == "docker":
         checks.append(_check("docker_execution_boundary", "PASS", "container execution marker is present"))
     else:
-        checks.append(_check("docker_execution_boundary", "BLOCKED", "run through Docker via make s5a-readiness"))
+        checks.append(_check("docker_execution_boundary", "BLOCKED", "run through Docker via make terminal-readiness"))
 
     database_url = values.get("DATABASE_URL")
     if _is_placeholder(database_url):
@@ -165,10 +165,10 @@ def check_environment(env: Mapping[str, str] | None = None) -> list[ReadinessChe
 
 def check_script_prerequisites() -> ReadinessCheck:
     """Verify that the existing bounded provider smoke is available locally."""
-    smoke_script = Path(__file__).with_name("s5_e05_live_smoke.py")
+    smoke_script = Path(__file__).with_name("live_provider_smoke.py")
     if smoke_script.is_file():
-        return _check("script_prerequisites", "PASS", "S5 provider smoke harness is available")
-    return _check("script_prerequisites", "BLOCKED", "S5 provider smoke harness is missing")
+        return _check("script_prerequisites", "PASS", "provider smoke harness is available")
+    return _check("script_prerequisites", "BLOCKED", "provider smoke harness is missing")
 
 
 def check_core_service(url: str | None = None) -> ReadinessCheck:

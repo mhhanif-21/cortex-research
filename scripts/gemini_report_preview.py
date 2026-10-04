@@ -1,4 +1,4 @@
-"""Docker-bound owner command for the S5A-T08 Gemini report graph.
+"""Docker-bound owner command for the Gemini report graph.
 
 The command prints only redacted state metadata. Paper source content and all
 provider payloads stay inside the worker/provider boundary.
@@ -56,7 +56,7 @@ async def execute_report(source_ref: str, candidate_ids: tuple[str, ...] = ()) -
     lineage_repository = FilesystemLlmCallLogRepository.from_environment()
     lineage_logger = LlmCallLogger(lineage_repository)
     checkpoint_store = FilesystemCheckpointStore(
-        os.getenv("S5A_PRIVATE_ARTIFACT_DIR", "/app/private-artifacts"),
+        os.getenv("PRIVATE_ARTIFACT_DIR", "/app/private-artifacts"),
         private_artifact_store,
     )
     latest_checkpoint_ref: dict[str, str] = {}
@@ -151,8 +151,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--candidate-id", action="append", default=[], help="validated comparator ID present in the private manifest")
     args = parser.parse_args(argv)
 
-    if os.getenv("S5A_EXECUTION_BOUNDARY", "").lower() != "docker":
-        print("S5A-T08 status=BLOCKED reason=run through Docker with S5A_EXECUTION_BOUNDARY=docker")
+    if os.getenv("TERMINAL_EXECUTION_BOUNDARY", "").lower() != "docker":
+        print("S5A-T08 status=BLOCKED reason=run through Docker with TERMINAL_EXECUTION_BOUNDARY=docker")
         return 2
     try:
         execution = asyncio.run(

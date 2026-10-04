@@ -1,4 +1,4 @@
-"""Owner terminal controls for durable S5A-T09 checkpoints.
+"""Owner terminal controls for durable checkpoints.
 
 The command reads/writes only private checkpoint metadata. Mutating control
 operations require explicit confirmation because the eventual Worker action
@@ -82,8 +82,8 @@ def _print_plan(plan: object) -> None:
 
 
 async def _run(args: argparse.Namespace) -> int:
-    if os.getenv("S5A_EXECUTION_BOUNDARY", "").lower() != "docker":
-        print("S5A-T09 status=BLOCKED reason=run through Docker with S5A_EXECUTION_BOUNDARY=docker")
+    if os.getenv("TERMINAL_EXECUTION_BOUNDARY", "").lower() != "docker":
+        print("S5A-T09 status=BLOCKED reason=run through Docker with TERMINAL_EXECUTION_BOUNDARY=docker")
         return 2
     try:
         service = CheckpointControlService(FilesystemCheckpointStore.from_environment())

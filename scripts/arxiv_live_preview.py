@@ -1,4 +1,4 @@
-"""Docker-bound S5A-T03 owner command for real Arxiv retrieval.
+"""Docker-bound owner command for real Arxiv retrieval.
 
 This command is deliberately separate from the T01 readiness command. It
 requires an explicit owner opt-in, prints the T02 policy before the request,
@@ -38,7 +38,7 @@ def _parse_datetime(raw_value: str | None) -> datetime | None:
 async def _retrieve(args: argparse.Namespace) -> int:
     """Build the accepted policy, fetch live candidates, and render owner output."""
 
-    if os.getenv("S5A_LIVE_ARXIV_APPROVED", "").strip().lower() != "yes":
+    if os.getenv("TERMINAL_LIVE_ARXIV_APPROVED", "").strip().lower() != "yes":
         print("S5A-ARXIV status=BLOCKED reason=explicit live Arxiv opt-in is required")
         return 2
 

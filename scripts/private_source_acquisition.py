@@ -1,4 +1,4 @@
-"""Docker-bound S5A-T06 selected-paper source acquisition command.
+"""Docker-bound selected-paper source acquisition command.
 
 The command fetches one real Arxiv revision, hashes the canonical PDF, and
 extracts bounded full text. It prints only redacted acquisition status and
@@ -32,9 +32,9 @@ def _blocked(reason: str) -> int:
 async def _run(args: argparse.Namespace) -> int:
     """Acquire and render one selected paper source."""
 
-    if os.getenv("S5A_EXECUTION_BOUNDARY", "").strip().lower() != "docker":
+    if os.getenv("TERMINAL_EXECUTION_BOUNDARY", "").strip().lower() != "docker":
         return _blocked("docker_execution_boundary_required")
-    if os.getenv("S5A_LIVE_ARXIV_APPROVED", "").strip().lower() != "yes":
+    if os.getenv("TERMINAL_LIVE_ARXIV_APPROVED", "").strip().lower() != "yes":
         return _blocked("explicit_live_arxiv_opt_in_required")
 
     try:
