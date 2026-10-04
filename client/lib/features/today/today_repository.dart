@@ -8,7 +8,7 @@ import 'today_models.dart';
 abstract interface class TodayRepository {
   Future<List<DailyPaper>> loadCached();
 
-  Future<ApiResult<TodaySnapshot>> refresh();
+  Future<ApiResult<TodaySnapshot>> refresh({String? targetDate});
 }
 
 class FakeTodayRepository implements TodayRepository {
@@ -23,7 +23,7 @@ class FakeTodayRepository implements TodayRepository {
   Future<List<DailyPaper>> loadCached() async => cachedPapers;
 
   @override
-  Future<ApiResult<TodaySnapshot>> refresh() async {
+  Future<ApiResult<TodaySnapshot>> refresh({String? targetDate}) async {
     refreshCalls += 1;
     if (refreshHandler != null) {
       return refreshHandler!();

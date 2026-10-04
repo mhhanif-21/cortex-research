@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from uuid import uuid4
 
@@ -9,10 +10,12 @@ import asyncpg
 import pytest
 
 from contracts.api.v1 import UserSettingsPatch
+from contracts.api.v1.owner_profile import OWNER_CATEGORY_NAMES
 from core_service.domain.settings_repository import ConflictError
 from core_service.infrastructure.profile_bootstrap import (
-    PROFILE_CATEGORIES,
-    bootstrap_user_profile,
+    DEFAULT_GENERATION_CONFIG,
+    DEFAULT_TIMEZONE,
+    bootstrap_owner_profile,
 )
 from core_service.infrastructure.settings_runtime import AsyncpgSettingsRepository
 
@@ -30,17 +33,20 @@ async def test_profile_bootstrap_is_idempotent_and_reconciles_ranked_topics(empt
                 "test@gmail.com",
             )
 
-        first = await bootstrap_user_profile(pool, "test@gmail.com")
-        assert first.user_id == user_id
-        assert first.category_count == len(PROFILE_CATEGORIES)
+        first = await bootstrap_owner_profile(
+            pool, user_id, authorized_owner_user_id=user_id
+        )
+        assert first.category_count == len(OWNER_CATEGORY_NAMES)
         assert first.active_topic_count == 10
         assert first.membership_created is True
         assert first.settings_created is True
         assert first.goal_created is True
 
-        second = await bootstrap_user_profile(pool, "test@gmail.com")
+        second = await bootstrap_owner_profile(
+            pool, user_id, authorized_owner_user_id=user_id
+        )
         assert second.tenant_id == first.tenant_id
-        assert second.category_count == len(PROFILE_CATEGORIES)
+        assert second.category_count == len(OWNER_CATEGORY_NAMES)
         assert second.active_topic_count == 10
         assert second.membership_created is False
         assert second.settings_created is False
@@ -59,19 +65,18 @@ async def test_profile_bootstrap_is_idempotent_and_reconciles_ranked_topics(empt
             )
             settings = await conn.fetchrow(
                 """
-                SELECT timezone, fetch_time, notification_time,
-                       generation_config->>'topic' AS topic
+                SELECT timezone, fetch_time, notification_time, generation_config
                 FROM user_settings
                 WHERE user_id = $1
                 """,
                 user_id,
             )
-        assert [row["name"] for row in categories] == list(PROFILE_CATEGORIES)
+        assert [row["name"] for row in categories] == list(OWNER_CATEGORY_NAMES)
         assert sum(row["is_active"] for row in categories) == 10
-        assert settings["timezone"] == "Asia/Jakarta"
+        assert settings["timezone"] == DEFAULT_TIMEZONE
         assert str(settings["fetch_time"]) == "08:00:00"
         assert str(settings["notification_time"]) == "09:00:00"
-        assert settings["topic"] == "agentic AI"
+        assert json.loads(settings["generation_config"]) == DEFAULT_GENERATION_CONFIG
     finally:
         await pool.close()
 

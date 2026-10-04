@@ -40,19 +40,23 @@ void main() {
   );
 
   test(
-    'reader theme tokens provide the required light, dark, and sepia surfaces',
+    'reader theme tokens provide the required light, dark, sepia, and malam surfaces',
     () {
       expect(
         ReaderThemeTokens.forTheme(ReaderTheme.light).background,
-        const Color(0xFFEDF4F2),
+        const Color(0xFFF7F3E9),
       );
       expect(
         ReaderThemeTokens.forTheme(ReaderTheme.dark).background,
-        const Color(0xFF17231D),
+        const Color(0xFF17191C),
       );
       expect(
         ReaderThemeTokens.forTheme(ReaderTheme.sepia).background,
-        const Color(0xFFF7F1E6),
+        const Color(0xFFEDE0C8),
+      );
+      expect(
+        ReaderThemeTokens.forTheme(ReaderTheme.malam).background,
+        const Color(0xFF000000),
       );
     },
   );

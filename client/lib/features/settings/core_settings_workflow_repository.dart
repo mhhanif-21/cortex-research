@@ -1,4 +1,4 @@
-// Purpose: connect the F134 settings surface to authenticated, durable Core
+// Purpose: connect the settings surface to authenticated, durable Core
 // APIs for configuration, Gemini routes, and private ONNX model lifecycle.
 // Boundary: this adapter maps safe DTOs only. It never stores settings locally,
 // sends tenant scope from a form, or exposes artifact bytes after upload.

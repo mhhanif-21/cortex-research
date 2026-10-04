@@ -94,21 +94,56 @@ class PrimaryNavigationShell extends StatelessWidget {
             }
           },
           child: Scaffold(
-            backgroundColor: AppColors.background,
-            body: SafeArea(
-              bottom: false,
-              child: useRail
-                  ? Row(
-                      children: <Widget>[
-                        _buildRail(context),
-                        const VerticalDivider(
-                          width: 1,
-                          color: AppColors.borderSoft,
-                        ),
-                        Expanded(child: child),
+            body: Stack(
+              children: [
+                SafeArea(
+                  bottom: false,
+                  child: useRail
+                      ? Row(
+                          children: <Widget>[
+                            _buildRail(context),
+                            const VerticalDivider(
+                              width: 1,
+                              color: AppColors.borderSoft,
+                            ),
+                            Expanded(child: child),
+                          ],
+                        )
+                      : child,
+                ),
+                if (onManualArxivRequested != null || onAuditRequested != null)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (onManualArxivRequested != null)
+                          SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: IconButton(
+                              key: const ValueKey('manual-arxiv-entry'),
+                              padding: EdgeInsets.zero,
+                              onPressed: onManualArxivRequested,
+                              icon: const Icon(Icons.add_link, size: 14),
+                            ),
+                          ),
+                        if (onAuditRequested != null)
+                          SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: IconButton(
+                              key: const ValueKey('audit-entry'),
+                              padding: EdgeInsets.zero,
+                              onPressed: onAuditRequested,
+                              icon: const Icon(Icons.history, size: 14),
+                            ),
+                          ),
                       ],
-                    )
-                  : child,
+                    ),
+                  ),
+              ],
             ),
             bottomNavigationBar: useRail ? null : _buildBottomNav(context),
           ),

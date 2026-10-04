@@ -1,4 +1,4 @@
-// Purpose: verify F134-T16 login-only entry, primary navigation, and retained
+// Purpose: verify login-only entry, primary navigation, and retained
 // settings validation. Login doubles are confined to this isolated widget test.
 
 import 'package:flutter/material.dart';

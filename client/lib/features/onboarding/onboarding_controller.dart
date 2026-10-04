@@ -1,7 +1,7 @@
 // Purpose: hold the owner login state without exposing credentials, tokens, or
 // profile-setup controls to the presentation layer.
 // Boundary: a successful Supabase session is usable only after Core confirms
-// the owner profile/settings provisioned by F134-T03.
+// the owner profile/settings provisioned by.
 
 import 'package:flutter/foundation.dart';
 

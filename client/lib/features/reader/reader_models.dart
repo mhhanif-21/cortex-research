@@ -100,6 +100,19 @@ class ReaderReport {
       offlineMathAvailable: offlineMathAvailable,
     );
   }
+
+  String get displayCategory {
+    final cat = signal['category'];
+    if (cat is String && cat.isNotEmpty) return cat;
+    return 'Machine Learning';
+  }
+
+  String get displayArxivId {
+    final uriMatch = RegExp(r'arxiv\.org/(?:abs|pdf)/([0-9]+\.[0-9]+(?:v[0-9]+)?)').firstMatch(sourceUri);
+    if (uriMatch != null) return uriMatch.group(1)!;
+    if (id.length > 8) return id.substring(0, 8);
+    return id;
+  }
 }
 
 enum ReaderRatingState { saved, conflict, failed }
@@ -216,6 +229,28 @@ class FakeReaderRepository implements ReaderRepository {
   }
 }
 
+enum ReaderLineHeight {
+  compact(1.45, 'Ringkas'),
+  comfortable(1.65, 'Nyaman'),
+  spacious(1.85, 'Lapang');
+
+  const ReaderLineHeight(this.value, this.label);
+  final double value;
+  final String label;
+}
+
+enum ReaderContentWidth {
+  narrow(34.0, 'Sempit'),
+  standard(24.0, 'Standar'),
+  wide(16.0, 'Lebar');
+
+  const ReaderContentWidth(this.horizontalPadding, this.label);
+  final double horizontalPadding;
+  final String label;
+}
+
+enum ReaderTheme { light, dark, sepia, malam }
+
 class ReaderViewState {
   const ReaderViewState({
     this.report,
@@ -224,6 +259,9 @@ class ReaderViewState {
     this.expandedEvidenceId,
     this.theme = ReaderTheme.light,
     this.fontScale = 1.0,
+    this.lineHeight = ReaderLineHeight.comfortable,
+    this.contentWidth = ReaderContentWidth.standard,
+    this.highlights = const <String>{},
   });
 
   final ReaderReport? report;
@@ -232,6 +270,9 @@ class ReaderViewState {
   final String? expandedEvidenceId;
   final ReaderTheme theme;
   final double fontScale;
+  final ReaderLineHeight lineHeight;
+  final ReaderContentWidth contentWidth;
+  final Set<String> highlights;
 
   ReaderViewState copyWith({
     ReaderReport? report,
@@ -240,6 +281,9 @@ class ReaderViewState {
     String? expandedEvidenceId,
     ReaderTheme? theme,
     double? fontScale,
+    ReaderLineHeight? lineHeight,
+    ReaderContentWidth? contentWidth,
+    Set<String>? highlights,
     bool clearReport = false,
     bool clearExpandedEvidence = false,
   }) {
@@ -252,11 +296,12 @@ class ReaderViewState {
           : (expandedEvidenceId ?? this.expandedEvidenceId),
       theme: theme ?? this.theme,
       fontScale: fontScale ?? this.fontScale,
+      lineHeight: lineHeight ?? this.lineHeight,
+      contentWidth: contentWidth ?? this.contentWidth,
+      highlights: highlights ?? this.highlights,
     );
   }
 }
-
-enum ReaderTheme { light, dark, sepia }
 
 class ReaderFixtures {
   static const reportId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';

@@ -1,6 +1,6 @@
 // Purpose: render the owner-only Supabase email/password entry screen.
 // Boundary: profile/category/topic creation is intentionally absent because
-// F134-T03 provisions the owner profile before the owner opens this client.
+// provisions the owner profile before the owner opens this client.
 
 import 'package:flutter/material.dart';
 

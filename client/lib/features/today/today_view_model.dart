@@ -14,11 +14,11 @@ class TodayViewModel extends ChangeNotifier {
   TodayViewState state = const TodayViewState();
   bool _hasLoaded = false;
 
-  Future<void> load() async {
-    if (_hasLoaded) return;
+  Future<void> load({String? targetDate}) async {
+    if (_hasLoaded && targetDate == null) return;
     _hasLoaded = true;
     final cached = await repository.loadCached();
-    if (cached.isNotEmpty) {
+    if (cached.isNotEmpty && targetDate == null) {
       state = state.copyWith(
         papers: cached,
         syncState: SyncState.stale,
@@ -29,16 +29,16 @@ class TodayViewModel extends ChangeNotifier {
       state = state.copyWith(syncState: SyncState.loading, message: 'Memuat daftar paper...');
       notifyListeners();
     }
-    await refresh();
+    await refresh(targetDate: targetDate);
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({String? targetDate}) async {
     state = state.copyWith(
       syncState: state.papers.isEmpty ? SyncState.loading : state.syncState,
       isRefreshing: true,
     );
     notifyListeners();
-    final result = await repository.refresh();
+    final result = await repository.refresh(targetDate: targetDate);
     if (result.isSuccess && result.value != null) {
       final papers = result.value!.papers;
       state = state.copyWith(

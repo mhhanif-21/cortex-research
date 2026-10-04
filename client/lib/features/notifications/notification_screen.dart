@@ -56,7 +56,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
       Navigator.of(context).pushNamed('/not-found');
       return;
     }
-    Navigator.of(context).pushNamed(decision.routeName!);
+    Navigator.of(context).pushNamed(
+      decision.routeName!,
+      arguments: decision.resourceId,
+    );
   }
 
   @override

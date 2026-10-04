@@ -54,6 +54,7 @@ class CoreExploreRepository {
               authors: ((c['authors'] as List?) ?? const <Object?>[])
                   .cast<String>(),
               abstractEn: c['abstract_en'] as String,
+              abstractId: c['abstract_id'] as String?,
               publishedAt: DateTime.parse(c['published_at'] as String),
               sourceUrl: c['source_url'] as String,
               searchRank: c['search_rank'] as int,

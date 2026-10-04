@@ -1,4 +1,4 @@
-// Purpose: model the durable F134 settings, Gemini-route, and ONNX UI state.
+// Purpose: model the durable settings, Gemini-route, and ONNX UI state.
 // Boundary: every value originates from an authenticated Core response or an
 // explicit user edit; no release default is fabricated by this feature.
 

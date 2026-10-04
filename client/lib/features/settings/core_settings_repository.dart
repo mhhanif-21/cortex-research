@@ -31,7 +31,7 @@ class CoreSettingsRepository implements SettingsRepository {
   final CoreApiClient _client;
   final SettingsRequestMetadataFactory _metadataFactory;
 
-  /// Confirms that the authenticated owner has the F134-T03 profile/settings
+  /// Confirms that the authenticated owner has the profile/settings
   /// row. This is a read-only login gate, not a client-side profile bootstrap.
   Future<void> verifyProvisionedProfile() async {
     final result = await _client.fetch<Object?>(

@@ -1,4 +1,4 @@
-// Purpose: connect owner login to Supabase Auth and the F134-T03 profile gate.
+// Purpose: connect owner login to Supabase Auth and the profile gate.
 // Boundary: the client only verifies the provisioned profile through Core; it
 // never creates goals, categories, topics, memberships, or settings at login.
 

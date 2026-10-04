@@ -10,20 +10,31 @@ class ReaderPreferences {
   const ReaderPreferences({
     this.theme = ReaderTheme.light,
     this.fontScale = 1.0,
+    this.lineHeight = ReaderLineHeight.comfortable,
+    this.contentWidth = ReaderContentWidth.standard,
   });
 
   final ReaderTheme theme;
   final double fontScale;
+  final ReaderLineHeight lineHeight;
+  final ReaderContentWidth contentWidth;
 
-  ReaderPreferences copyWith({ReaderTheme? theme, double? fontScale}) {
+  ReaderPreferences copyWith({
+    ReaderTheme? theme,
+    double? fontScale,
+    ReaderLineHeight? lineHeight,
+    ReaderContentWidth? contentWidth,
+  }) {
     return ReaderPreferences(
       theme: theme ?? this.theme,
       fontScale: ReaderPreferences.clampFontScale(fontScale ?? this.fontScale),
+      lineHeight: lineHeight ?? this.lineHeight,
+      contentWidth: contentWidth ?? this.contentWidth,
     );
   }
 
   static double clampFontScale(double value) {
-    return value.clamp(1.0, 2.0).toDouble();
+    return value.clamp(0.85, 2.0).toDouble();
   }
 }
 
@@ -84,6 +95,18 @@ class ReaderPreferencesStore extends ChangeNotifier {
     await _persist();
   }
 
+  Future<void> setLineHeight(ReaderLineHeight lineHeight) async {
+    _preferences = _preferences.copyWith(lineHeight: lineHeight);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setContentWidth(ReaderContentWidth contentWidth) async {
+    _preferences = _preferences.copyWith(contentWidth: contentWidth);
+    notifyListeners();
+    await _persist();
+  }
+
   Future<void> _persist() async {
     try {
       _preferences = await repository.save(_preferences);
@@ -122,33 +145,43 @@ class ReaderThemeTokens {
     switch (theme) {
       case ReaderTheme.light:
         return const ReaderThemeTokens(
-          background: Color(0xFFEDF4F2),
-          surface: Color(0xFFFFFFFF),
-          text: Color(0xFF31473A),
-          primary: Color(0xFF31473A),
-          textSoft: Color(0xFF5A6F62),
-          border: Color(0xFFD4E0D9),
+          background: Color(0xFFF7F3E9),
+          surface: Color(0xFFFBF8F0),
+          text: Color(0xFF241F16),
+          primary: Color(0xFF241F16),
+          textSoft: Color(0xFF6B6152),
+          border: Color(0xFFE3DAC5),
           accent: Color(0xFFB9803C),
-        );
-      case ReaderTheme.dark:
-        return const ReaderThemeTokens(
-          background: Color(0xFF17231D),
-          surface: Color(0xFF22352A),
-          text: Color(0xFFF1F6F2),
-          primary: Color(0xFFB7D0BC),
-          textSoft: Color(0xFF8BA693),
-          border: Color(0xFF2E4537),
-          accent: Color(0xFFE0A458),
         );
       case ReaderTheme.sepia:
         return const ReaderThemeTokens(
-          background: Color(0xFFF7F1E6),
-          surface: Color(0xFFFFF9EF),
-          text: Color(0xFF352A22),
-          primary: Color(0xFF31473A),
-          textSoft: Color(0xFF7A6B5D),
-          border: Color(0xFFE2D6C3),
-          accent: Color(0xFFB9803C),
+          background: Color(0xFFEDE0C8),
+          surface: Color(0xFFF4EAD3),
+          text: Color(0xFF3B2E1E),
+          primary: Color(0xFF3B2E1E),
+          textSoft: Color(0xFF7A6A4E),
+          border: Color(0xFFDBCBA8),
+          accent: Color(0xFF9C6B2E),
+        );
+      case ReaderTheme.dark:
+        return const ReaderThemeTokens(
+          background: Color(0xFF17191C),
+          surface: Color(0xFF1F2226),
+          text: Color(0xFFDCD8CC),
+          primary: Color(0xFFDCD8CC),
+          textSoft: Color(0xFF8E8B80),
+          border: Color(0xFF2C2F33),
+          accent: Color(0xFFE0A458),
+        );
+      case ReaderTheme.malam:
+        return const ReaderThemeTokens(
+          background: Color(0xFF000000),
+          surface: Color(0xFF0B0B0C),
+          text: Color(0xFFC9C6BC),
+          primary: Color(0xFFC9C6BC),
+          textSoft: Color(0xFF726F67),
+          border: Color(0xFF1C1C1D),
+          accent: Color(0xFFD79A50),
         );
     }
   }

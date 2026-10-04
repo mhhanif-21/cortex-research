@@ -180,7 +180,7 @@ class ProductionClientRuntime {
   }
 }
 
-/// F134 must not silently persist production preferences in process memory.
+/// must not silently persist production preferences in process memory.
 /// A later client synchronization task replaces this fail-closed port with an
 /// encrypted durable implementation.
 class UnavailableReaderPreferencesRepository

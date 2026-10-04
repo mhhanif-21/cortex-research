@@ -1,6 +1,8 @@
 // Purpose: read durable deferred papers and submit report jobs through Core.
 // Boundary: Pending never derives state from the transient Today snapshot.
 
+import 'dart:convert';
+
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
 import '../../core/api/request_ids.dart';
@@ -135,10 +137,38 @@ class CorePendingRepository implements PendingRepository {
   }
 
   static String _authors(Object? value) {
-    if (value is! List || value.any((item) => item is! String)) {
-      throw const FormatException();
+    if (value is String) {
+      final trimmed = value.trim();
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        try {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is List) {
+            return decoded
+                .map((item) => item?.toString().trim() ?? '')
+                .where((item) => item.isNotEmpty)
+                .join(', ');
+          }
+        } catch (_) {}
+      }
+      return trimmed;
     }
-    return value.cast<String>().where((item) => item.trim().isNotEmpty).join(', ');
+    if (value is! List) throw const FormatException();
+    final items = value
+        .map((item) => item?.toString().trim() ?? '')
+        .where((item) => item.isNotEmpty)
+        .toList();
+    if (items.length > 3 && items.first == '[' && (items.contains('"') || items.contains("'"))) {
+      try {
+        final decoded = jsonDecode(items.join(''));
+        if (decoded is List) {
+          return decoded
+              .map((item) => item?.toString().trim() ?? '')
+              .where((item) => item.isNotEmpty)
+              .join(', ');
+        }
+      } catch (_) {}
+    }
+    return items.join(', ');
   }
 
   static String _sourceUrl(String arxivId) => arxivId.startsWith('http')

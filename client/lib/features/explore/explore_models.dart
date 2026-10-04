@@ -23,6 +23,7 @@ class ExploreCandidate {
     required this.title,
     required this.authors,
     required this.abstractEn,
+    this.abstractId,
     required this.publishedAt,
     required this.sourceUrl,
     required this.searchRank,
@@ -33,6 +34,7 @@ class ExploreCandidate {
   final String title;
   final List<String> authors;
   final String abstractEn;
+  final String? abstractId;
   final DateTime publishedAt;
   final String sourceUrl;
   final int searchRank;

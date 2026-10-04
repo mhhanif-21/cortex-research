@@ -16,6 +16,8 @@ class ReaderViewModel extends ChangeNotifier {
   }) : state = ReaderViewState(
          theme: preferencesStore?.preferences.theme ?? ReaderTheme.light,
          fontScale: preferencesStore?.preferences.fontScale ?? 1.0,
+         lineHeight: preferencesStore?.preferences.lineHeight ?? ReaderLineHeight.comfortable,
+         contentWidth: preferencesStore?.preferences.contentWidth ?? ReaderContentWidth.standard,
        ) {
     preferencesStore?.addListener(_syncPreferences);
   }
@@ -37,6 +39,8 @@ class ReaderViewModel extends ChangeNotifier {
     state = state.copyWith(
       theme: preferences.theme,
       fontScale: preferences.fontScale,
+      lineHeight: preferences.lineHeight,
+      contentWidth: preferences.contentWidth,
     );
     notifyListeners();
   }
@@ -85,11 +89,40 @@ class ReaderViewModel extends ChangeNotifier {
   }
 
   void setFontScale(double scale) {
-    final bounded = scale.clamp(1.0, 2.0).toDouble();
+    final bounded = scale.clamp(0.85, 2.0).toDouble();
     state = state.copyWith(fontScale: bounded);
     if (preferencesStore != null) {
       unawaited(preferencesStore!.setFontScale(bounded));
     }
+    notifyListeners();
+  }
+
+  void setLineHeight(ReaderLineHeight lineHeight) {
+    state = state.copyWith(lineHeight: lineHeight);
+    if (preferencesStore != null) {
+      unawaited(preferencesStore!.setLineHeight(lineHeight));
+    }
+    notifyListeners();
+  }
+
+  void setContentWidth(ReaderContentWidth contentWidth) {
+    state = state.copyWith(contentWidth: contentWidth);
+    if (preferencesStore != null) {
+      unawaited(preferencesStore!.setContentWidth(contentWidth));
+    }
+    notifyListeners();
+  }
+
+  void toggleHighlight(String text) {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    final updated = Set<String>.from(state.highlights);
+    if (updated.contains(clean)) {
+      updated.remove(clean);
+    } else {
+      updated.add(clean);
+    }
+    state = state.copyWith(highlights: updated);
     notifyListeners();
   }
 
