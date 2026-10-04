@@ -1,11 +1,22 @@
 docs/
 .antigravitycli
 .gitignore
+AGENTS.md
+AGENT.md
+.agent*
+console/
+console-guide.md
 upstream-change-notes/
 __pycache__/
 *.pyc
 AGENTS.md.env
 .env.example
+.idea/
+*.iml
+.pytest_cache/
+client/build/
+client/.dart_tool/
+client/android/.gradle/
 
 .env
 supabase/*

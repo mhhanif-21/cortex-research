@@ -1,4 +1,4 @@
-"""Shared fail-closed checks for F134 production adapter composition.
+"""Shared fail-closed checks for production adapter composition.
 
 The Core image carries this local contracts copy, so the production container
 uses the same mock/fake/in-memory guard as the repository-level contracts.

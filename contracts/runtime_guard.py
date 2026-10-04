@@ -1,7 +1,7 @@
-"""Shared fail-closed checks for F134 production adapter composition.
+"""Shared fail-closed checks for production adapter composition.
 
 The guard deliberately validates adapter *configuration* before a Core or
-Worker production process opens a provider or repository.  Tests may inject
+Worker production process opens a provider or repository. Tests may inject
 doubles through their ports, but production configuration cannot select one.
 """
 

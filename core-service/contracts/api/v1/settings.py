@@ -80,7 +80,7 @@ class ConfigurationLimits(BaseModel):
 
 
 class ConfigurationSnapshot(BaseModel):
-    """Authenticated durable configuration projection for the F134 settings UI."""
+    """Authenticated durable configuration projection for the settings UI."""
 
     tenant_id: UUID
     user_id: UUID

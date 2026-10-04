@@ -1,4 +1,4 @@
-"""Contract tests for S5-T04 structured report and signal schemas."""
+"""Contract tests for structured report and signal schemas."""
 
 from datetime import datetime, timezone
 from uuid import uuid4
