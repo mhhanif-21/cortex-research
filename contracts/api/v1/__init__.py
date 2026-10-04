@@ -1,5 +1,18 @@
 from .error_envelope import ErrorEnvelope, ErrorDetail
-from .settings import UserSettings, UserSettingsPatch
+from .settings import (
+    CategoryStatePatch,
+    CategoryCreate,
+    ConfigurationCategory,
+    ConfigurationLimits,
+    ConfigurationPlan,
+    ConfigurationSnapshot,
+    ConfigurationTopicSlot,
+    GoalReplace,
+    TopicPlanCreate,
+    TopicReplace,
+    UserSettings,
+    UserSettingsPatch,
+)
 from .papers import Paper, PaperPage, DailyList, TriageRequest, TriageResult
 from .sync import SyncMutation, SyncBatch, SyncResult, SyncBatchResult
 from .jobs import Job
@@ -45,6 +58,16 @@ __all__ = [
     "ErrorDetail",
     "UserSettings",
     "UserSettingsPatch",
+    "GoalReplace",
+    "CategoryStatePatch",
+    "CategoryCreate",
+    "ConfigurationCategory",
+    "ConfigurationLimits",
+    "ConfigurationPlan",
+    "ConfigurationSnapshot",
+    "ConfigurationTopicSlot",
+    "TopicReplace",
+    "TopicPlanCreate",
     "Paper",
     "PaperPage",
     "DailyList",

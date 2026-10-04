@@ -19,5 +19,5 @@ TEST_TARGET=${1:-../tests/core-service/}
 echo "Running tests against: $TEST_TARGET"
 docker run --rm -v $(pwd):/workspace -w /workspace/core-service --network test-db-net \
   -e DATABASE_URL=postgresql://postgres:postgres@cortex-test-db:5432/cortex \
-  -e PYTHONPATH=/workspace/core-service/src:/workspace/core-service \
+  -e PYTHONPATH=/workspace/core-service/src:/workspace/core-service:/workspace \
   python:3.12-slim bash -c "pip install -r requirements.txt alembic asyncpg psycopg2-binary pytest pytest-asyncio && python -m pytest $TEST_TARGET"

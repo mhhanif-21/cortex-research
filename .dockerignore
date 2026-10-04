@@ -7,7 +7,6 @@ __pycache__
 *.py[cod]
 *.log
 docs
-core-service
 client
 infra
 tests

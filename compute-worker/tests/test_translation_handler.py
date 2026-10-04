@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -20,6 +20,12 @@ class FakeConn:
 
     async def fetch(self, query, *args):
         return self.rows
+
+    async def fetchrow(self, query, *args):
+        return {"local_date": date(2026, 1, 1), "paper_count": len(self.rows)}
+
+    async def fetchval(self, query, *args):
+        return False
 
     async def execute(self, query, *args):
         self.executed.append((query, args))
@@ -99,8 +105,11 @@ async def test_translation_handler_success():
         )
         outcome = await handler.handle(job, context)
         assert outcome == JobOutcome.SUCCEEDED
-        assert len(pool.conn.executed) == 1
-        assert "Model deep learning sangat kuat." in pool.conn.executed[0][1]
+        updates = [args for query, args in pool.conn.executed if "UPDATE papers" in query]
+        notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
+        assert len(updates) == 1
+        assert "Model deep learning sangat kuat." in updates[0]
+        assert len(notifications) == 1
 
 
 @pytest.mark.asyncio
@@ -128,4 +137,5 @@ async def test_translation_handler_empty():
     )
     outcome = await handler.handle(job, context)
     assert outcome == JobOutcome.SUCCEEDED
-    assert len(pool.conn.executed) == 0
+    notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
+    assert len(notifications) == 1

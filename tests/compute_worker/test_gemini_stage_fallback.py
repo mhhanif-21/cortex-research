@@ -43,6 +43,11 @@ def _content_plan_body() -> str:
     )
 
 
+def _accept_payload(payload: Mapping[str, object]) -> Mapping[str, object]:
+    """Validator passthrough untuk menguji pemetaan timeout tanpa mengikat skema stage."""
+    return payload
+
+
 class SequenceTransport:
     def __init__(self, outcomes: list[GeminiStageResponse | BaseException]) -> None:
         self._outcomes = iter(outcomes)
@@ -126,7 +131,7 @@ async def test_stage_timeout_mapping_is_explicit(stage: str, expected_timeout: f
     result = await client.invoke(
         stage=stage,  # type: ignore[arg-type]
         request_payload={"source": "safe"},
-        validator=ContentPlanOutput.model_validate,
+        validator=_accept_payload,
     )
 
     assert result.timeout_seconds == expected_timeout

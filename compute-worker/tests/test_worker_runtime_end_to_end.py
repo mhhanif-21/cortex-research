@@ -18,6 +18,7 @@ from compute_worker.integration.gemini_stage_transport import (
     GeminiStageHttpTransport,
     response_schema_for_v2,
 )
+from compute_worker.integration.arxiv_pdf_visual_extractor import PdfVisualError
 from compute_worker.integration.v2_report_source import (
     AsyncpgV2NormalizedPaperLoader,
 )
@@ -204,9 +205,17 @@ async def test_t01_source_loader_is_tenant_scoped_and_keeps_original_source():
             assert paper.source_text.startswith("A source")
             return {}
 
+    class PdfAcquirer:
+        async def acquire(self, identifier):
+            raise PdfVisualError("pdf acquisition is not exercised in this unit test")
+
     acquirer = Acquirer()
     loaded, controlled = await AsyncpgV2NormalizedPaperLoader(
-        Pool(), acquirer=acquirer, normalizer=Normalizer(), asset_materializer=Assets()
+        Pool(),
+        acquirer=acquirer,
+        pdf_acquirer=PdfAcquirer(),
+        normalizer=Normalizer(),
+        asset_materializer=Assets(),
     ).load(job)
 
     assert acquirer.identifiers == ["2401.12345v1"]
@@ -276,7 +285,8 @@ async def test_t01_execution_stops_at_attempt_deadline_before_publication():
         ),
     )
 
-    assert outcome is JobOutcome.RETRYABLE
+    assert outcome.outcome is JobOutcome.RETRYABLE
+    assert outcome.failure_code == "DEADLINE_EXCEEDED"
     assert writer.called is False
 
 
@@ -292,6 +302,9 @@ async def test_t01_v2_writer_notification_runs_only_after_successful_repository_
 
         def validate(self):
             return None
+
+        def private_assets(self):
+            return ()
 
     class Repository:
         committed = False
