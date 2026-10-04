@@ -16,6 +16,10 @@ clean:
 	docker compose down -v
 	npx supabase stop
 
+.PHONY: seed
+seed:
+	PYTHONPATH=core-service/src python3 -m core_service.seed
+
 .PHONY: test-contracts
 test-contracts:
 	docker run --rm -v $$(pwd):/app -w /app python:3.12-slim bash -c "pip install -r tests/requirements.txt && PYTHONPATH=/app python3 -m pytest tests/contracts/"
@@ -24,14 +28,25 @@ test-contracts:
 test-db:
 	bash scripts/test_db.sh
 
-.PHONY: s5a-readiness
-s5a-readiness:
-	docker version --format "{{.Server.Version}}"
-	docker compose run --rm --build -e S5A_EXECUTION_BOUNDARY=docker -v "$$(pwd)/scripts:/app/scripts:ro" compute-worker python /app/scripts/s5a_terminal_e2e.py readiness
+.PHONY: test-worker
+test-worker:
+	bash scripts/test_compute_worker_db.sh
 
-.PHONY: s5a-e2e
-s5a-e2e:
-	docker compose run --rm --build -e S5A_EXECUTION_BOUNDARY=docker -e S5A_LIVE_ARXIV_APPROVED=yes -e S5A_LIVE_TRANSLATOR_APPROVED=yes -e S5A_LIVE_GEMINI_APPROVED=yes -v "$$(pwd)/scripts:/app/scripts:ro" compute-worker python /app/scripts/s5a_e2e.py
+.PHONY: lint
+lint:
+	docker run --rm -v $$(pwd):/app -w /app python:3.12-slim sh -c "python scripts/check_cleanliness.py && python -m compileall -q contracts core-service/src compute-worker/src scripts"
+
+.PHONY: test
+test: test-contracts test-db test-worker client-test
+
+.PHONY: terminal-readiness
+terminal-readiness:
+	docker version --format "{{.Server.Version}}"
+	docker compose run --rm --build -e TERMINAL_EXECUTION_BOUNDARY=docker -v "$$(pwd)/scripts:/app/scripts:ro" compute-worker python /app/scripts/terminal_readiness.py readiness
+
+.PHONY: terminal-e2e
+terminal-e2e:
+	docker compose run --rm --build -e TERMINAL_EXECUTION_BOUNDARY=docker -e TERMINAL_LIVE_ARXIV_APPROVED=yes -e TERMINAL_LIVE_TRANSLATOR_APPROVED=yes -e TERMINAL_LIVE_GEMINI_APPROVED=yes -v "$$(pwd)/scripts:/app/scripts:ro" compute-worker python /app/scripts/terminal_pipeline_e2e.py
 
 .PHONY: client-test
 client-test:
@@ -47,3 +62,15 @@ client-apk-debug:
 	SB_KEY=$$(az keyvault secret show --vault-name $$VAULT --name supabase-anon-key --query value -o tsv 2>/dev/null); \
 	docker build -f client/Dockerfile.android -t cortex-research-client-android client && \
 	docker run --rm -v "$$(pwd)/apk-output:/out" -v cortex-research-android-user:/root/.android -v cortex-research-android-gradle:/root/.gradle cortex-research-client-android sh -c "flutter build apk --debug --dart-define=CORE_API_BASE_URL=$$CORE_URL --dart-define=SUPABASE_URL=$$SB_URL --dart-define=SUPABASE_ANON_KEY=$$SB_KEY --dart-define=ANDROID_APPLICATION_ID=com.cortexresearch.client --dart-define=CLIENT_RUNTIME_MODE=production --dart-define=CLIENT_REPOSITORY_BINDING=core-http && cp build/app/outputs/flutter-apk/app-debug.apk /out/cortex-research-client-debug.apk && stat -c 'APK path=%n timestamp=%y size_bytes=%s' /out/cortex-research-client-debug.apk"
+
+.PHONY: docker-clean
+docker-clean:
+	@echo "Pruning temporary Docker layers and dangling artifacts..."
+	docker image prune -f
+	docker builder prune -f
+
+.PHONY: docker-status
+docker-status:
+	@echo "=== Docker Disk Usage Summary ==="
+	docker system df
+
