@@ -64,6 +64,10 @@ class FakePaperRepo(AsyncPaperReadRepository):
     async def get_pending_papers(self, tenant_id: str, user_id: str, cursor: str | None, page_size: int):
         return PaperPage(items=[], next_cursor=None)
 
+    async def list_papers_by_status(self, tenant_id: str, user_id: str, status: str, cursor: str | None = None, page_size: int = 25):
+        items = [self.p1] if self.p1.status == status else []
+        return PaperPage(items=items, next_cursor=None)
+
 @pytest.fixture(autouse=True)
 def setup_deps():
     set_auth_deps(FakeTokenVerifier(), FakeMembershipRepo())

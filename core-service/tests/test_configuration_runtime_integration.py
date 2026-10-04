@@ -107,12 +107,17 @@ async def test_three_schedule_changes_enqueue_idempotent_domain_jobs(pool):
         str(tenant), str(user), UserSettingsPatch(fetch_time="07:00", notification_time="08:00", reminder_time="09:00"),
     )
     assert (updated.fetch_time, updated.notification_time, updated.reminder_time) == ("07:00", "08:00", "09:00")
-    assert await pool.fetchval(
-        "SELECT count(*) FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='settings.reschedule'", tenant, user,
-    ) == 3
+    job_types = await pool.fetch(
+        "SELECT job_type FROM job_queue WHERE tenant_id=$1 AND user_id=$2", tenant, user,
+    )
+    assert sorted(row["job_type"] for row in job_types) == [
+        "daily_fetch",
+        "daily_reminder",
+        "inactivity_autonomous_generation",
+    ]
     await repository.update_settings(str(tenant), str(user), UserSettingsPatch())
     assert await pool.fetchval(
-        "SELECT count(*) FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='settings.reschedule'", tenant, user,
+        "SELECT count(*) FROM job_queue WHERE tenant_id=$1 AND user_id=$2", tenant, user,
     ) == 3
 
 

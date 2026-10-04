@@ -1,0 +1,39 @@
+"""Fixture global untuk suite integrasi Core Service pada PostgreSQL ephemeral."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import psycopg2
+import pytest
+
+DB_URL = os.environ.get(
+    "DATABASE_URL", "postgresql://postgres:postgres@cortex-test-db:5432/cortex"
+)
+CORE_SERVICE_DIR = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="session", autouse=True)
+def run_migrations():
+    """Terapkan migrasi Alembic sekali per sesi uji pada database terisolasi."""
+
+    for _ in range(30):
+        try:
+            connection = psycopg2.connect(DB_URL)
+            connection.close()
+            break
+        except Exception:
+            time.sleep(1)
+    else:
+        pytest.fail("Database uji tidak siap")
+
+    result = subprocess.run(
+        ["alembic", "upgrade", "head"],
+        cwd=str(CORE_SERVICE_DIR),
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, f"Migrasi gagal: {result.stderr}"

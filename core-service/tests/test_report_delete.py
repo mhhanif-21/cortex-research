@@ -1,101 +1,119 @@
+"""Core API regression tests for tenant-scoped report deletion."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
-from datetime import datetime, timezone
+
+from contracts.api.v1.report_pipeline import ReportArtifactRead
+from contracts.auth import MembershipStatus, Principal, Role, TenantScope
+from core_service.api.dependencies import (
+    InvalidTokenError,
+    MembershipRepository,
+    TokenVerifier,
+    set_auth_deps,
+)
 from core_service.app import create_app
-from core_service.api.reports import repo as report_repo
-from core_service.domain.library import ReportSummary
-from tests.test_auth_dependency import set_auth_deps, FakeTokenVerifier, FakeMembershipRepo
+from core_service.domain.report_pipeline_repository import (
+    InMemoryReportPipelineRepository,
+    set_report_pipeline_repo,
+)
 
-from contracts.auth import Principal, TenantScope, Role, MembershipStatus
 
-app = create_app()
-client = TestClient(app)
+class _TokenVerifier(TokenVerifier):
+    def verify(self, token: str) -> str:
+        if token == "valid-token-u1":
+            return "u1"
+        raise InvalidTokenError()
 
-@pytest.fixture(autouse=True)
-def setup_deps():
-    verifier = FakeTokenVerifier()
-    repo = FakeMembershipRepo()
-    
-    verifier.valid_tokens["valid-token-u1"] = "u1"
-    repo.principals["u1"] = Principal(
-        user_id="u1",
-        scopes=[TenantScope(tenant_id="t1", role=Role.OWNER, status=MembershipStatus.ACTIVE)]
-    )
-    
-    set_auth_deps(verifier, repo)
-    # Clear repo state
-    report_repo.reports.clear()
-    yield
+
+class _Memberships(MembershipRepository):
+    def get_principal(self, user_id: str):
+        if user_id == "u1":
+            return Principal(
+                user_id="u1",
+                scopes=[
+                    TenantScope(
+                        tenant_id="t1",
+                        role=Role.OWNER,
+                        status=MembershipStatus.ACTIVE,
+                    )
+                ],
+            )
+        return None
+
+
+@pytest.fixture
+def client_and_repo():
+    repo = InMemoryReportPipelineRepository()
+    set_auth_deps(_TokenVerifier(), _Memberships())
+    set_report_pipeline_repo(repo)
+    yield TestClient(create_app()), repo
     set_auth_deps(None, None)
+    set_report_pipeline_repo(None)
 
-def test_tc001_delete_report_requires_auth():
-    # Missing authorization header
+
+def _seed_report(repo, *, tenant_id: str, user_id: str):
+    report = ReportArtifactRead(
+        report_id=uuid4(),
+        paper_id=uuid4(),
+        pipeline_version="html_single_paper_v2",
+        markdown_content="# Scoped report",
+        html_content="<article>safe</article>",
+        rendered_html_hash="sha256:" + "c" * 64,
+        signal={"main_topic": "safe"},
+        generated_at=datetime.now(timezone.utc),
+    )
+    repo.publish_for_test(
+        tenant_id=tenant_id, user_id=user_id, report=report, job_id=uuid4()
+    )
+    return report.report_id
+
+
+def _headers() -> dict[str, str]:
+    return {
+        "Authorization": "Bearer valid-token-u1",
+        "X-Correlation-ID": str(uuid4()),
+        "X-Idempotency-Key": str(uuid4()),
+    }
+
+
+def test_delete_report_requires_auth(client_and_repo):
+    client, _ = client_and_repo
     response = client.delete(
-        "/v1/reports/r1",
-        headers={"X-Correlation-ID": "12345678-1234-5678-1234-567812345678"}
+        f"/v1/reports/{uuid4()}", headers={"X-Correlation-ID": str(uuid4())}
     )
     assert response.status_code == 401
 
-def test_tc002_scoped_report_soft_deleted():
-    # Setup report
-    dt = datetime(2024, 1, 10, tzinfo=timezone.utc)
-    report_repo.save(ReportSummary(
-        id="r1", tenant_id="t1", user_id="u1", paper_id="p1", 
-        title="Test Report", content_markdown="...", generated_at=dt
-    ))
-    
-    # Delete report
-    response = client.delete(
-        "/v1/reports/r1",
-        headers={
-            "Authorization": "Bearer valid-token-u1",
-            "X-Tenant-ID": "t1",
-            "X-Idempotency-Key": "req-1",
-            "X-Correlation-ID": "12345678-1234-5678-1234-567812345678"
-        }
-    )
-    assert response.status_code == 204
-    
-    # Verify soft delete
-    report = report_repo.reports["r1"]
-    assert report.deleted_at is not None
 
-def test_tc003_cross_tenant_report_not_found():
-    dt = datetime(2024, 1, 10, tzinfo=timezone.utc)
-    # Report belongs to t2
-    report_repo.save(ReportSummary(
-        id="r2", tenant_id="t2", user_id="u2", paper_id="p2", 
-        title="Test Report", content_markdown="...", generated_at=dt
-    ))
-    
-    response = client.delete(
-        "/v1/reports/r2",
-        headers={
-            "Authorization": "Bearer valid-token-u1",
-            "X-Tenant-ID": "t1",
-            "X-Correlation-ID": "12345678-1234-5678-1234-567812345678"
-        }
-    )
+def test_scoped_report_is_deleted_and_unreadable(client_and_repo):
+    client, repo = client_and_repo
+    report_id = _seed_report(repo, tenant_id="t1", user_id="u1")
+
+    deleted = client.delete(f"/v1/reports/{report_id}", headers=_headers())
+    assert deleted.status_code == 204
+
+    read = client.get(f"/v1/reports/{report_id}", headers=_headers())
+    assert read.status_code == 404
+
+
+def test_cross_tenant_report_is_not_deletable(client_and_repo):
+    client, repo = client_and_repo
+    report_id = _seed_report(repo, tenant_id="t2", user_id="u2")
+
+    response = client.delete(f"/v1/reports/{report_id}", headers=_headers())
     assert response.status_code == 404
 
-def test_tc004_duplicate_delete_idempotent():
-    dt = datetime(2024, 1, 10, tzinfo=timezone.utc)
-    report_repo.save(ReportSummary(
-        id="r1", tenant_id="t1", user_id="u1", paper_id="p1", 
-        title="Test Report", content_markdown="...", generated_at=dt
-    ))
-    
-    headers = {
-        "Authorization": "Bearer valid-token-u1",
-        "X-Tenant-ID": "t1",
-        "X-Idempotency-Key": "req-1",
-        "X-Correlation-ID": "12345678-1234-5678-1234-567812345678"
-    }
-    
-    # First delete
-    res1 = client.delete("/v1/reports/r1", headers=headers)
-    assert res1.status_code == 204
-    
-    # Second delete (duplicate) should return 204
-    res2 = client.delete("/v1/reports/r1", headers=headers)
-    assert res2.status_code == 204
+
+def test_repeat_delete_returns_not_found(client_and_repo):
+    client, repo = client_and_repo
+    report_id = _seed_report(repo, tenant_id="t1", user_id="u1")
+
+    first = client.delete(f"/v1/reports/{report_id}", headers=_headers())
+    second = client.delete(f"/v1/reports/{report_id}", headers=_headers())
+
+    assert first.status_code == 204
+    assert second.status_code == 404

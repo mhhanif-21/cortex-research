@@ -13,7 +13,7 @@ from compute_worker.domain.arxiv import ArxivMalformedDataError, SourceArtifact
 
 
 REPOSITORY_ROOT = Path(__file__).parents[2]
-sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
+sys.path.insert(0, str(REPOSITORY_ROOT / "scripts" / "tools"))
 
 import private_source_acquisition as owner_command  # noqa: E402
 

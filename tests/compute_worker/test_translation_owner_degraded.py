@@ -20,7 +20,7 @@ from compute_worker.domain.translation import (
 
 
 REPOSITORY_ROOT = Path(__file__).parents[2]
-sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
+sys.path.insert(0, str(REPOSITORY_ROOT / "scripts" / "tools"))
 
 import azure_translation_batch as owner_command  # noqa: E402
 

@@ -26,27 +26,35 @@ test-contracts:
 
 .PHONY: test-db
 test-db:
-	bash scripts/test_db.sh
+	bash scripts/ci/test_db.sh
+
+.PHONY: test-core
+test-core:
+	bash scripts/ci/test_db.sh ../core-service/tests/
 
 .PHONY: test-worker
 test-worker:
-	bash scripts/test_compute_worker_db.sh
+	bash scripts/ci/test_compute_worker_db.sh
+
+.PHONY: test-worker-eval
+test-worker-eval:
+	bash scripts/ci/test_compute_worker_db.sh ../tests/compute_worker/
 
 .PHONY: lint
 lint:
-	docker run --rm -v $$(pwd):/app -w /app python:3.12-slim sh -c "python scripts/check_cleanliness.py && python -m compileall -q contracts core-service/src compute-worker/src scripts"
+	docker run --rm -v $$(pwd):/app -w /app python:3.12-slim sh -c "python scripts/ci/check_cleanliness.py && python -m compileall -q contracts core-service/src compute-worker/src scripts"
 
 .PHONY: test
-test: test-contracts test-db test-worker client-test
+test: test-contracts test-db test-core test-worker test-worker-eval client-test
 
 .PHONY: terminal-readiness
 terminal-readiness:
 	docker version --format "{{.Server.Version}}"
-	docker compose run --rm --build -e TERMINAL_EXECUTION_BOUNDARY=docker -v "$$(pwd)/scripts:/app/scripts:ro" compute-worker python /app/scripts/terminal_readiness.py readiness
+	docker compose run --rm --build -e TERMINAL_EXECUTION_BOUNDARY=docker -v "$$(pwd)/scripts/tools:/app/scripts/tools:ro" compute-worker python /app/scripts/tools/terminal_readiness.py readiness
 
 .PHONY: terminal-e2e
 terminal-e2e:
-	docker compose run --rm --build -e TERMINAL_EXECUTION_BOUNDARY=docker -e TERMINAL_LIVE_ARXIV_APPROVED=yes -e TERMINAL_LIVE_TRANSLATOR_APPROVED=yes -e TERMINAL_LIVE_GEMINI_APPROVED=yes -v "$$(pwd)/scripts:/app/scripts:ro" compute-worker python /app/scripts/terminal_pipeline_e2e.py
+	docker compose run --rm --build -e TERMINAL_EXECUTION_BOUNDARY=docker -e TERMINAL_LIVE_ARXIV_APPROVED=yes -e TERMINAL_LIVE_TRANSLATOR_APPROVED=yes -e TERMINAL_LIVE_GEMINI_APPROVED=yes -v "$$(pwd)/scripts/tools:/app/scripts/tools:ro" compute-worker python /app/scripts/tools/terminal_pipeline_e2e.py
 
 .PHONY: client-test
 client-test:

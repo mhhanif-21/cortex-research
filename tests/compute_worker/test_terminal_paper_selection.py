@@ -12,7 +12,7 @@ from compute_worker.domain.translation import TranslationBatchItem, TranslationB
 
 
 REPOSITORY_ROOT = Path(__file__).parents[2]
-sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
+sys.path.insert(0, str(REPOSITORY_ROOT / "scripts" / "tools"))
 
 import terminal_paper_selection as owner_command  # noqa: E402
 

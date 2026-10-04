@@ -33,7 +33,7 @@ RUN pip install --no-cache-dir -r tests/requirements.txt
 COPY compute-worker/tests ./tests
 COPY scripts ./scripts
 COPY compute-worker/smoke ./smoke
-ENV PYTHONPATH=/app/src:/app:/app/scripts
+ENV PYTHONPATH=/app/src:/app:/app/scripts/tools
 RUN chown -R worker:worker /app
 
 USER worker

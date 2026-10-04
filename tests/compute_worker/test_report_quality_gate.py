@@ -35,9 +35,32 @@ def _context(**overrides) -> QualityGateContext:
     return QualityGateContext(**values)
 
 
-def _candidate(markdown: str = "# Ringkasan\n\nIsi report.") -> ReportDraftOutput:
+def _report_markdown(*, comparator: bool = True, extra: str = "") -> str:
+    """Bangun report kanonik lengkap dengan seluruh section wajib quality gate."""
+    comparison = (
+        "## Perbandingan Paper Sejenis\n\nPerbandingan grounded dengan evidence."
+        if comparator
+        else "## Perbandingan Paper Sejenis\n\nTidak ada paper pembanding yang tersedia."
+    )
+    sections = [
+        "# Ringkasan Eksekutif",
+        "Ringkasan singkat report.",
+        "## Konteks dan Motivasi",
+        "Konteks grounded.",
+        "## Isi Kontribusi",
+        "Isi kontribusi grounded.",
+        comparison,
+        "## Catatan Penutup",
+        "Catatan penutup.",
+    ]
+    if extra:
+        sections.append(extra)
+    return "\n\n".join(sections)
+
+
+def _candidate(markdown: str | None = None) -> ReportDraftOutput:
     return ReportDraftOutput(
-        markdown_content=markdown,
+        markdown_content=markdown if markdown is not None else _report_markdown(),
         source_evidence_refs=["evidence-001"],
     )
 
@@ -113,7 +136,7 @@ def test_implicit_code_link_is_hard_blocked():
 def test_explicit_code_link_is_allowed():
     url = "https://github.com/example/project"
     result = ReportQualityGate().evaluate(
-        _candidate(f"# Kode\n\n[repository]({url})"),
+        _candidate(_report_markdown(extra=f"[repository]({url})")),
         _context(explicit_code_links=frozenset({url})),
     )
 
@@ -132,7 +155,8 @@ def test_invalid_signal_schema_blocks_publish():
 
 def test_missing_comparator_is_allowed_as_partial():
     result = ReportQualityGate().evaluate(
-        _candidate(), _context(comparator_available=False)
+        _candidate(_report_markdown(comparator=False)),
+        _context(comparator_available=False),
     )
 
     assert result.outcome is QualityGateOutcome.PASSED_PARTIAL
