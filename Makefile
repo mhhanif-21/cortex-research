@@ -71,6 +71,30 @@ client-apk-debug:
 	docker build -f client/Dockerfile.android -t cortex-research-client-android client && \
 	docker run --rm -v "$$(pwd)/apk-output:/out" -v cortex-research-android-user:/root/.android -v cortex-research-android-gradle:/root/.gradle cortex-research-client-android sh -c "flutter build apk --debug --dart-define=CORE_API_BASE_URL=$$CORE_URL --dart-define=SUPABASE_URL=$$SB_URL --dart-define=SUPABASE_ANON_KEY=$$SB_KEY --dart-define=ANDROID_APPLICATION_ID=com.cortexresearch.client --dart-define=CLIENT_RUNTIME_MODE=production --dart-define=CLIENT_REPOSITORY_BINDING=core-http && cp build/app/outputs/flutter-apk/app-debug.apk /out/cortex-research-client-debug.apk && stat -c 'APK path=%n timestamp=%y size_bytes=%s' /out/cortex-research-client-debug.apk"
 
+.PHONY: deploy
+deploy:
+	scripts/deploy.sh all
+
+.PHONY: deploy-core
+deploy-core:
+	scripts/deploy.sh core
+
+.PHONY: deploy-worker
+deploy-worker:
+	scripts/deploy.sh worker
+
+.PHONY: migrate
+migrate:
+	scripts/deploy.sh migrate
+
+.PHONY: deploy-status
+deploy-status:
+	scripts/deploy.sh status
+
+.PHONY: rollback
+rollback:
+	scripts/deploy.sh rollback
+
 .PHONY: docker-clean
 docker-clean:
 	@echo "Pruning temporary Docker layers and dangling artifacts..."
