@@ -470,7 +470,7 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
               value: liveProviderSmokeEnabled
             }
             {
-              name: 'S5A_LIVE_GEMINI_APPROVED'
+              name: 'TERMINAL_LIVE_GEMINI_APPROVED'
               value: liveGeminiApproved
             }
             {

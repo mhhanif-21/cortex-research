@@ -36,6 +36,10 @@ def test_worker_workload_bindings_pass_the_real_production_guard(monkeypatch) ->
         "name: 'GEMINI_DAILY_RANKING_ENABLED'\n"
         "              value: geminiDailyRankingEnabled"
     ) in source
+    assert (
+        "name: 'TERMINAL_LIVE_GEMINI_APPROVED'\n"
+        "              value: liveGeminiApproved"
+    ) in source
     assert "mock" not in source.casefold()
     assert f"value: '{capabilities}'" in source
     assert f"value: '{bindings}'" in source
