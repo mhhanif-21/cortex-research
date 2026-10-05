@@ -59,6 +59,22 @@ def test_redact_text_removes_secret_material(line: str) -> None:
     assert "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" not in redacted
 
 
+def test_redact_text_masks_query_parameter_key() -> None:
+    line = (
+        "INFO:httpx:HTTP Request: POST https://generativelanguage.googleapis.com/"
+        'v1beta/models/gemini-3.5-flash-lite:generateContent?key=AQ.Ab8FakeTokenValue123 "HTTP/1.1 200 OK"'
+    )
+    redacted = diag.redact_text(line)
+    assert "AQ.Ab8FakeTokenValue123" not in redacted
+    assert "?key=***" in redacted
+
+
+def test_redact_text_masks_goog_api_key_header() -> None:
+    line = "headers: {'x-goog-api-key': 'AQ.Ab8FakeTokenValue123'}"
+    redacted = diag.redact_text(line)
+    assert "AQ.Ab8FakeTokenValue123" not in redacted
+
+
 def test_normalize_signature_groups_variable_values() -> None:
     first = "2026-10-04T07:20:39Z ERROR report 8f3c1d2e-1111-2222-3333-444455556666 failed after 12 attempts"
     second = "2026-10-05T09:01:02Z ERROR report 9999aaaa-bbbb-cccc-dddd-eeeeffff0000 failed after 47 attempts"

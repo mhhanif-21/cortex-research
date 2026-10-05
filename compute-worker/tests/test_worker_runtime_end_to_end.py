@@ -132,7 +132,8 @@ async def test_t01_gemini_transport_binds_v2_schema_and_normalizes_provider_enve
     assert json.loads(response.body) == response_payload
     assert seen[0].url.scheme == "https"
     assert seen[0].url.host == "generativelanguage.googleapis.com"
-    assert seen[0].url.params["key"] == "test-key"
+    assert "key" not in seen[0].url.params
+    assert seen[0].headers["x-goog-api-key"] == "test-key"
     body = json.loads(seen[0].content)
     assert body["systemInstruction"]["parts"][0]["text"]
     assert body["contents"][0]["parts"][0]["text"] == json.dumps(

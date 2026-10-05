@@ -39,6 +39,8 @@ REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?i)(authorization\s*:\s*bearer)\s+\S+"), r"\1 ***"),
     (re.compile(r"(?i)(api[_-]?key|secret|token|shared[_-]?key)\s*[=:]\s*[^\s,;\"']+"), r"\1=***"),
     (re.compile(r"(?i)(x-api-key\s*:\s*)\S+"), r"\1***"),
+    (re.compile(r"(?i)(x-goog-api-key['\"]?\s*:\s*)\S+"), r"\1***"),
+    (re.compile(r"(?i)([?&](?:key|api[_-]?key|access[_-]?token|token|password|secret)=)[^&\s\"']+"), r"\1***"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"), "***JWT***"),
 )
 

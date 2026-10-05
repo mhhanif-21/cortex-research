@@ -178,7 +178,7 @@ class GeminiStageHttpTransport:
             async with self._client_factory(timeout=timeout_seconds) as client:
                 response = await client.post(
                     endpoint,
-                    params={"key": self._api_key},
+                    headers={"x-goog-api-key": self._api_key},
                     json=provider_payload,
                 )
         except httpx.TimeoutException as exc:

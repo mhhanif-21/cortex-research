@@ -120,7 +120,7 @@ class GeminiAdapter(ReportGenerationPort):
             async with self._client_factory(timeout=timeout) as client:
                 response = await client.post(
                     endpoint,
-                    params={"key": self._api_key},
+                    headers={"x-goog-api-key": self._api_key},
                     json=payload,
                 )
             if response.status_code in RETRYABLE_HTTP_STATUS:

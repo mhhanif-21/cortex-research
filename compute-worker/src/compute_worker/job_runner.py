@@ -157,10 +157,18 @@ async def run_daemon(poll_interval: int = 15) -> None:
         await asyncio.sleep(poll_interval)
 
 
+def configure_logging() -> None:
+    """Menyiapkan logging worker dan meredam log URL httpx agar tidak bocor."""
+
+    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
 def main() -> None:
     """Execute one bounded Job invocation or loop continuously in daemon mode."""
 
-    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+    configure_logging()
     daemon_mode = os.getenv("WORKER_DAEMON_MODE", "").strip().casefold() in {"true", "1", "yes"}
     if daemon_mode:
         poll_interval = int(os.getenv("WORKER_POLL_INTERVAL", "15"))

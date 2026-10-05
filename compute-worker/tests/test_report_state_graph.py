@@ -464,7 +464,8 @@ async def test_gemini_adapter_uses_official_https_endpoint(monkeypatch):
     assert isinstance(result, LlmResponse)
     assert seen[0].url.scheme == "https"
     assert seen[0].url.host == "generativelanguage.googleapis.com"
-    assert seen[0].url.params["key"] == "test-key"
+    assert "key" not in seen[0].url.params
+    assert seen[0].headers["x-goog-api-key"] == "test-key"
 
 
 @pytest.mark.asyncio
