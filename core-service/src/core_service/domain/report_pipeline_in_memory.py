@@ -42,6 +42,17 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
         existing = self._submissions.get(key)
         if existing is not None:
             return existing
+        # Satu paper hanya boleh memiliki satu job aktif; idempotency key yang
+        # berbeda tetap memetakan ke submission aktif untuk paper yang sama.
+        for (tenant, user, paper, version, _), candidate in self._submissions.items():
+            if (
+                tenant == tenant_id
+                and user == user_id
+                and paper == paper_id
+                and version == pipeline_version
+                and candidate.status in {"queued", "running", "retryable"}
+            ):
+                return candidate
         created = ReportGenerationSubmission(
             job_id=uuid4(),
             paper_id=paper_id,

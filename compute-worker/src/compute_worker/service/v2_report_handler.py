@@ -13,6 +13,7 @@ from compute_worker.integration.gemini_stage_transport import (
 )
 from compute_worker.integration.v2_report_source import (
     AsyncpgV2NormalizedPaperLoader,
+    V2ReportAlreadyCommittedError,
     V2SourceStateError,
 )
 from compute_worker.integration.supabase_report_asset_store import SupabasePrivateReportAssetStore
@@ -66,16 +67,22 @@ class V2ReportJobHandler(JobHandler):
         try:
             service = await self._get_service()
             return await service.handle(job, context)
-        except FullTextHtmlUnavailableError as exc:
+        except V2ReportAlreadyCommittedError:
             LOGGER.warning(
-                "V2 source acquisition permanently failed: no HTML source available",
-                extra={"job_id": str(job.id), "error_category": "FULL_TEXT_HTML_UNAVAILABLE"},
+                "V2 report skipped because a committed report already exists job_id=%s error_category=REPORT_ALREADY_COMMITTED",
+                job.id,
+            )
+            return JobExecutionResult.terminal_failure(failure_code="REPORT_ALREADY_COMMITTED")
+        except FullTextHtmlUnavailableError:
+            LOGGER.warning(
+                "V2 source acquisition permanently failed: no HTML source available job_id=%s error_category=FULL_TEXT_HTML_UNAVAILABLE",
+                job.id,
             )
             return JobExecutionResult.terminal_failure(failure_code="FULL_TEXT_HTML_UNAVAILABLE")
-        except HtmlNormalizationError as exc:
+        except HtmlNormalizationError:
             LOGGER.warning(
-                "V2 source normalization is retryable",
-                extra={"job_id": str(job.id), "error_category": "SOURCE_NORMALIZATION_FAILED"},
+                "V2 source normalization is retryable job_id=%s error_category=SOURCE_NORMALIZATION_FAILED",
+                job.id,
             )
             return JobExecutionResult.retryable_failure(failure_code="SOURCE_NORMALIZATION_FAILED")
         except (V2ArtifactValidationError, ValueError) as exc:
@@ -86,28 +93,31 @@ class V2ReportJobHandler(JobHandler):
             else:
                 failure_code = "VALIDATION_ERROR"
             LOGGER.warning(
-                "V2 report rejected before publication",
-                extra={"job_id": str(job.id), "error_category": failure_code},
+                "V2 report rejected before publication job_id=%s error_category=%s",
+                job.id,
+                failure_code,
             )
             return JobExecutionResult.terminal_failure(failure_code=failure_code)
         except (V2ArtifactStateError, V2SourceStateError) as exc:
             LOGGER.warning(
-                "V2 report execution is retryable",
-                extra={"job_id": str(job.id), "error_category": _safe_error_category(exc)},
+                "V2 report execution is retryable job_id=%s error_category=%s",
+                job.id,
+                _safe_error_category(exc),
             )
             return JobExecutionResult.retryable_failure(failure_code="SOURCE_UNAVAILABLE")
         except Exception as exc:
             if "model route" in str(exc).lower():
                 LOGGER.error(
-                    "V2 report rejected due to invalid model route configuration",
-                    extra={"job_id": str(job.id), "error_category": "MODEL_ROUTE_INVALID"},
+                    "V2 report rejected due to invalid model route configuration job_id=%s error_category=MODEL_ROUTE_INVALID",
+                    job.id,
                 )
                 return JobExecutionResult.terminal_failure(failure_code="MODEL_ROUTE_INVALID")
             # Provider/source/network/database details are deliberately not
             # emitted.  The queue remains responsible for bounded retry.
             LOGGER.error(
-                "V2 report execution failed",
-                extra={"job_id": str(job.id), "error_category": _safe_error_category(exc)},
+                "V2 report execution failed job_id=%s error_category=%s",
+                job.id,
+                _safe_error_category(exc),
             )
             return JobExecutionResult.retryable_failure(failure_code="UNKNOWN_FAILURE")
 

@@ -12,6 +12,7 @@ import pytest
 import pytest_asyncio
 
 from contracts.api.v1.papers import TriageRequest
+from core_service.domain.report_pipeline_asyncpg import AsyncpgReportPipelineRepository
 from core_service.infrastructure.triage_runtime import AsyncpgTriageRepository, TriageConflictError, TriageUndoError
 
 
@@ -65,3 +66,31 @@ async def test_manual_score_undo_and_retained_audit_use_injected_clock(pool):
     expired = AsyncpgTriageRepository(pool, str(uuid4()), now=lambda: current + timedelta(seconds=61))
     with pytest.raises(TriageUndoError):
         await expired.undo(tenant_id=str(tenant), user_id=str(user), paper_id=str(paper), undo_token=result.undo_token, correlation_id=uuid4())
+
+
+@pytest.mark.asyncio
+async def test_accept_enqueues_single_report_job_reused_by_submit(pool):
+    tenant, user = uuid4(), uuid4()
+    paper = await _paper(pool, tenant, user)
+    now = datetime(2026, 8, 30, tzinfo=timezone.utc)
+    triage = AsyncpgTriageRepository(pool, str(uuid4()), now=lambda: now)
+
+    result = await triage.apply(
+        tenant_id=str(tenant), user_id=str(user), paper_id=str(paper),
+        request=TriageRequest(action="accept"), idempotency_key="accept-1", correlation_id=uuid4(),
+    )
+
+    assert result.action == "accept"
+    jobs = await pool.fetch("SELECT job_id FROM job_queue WHERE job_type='report_generation_v2'")
+    assert len(jobs) == 1
+    assert await pool.fetchval("SELECT status::text FROM papers WHERE id=$1", paper) == "accepted"
+
+    repo = AsyncpgReportPipelineRepository(pool)
+    submission = await repo.submit(
+        tenant_id=str(tenant), user_id=str(user), paper_id=paper,
+        pipeline_version="html_single_paper_v2", idempotency_key="client-key-0000001",
+        correlation_id=uuid4(),
+    )
+
+    assert submission.job_id == jobs[0]["job_id"]
+    assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'") == 1

@@ -11,7 +11,6 @@ import pytest
 
 from core_service.domain.report_pipeline_repository import (
     AsyncpgReportPipelineRepository,
-    ReportPipelineConflictError,
     V2_REPORT_JOB_TYPE,
     report_business_key,
 )
@@ -65,12 +64,17 @@ async def test_v2_submission_is_version_scoped_idempotent_and_pollable(empty_db)
         assert paper["status"] == "processing"
         assert paper["version"] == 2
 
-        with pytest.raises(ReportPipelineConflictError, match="already in progress"):
-            await repository.submit(
-                tenant_id=str(tenant_id), user_id=str(user_id), paper_id=paper_id,
-                pipeline_version="html_single_paper_v2", idempotency_key="report-submit-key-0002",
-                correlation_id=correlation_id,
+        reused = await repository.submit(
+            tenant_id=str(tenant_id), user_id=str(user_id), paper_id=paper_id,
+            pipeline_version="html_single_paper_v2", idempotency_key="report-submit-key-0002",
+            correlation_id=correlation_id,
+        )
+        assert reused.job_id == first.job_id
+        async with pool.acquire() as conn:
+            job_count = await conn.fetchval(
+                "SELECT count(*) FROM job_queue WHERE job_type = $1", V2_REPORT_JOB_TYPE
             )
+        assert job_count == 1
     finally:
         await pool.close()
 

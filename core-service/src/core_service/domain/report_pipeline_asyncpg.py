@@ -71,6 +71,29 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
                         idempotency_key=idempotency_key,
                     )
 
+                # Satu paper hanya boleh memiliki satu job report aktif; kunci
+                # idempotensi klien yang berbeda tetap memetakan ke job aktif itu.
+                active = await conn.fetchrow(
+                    """
+                    SELECT job_id, status
+                    FROM job_queue
+                    WHERE user_id = $1 AND job_type = $2
+                      AND business_key = $3
+                      AND status IN ('queued', 'running', 'retryable')
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    FOR UPDATE
+                    """,
+                    user_uuid, V2_REPORT_JOB_TYPE, business_key,
+                )
+                if active is not None:
+                    return ReportGenerationSubmission(
+                        job_id=active["job_id"], paper_id=paper_id,
+                        pipeline_version=pipeline_version,
+                        status=public_job_status(str(active["status"])),
+                        idempotency_key=idempotency_key,
+                    )
+
                 paper_status = str(paper["status"])
                 if paper_status == "processing":
                     raise ReportPipelineConflictError("paper report generation is already in progress")

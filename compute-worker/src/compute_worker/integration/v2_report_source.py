@@ -11,6 +11,7 @@ from compute_worker.integration.v2_asset_materializer import (
 )
 from compute_worker.integration.v2_normalized_paper_loader import (
     AsyncpgV2NormalizedPaperLoader,
+    V2ReportAlreadyCommittedError,
     V2SourceStateError,
     _pdf_visual_record,
     _source_identifier,
@@ -22,5 +23,6 @@ __all__ = [
     "ControlledAssetMaterializer",
     "DEFAULT_ASSET_MAX_BYTES",
     "DEFAULT_ASSET_TIMEOUT_SECONDS",
+    "V2ReportAlreadyCommittedError",
     "V2SourceStateError",
 ]

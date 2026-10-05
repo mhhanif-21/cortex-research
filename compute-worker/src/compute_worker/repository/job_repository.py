@@ -22,6 +22,7 @@ from compute_worker.repository.job_retry_policy import (
     get_max_attempts_per_day,
     get_retry_delay_hours,
 )
+from compute_worker.repository.report_paper_state import mark_report_paper_processing
 
 
 class WorkerJobRepository:
@@ -84,6 +85,7 @@ class WorkerJobRepository:
                     row["attempt_count"],
                     now,
                 )
+                await mark_report_paper_processing(conn, row, now)
                 return self._map_to_job(row)
 
     async def renew_lease(self, job_id: uuid.UUID, until: datetime) -> None:

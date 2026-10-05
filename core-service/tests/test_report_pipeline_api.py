@@ -68,6 +68,19 @@ def test_generate_is_idempotent_and_pipeline_version_scoped(client_and_repo):
     assert first.json()["pipeline_version"] == "html_single_paper_v2"
 
 
+def test_generate_reuses_active_job_across_idempotency_keys(client_and_repo):
+    client, _ = client_and_repo
+    paper_id = uuid4()
+    first = client.post("/v1/reports/generate", json={"paper_id": str(paper_id)}, headers=_headers())
+    other_headers = _headers()
+    other_headers["X-Idempotency-Key"] = "report-generation-key-0002"
+    second = client.post("/v1/reports/generate", json={"paper_id": str(paper_id)}, headers=other_headers)
+
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert first.json()["job_id"] == second.json()["job_id"]
+
+
 def test_status_and_report_read_are_tenant_scoped_and_do_not_expose_private_artifacts(client_and_repo):
     client, repo = client_and_repo
     paper_id = uuid4()

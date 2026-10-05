@@ -21,6 +21,7 @@ from compute_worker.integration.gemini_stage_transport import (
 from compute_worker.integration.arxiv_pdf_visual_extractor import PdfVisualError
 from compute_worker.integration.v2_report_source import (
     AsyncpgV2NormalizedPaperLoader,
+    V2ReportAlreadyCommittedError,
 )
 from compute_worker.service.html_paper_normalizer import (
     NormalizedPaper,
@@ -329,3 +330,65 @@ async def test_t01_v2_writer_notification_runs_only_after_successful_repository_
 
     assert result is JobOutcome.SUCCEEDED
     assert notifier.called_after_commit is True
+
+
+@pytest.mark.asyncio
+async def test_t01_source_loader_rejects_already_committed_report():
+    job = _job()
+    paper_id = job.business_key.rsplit(":", 1)[-1]
+
+    class Connection:
+        async def fetchrow(self, query, received_id, tenant_id, user_id):
+            assert str(received_id) == paper_id
+            return {
+                "id": received_id,
+                "tenant_id": tenant_id,
+                "user_id": user_id,
+                "arxiv_id": "2401.12345",
+                "source_revision": "v1",
+                "status": "report_ready",
+            }
+
+    class Acquire:
+        async def __aenter__(self):
+            return Connection()
+
+        async def __aexit__(self, *args):
+            return None
+
+    class Pool:
+        def acquire(self):
+            return Acquire()
+
+    with pytest.raises(V2ReportAlreadyCommittedError):
+        await AsyncpgV2NormalizedPaperLoader(Pool()).load(job)
+
+
+@pytest.mark.asyncio
+async def test_t01_handler_maps_committed_report_to_terminal(caplog):
+    job = _job()
+    handler = V2ReportJobHandler(lambda: None, worker_id="worker-t01")
+
+    class Service:
+        async def handle(self, received_job, context):
+            del received_job, context
+            raise V2ReportAlreadyCommittedError("paper already has a committed report")
+
+    async def service():
+        return Service()
+
+    handler._get_service = service
+
+    with caplog.at_level("WARNING"):
+        result = await handler.handle(
+            job,
+            JobContext(
+                worker_id="worker-t01",
+                correlation_id=job.correlation_id,
+                deadline=datetime.now(timezone.utc),
+            ),
+        )
+
+    assert result.outcome is JobOutcome.FAILED
+    assert result.failure_code == "REPORT_ALREADY_COMMITTED"
+    assert str(job.id) in caplog.text

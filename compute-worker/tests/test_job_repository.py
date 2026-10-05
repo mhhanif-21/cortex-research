@@ -18,18 +18,22 @@ async def setup_job(
     lease_expires_at: datetime = None,
     attempt_count: int = 0,
     attempt_started_at: datetime = None,
+    job_type: str = 'report_generation',
+    business_key: str = None,
+    tenant_id: uuid.UUID = None,
+    user_id: uuid.UUID = None,
 ):
     job_id = uuid.uuid4()
-    tenant_id = uuid.uuid4()
-    user_id = uuid.uuid4()
+    tenant_id = tenant_id or uuid.uuid4()
+    user_id = user_id or uuid.uuid4()
     now = datetime.now(timezone.utc)
     
     async with pool.acquire() as conn:
         await conn.execute("""
             INSERT INTO job_queue 
-            (job_id, tenant_id, user_id, job_type, status, next_attempt_at, lease_expires_at, priority, created_at, updated_at, version, attempt_count)
-            VALUES ($1, $2, $3, 'report_generation', $4, $5, $6, 0, $7, $7, 1, $8)
-        """, job_id, tenant_id, user_id, status, next_attempt_at, lease_expires_at, now, attempt_count)
+            (job_id, tenant_id, user_id, job_type, business_key, status, next_attempt_at, lease_expires_at, priority, created_at, updated_at, version, attempt_count)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $9, 1, $10)
+        """, job_id, tenant_id, user_id, job_type, business_key, status, next_attempt_at, lease_expires_at, now, attempt_count)
         if attempt_count:
             started_at = attempt_started_at or now
             for attempt_number in range(1, attempt_count + 1):
@@ -174,3 +178,89 @@ async def test_completion_writes_terminal_state_atomically(repo, db_pool):
         payload = json.loads(event['payload'])
         assert payload['outcome'] == 'failed'
         assert payload['error_reason'] == 'Timeout'
+
+
+async def setup_paper(pool: asyncpg.Pool, status: str, tenant_id: uuid.UUID, user_id: uuid.UUID) -> uuid.UUID:
+    paper_id = uuid.uuid4()
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO papers (id, tenant_id, user_id, arxiv_id, source_revision, title, authors, abstract_en, published_at, status)
+            VALUES ($1, $2, $3, '2608.00001', 'v1', 'paper', '[]'::jsonb, 'abstract', now(), $4::paper_status)
+            """,
+            paper_id,
+            tenant_id,
+            user_id,
+            status,
+        )
+    return paper_id
+
+
+async def _paper_status(pool: asyncpg.Pool, paper_id: uuid.UUID) -> str:
+    async with pool.acquire() as conn:
+        return await conn.fetchval("SELECT status::text FROM papers WHERE id = $1", paper_id)
+
+
+@pytest.mark.asyncio
+async def test_claim_report_job_transitions_accepted_paper(repo, db_pool):
+    """TC-007: report v2 claim moves an accepted paper to processing"""
+    tenant_id, user_id = uuid.uuid4(), uuid.uuid4()
+    paper_id = await setup_paper(db_pool, 'accepted', tenant_id, user_id)
+    await setup_job(
+        db_pool, status='queued', job_type='report_generation_v2',
+        business_key=f"report:html_single_paper_v2:{paper_id}",
+        tenant_id=tenant_id, user_id=user_id,
+    )
+
+    job = await repo.claim_next("worker-1", datetime.now(timezone.utc))
+
+    assert job is not None
+    assert await _paper_status(db_pool, paper_id) == 'processing'
+
+
+@pytest.mark.asyncio
+async def test_claim_report_job_transitions_report_failed_paper(repo, db_pool):
+    """TC-008: report v2 claim moves a report_failed paper to processing"""
+    tenant_id, user_id = uuid.uuid4(), uuid.uuid4()
+    paper_id = await setup_paper(db_pool, 'report_failed', tenant_id, user_id)
+    await setup_job(
+        db_pool, status='queued', job_type='report_generation_v2',
+        business_key=f"report:html_single_paper_v2:{paper_id}",
+        tenant_id=tenant_id, user_id=user_id,
+    )
+
+    await repo.claim_next("worker-1", datetime.now(timezone.utc))
+
+    assert await _paper_status(db_pool, paper_id) == 'processing'
+
+
+@pytest.mark.asyncio
+async def test_claim_non_report_job_leaves_paper_status(repo, db_pool):
+    """TC-009: claiming a non report job does not touch paper status"""
+    tenant_id, user_id = uuid.uuid4(), uuid.uuid4()
+    paper_id = await setup_paper(db_pool, 'accepted', tenant_id, user_id)
+    await setup_job(
+        db_pool, status='queued', job_type='translation_batch',
+        business_key=f"report:html_single_paper_v2:{paper_id}",
+        tenant_id=tenant_id, user_id=user_id,
+    )
+
+    await repo.claim_next("worker-1", datetime.now(timezone.utc))
+
+    assert await _paper_status(db_pool, paper_id) == 'accepted'
+
+
+@pytest.mark.asyncio
+async def test_claim_report_job_keeps_processing_paper(repo, db_pool):
+    """TC-010: a processing paper stays processing after report claim"""
+    tenant_id, user_id = uuid.uuid4(), uuid.uuid4()
+    paper_id = await setup_paper(db_pool, 'processing', tenant_id, user_id)
+    await setup_job(
+        db_pool, status='queued', job_type='report_generation_v2',
+        business_key=f"report:html_single_paper_v2:{paper_id}",
+        tenant_id=tenant_id, user_id=user_id,
+    )
+
+    await repo.claim_next("worker-1", datetime.now(timezone.utc))
+
+    assert await _paper_status(db_pool, paper_id) == 'processing'

@@ -39,6 +39,10 @@ class V2SourceStateError(RuntimeError):
     """Job v2 dalam antrean tidak dapat memakai status paper terikat tenant."""
 
 
+class V2ReportAlreadyCommittedError(RuntimeError):
+    """Job v2 duplikat menemukan paper yang sudah memiliki report committed."""
+
+
 class AsyncpgV2NormalizedPaperLoader:
     """Memuat satu paper pemrosesan di bawah lingkup tenant/user antrean persis."""
 
@@ -82,6 +86,10 @@ class AsyncpgV2NormalizedPaperLoader:
             )
         if row is None:
             raise V2SourceStateError("paper is missing or outside the job scope")
+        # Paper yang sudah report_ready menandakan job duplikat; ini terminal
+        # agar tidak ada retry berkala yang tak pernah bisa berhasil.
+        if str(row["status"]).casefold() == "report_ready":
+            raise V2ReportAlreadyCommittedError("paper already has a committed report")
         if str(row["status"]).casefold() != "processing":
             raise V2SourceStateError("paper is not in processing state")
 
