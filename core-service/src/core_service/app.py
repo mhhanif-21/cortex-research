@@ -98,7 +98,18 @@ def create_app() -> FastAPI:
             app.include_router(reports.router)
             app.include_router(notifications.router)
     else:
-        from .api import settings, papers, sync, jobs, reports, model_routes, personalization_models, custom_search
+        from .api import (
+            settings,
+            papers,
+            sync,
+            jobs,
+            reports,
+            model_routes,
+            personalization_models,
+            custom_search,
+            manual_arxiv,
+            notifications,
+        )
 
         app.include_router(settings.router)
         app.include_router(paper_reads.router)
@@ -109,5 +120,7 @@ def create_app() -> FastAPI:
         app.include_router(model_routes.router)
         app.include_router(personalization_models.router)
         app.include_router(custom_search.router)
+        app.include_router(manual_arxiv.router)
+        app.include_router(notifications.router)
 
     return app
