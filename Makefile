@@ -40,6 +40,10 @@ test-worker:
 test-worker-eval:
 	bash scripts/ci/test_compute_worker_db.sh ../tests/compute_worker/
 
+.PHONY: test-e2e
+test-e2e:
+	bash scripts/ci/test_compute_worker_db.sh ../tests/e2e/
+
 .PHONY: test-tools
 test-tools:
 	docker run --rm -v $$(pwd):/app -w /app python:3.12-slim bash -c "pip install pytest pytest-asyncio && PYTHONPATH=/app/scripts/tools python3 -m pytest tests/tools/"
@@ -53,7 +57,7 @@ lint:
 	docker run --rm -v $$(pwd):/app -w /app python:3.12-slim sh -c "python scripts/ci/check_cleanliness.py && python -m compileall -q contracts core-service/src compute-worker/src scripts"
 
 .PHONY: test
-test: test-contracts test-db test-core test-worker test-worker-eval test-tools client-test
+test: test-contracts test-db test-core test-worker test-worker-eval test-e2e test-tools client-test
 
 .PHONY: terminal-readiness
 terminal-readiness:
