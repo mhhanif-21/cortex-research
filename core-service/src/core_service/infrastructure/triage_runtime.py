@@ -110,16 +110,28 @@ class AsyncpgTriageRepository:
                 score, source = self._score(request, training_help)
                 action = request.action
                 status = {"accept": "accepted", "reject": "rejected", "defer": "deferred"}[action]
+                item = await conn.fetchrow(
+                    "SELECT id FROM daily_list_items WHERE paper_id=$1 AND tenant_id=$2 AND user_id=$3 ORDER BY created_at DESC LIMIT 1",
+                    paper, tenant, user,
+                )
+                daily_list_item_id = item["id"] if item is not None else None
                 decision_id = uuid4()
                 version = int(current["version"]) + 1
                 await conn.execute(
                     "UPDATE papers SET status=$1::paper_status, version=$2, updated_at=$3 WHERE id=$4 AND tenant_id=$5 AND user_id=$6",
                     status, version, now, paper, tenant, user,
                 )
+                if daily_list_item_id is not None:
+                    # Sinkronkan status item harian agar pengingat dan seleksi otonom
+                    # tidak lagi menghitung paper yang sudah ditriase.
+                    await conn.execute(
+                        "UPDATE daily_list_items SET triage_state=$1, updated_at=$2, version=version+1 WHERE id=$3 AND tenant_id=$4 AND user_id=$5",
+                        status, now, daily_list_item_id, tenant, user,
+                    )
                 await conn.execute(
-                    """INSERT INTO triage_decisions (id, tenant_id, user_id, paper_id, action, interest_score, score_source, client_mutation_id, created_at, updated_at, version)
-                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10)""",
-                    decision_id, tenant, user, paper, action, score, source, idempotency_key, now, version,
+                    """INSERT INTO triage_decisions (id, tenant_id, user_id, paper_id, daily_list_item_id, action, interest_score, score_source, client_mutation_id, created_at, updated_at, version)
+                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11)""",
+                    decision_id, tenant, user, paper, daily_list_item_id, action, score, source, idempotency_key, now, version,
                 )
                 await conn.execute(
                     """INSERT INTO training_examples (id, tenant_id, user_id, paper_revision_id, interest_score, label_source, label_definition_version, created_at, updated_at)
@@ -174,12 +186,15 @@ class AsyncpgTriageRepository:
         now = self._now()
         async with self._pool.acquire() as conn:
             async with conn.transaction():
-                decision = await conn.fetchrow("SELECT action FROM triage_decisions WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND paper_id=$4 FOR UPDATE", decision_id, tenant, user, paper)
+                decision = await conn.fetchrow("SELECT action, daily_list_item_id FROM triage_decisions WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND paper_id=$4 FOR UPDATE", decision_id, tenant, user, paper)
                 if decision is None:
                     raise TriageUndoError("triage decision not found")
                 updated = await conn.execute("UPDATE papers SET status='pending_triage', version=version+1, updated_at=$1 WHERE id=$2 AND tenant_id=$3 AND user_id=$4 AND status IN ('accepted','deferred','rejected')", now, paper, tenant, user)
                 if updated.endswith("0"):
                     raise TriageConflictError("paper cannot be undone")
+                if decision["daily_list_item_id"] is not None:
+                    # Kembalikan item harian ke keadaan ditawarkan setelah undo.
+                    await conn.execute("UPDATE daily_list_items SET triage_state='offered', updated_at=$1, version=version+1 WHERE id=$2 AND tenant_id=$3 AND user_id=$4", now, decision["daily_list_item_id"], tenant, user)
                 if str(decision["action"]) == "reject":
                     await conn.execute("DELETE FROM exclusions WHERE tenant_id=$1 AND user_id=$2 AND paper_id=$3", tenant, user, paper)
                 await conn.execute("INSERT INTO audit_log (id,tenant_id,user_id,event_type,entity_type,entity_id,correlation_id,created_at,updated_at) VALUES ($1,$2,$3,'triage_undone','paper',$4,$5,$6,$6)", uuid4(), tenant, user, str(paper), correlation_id, now)

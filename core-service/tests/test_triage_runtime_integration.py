@@ -20,7 +20,7 @@ from core_service.infrastructure.triage_runtime import AsyncpgTriageRepository, 
 async def pool():
     pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=4)
     try:
-        await pool.execute("TRUNCATE TABLE job_queue, audit_log, training_examples, exclusions, triage_decisions, papers RESTART IDENTITY CASCADE")
+        await pool.execute("TRUNCATE TABLE job_queue, audit_log, training_examples, exclusions, triage_decisions, daily_list_items, daily_lists, papers RESTART IDENTITY CASCADE")
         yield pool
     finally:
         await pool.close()
@@ -30,6 +30,13 @@ async def _paper(pool, tenant, user):
     paper = uuid4()
     await pool.execute("INSERT INTO papers (id,tenant_id,user_id,arxiv_id,source_revision,title,authors,abstract_en,published_at,status) VALUES ($1,$2,$3,'2608.00001','v1','paper','[]'::jsonb,'abstract',now(),'pending_triage')", paper, tenant, user)
     return paper
+
+
+async def _daily_item(pool, tenant, user, paper):
+    daily_list, item = uuid4(), uuid4()
+    await pool.execute("INSERT INTO daily_lists (id,tenant_id,user_id,local_date,status) VALUES ($1,$2,$3,'2026-08-30','active')", daily_list, tenant, user)
+    await pool.execute("INSERT INTO daily_list_items (id,tenant_id,user_id,daily_list_id,paper_id,rank,offered_at,triage_state) VALUES ($1,$2,$3,$4,$5,1,now(),'offered')", item, tenant, user, daily_list, paper)
+    return item
 
 
 @pytest.mark.asyncio
@@ -94,3 +101,28 @@ async def test_accept_enqueues_single_report_job_reused_by_submit(pool):
 
     assert submission.job_id == jobs[0]["job_id"]
     assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'") == 1
+
+
+@pytest.mark.asyncio
+async def test_triage_updates_daily_item_state_links_decision_and_undo_resets(pool):
+    tenant, user = uuid4(), uuid4()
+    paper = await _paper(pool, tenant, user)
+    item = await _daily_item(pool, tenant, user, paper)
+    now = datetime(2026, 8, 30, tzinfo=timezone.utc)
+    repo = AsyncpgTriageRepository(pool, str(uuid4()), now=lambda: now)
+
+    result = await repo.apply(
+        tenant_id=str(tenant), user_id=str(user), paper_id=str(paper),
+        request=TriageRequest(action="accept"), idempotency_key="accept-item", correlation_id=uuid4(),
+    )
+
+    assert await pool.fetchval("SELECT triage_state FROM daily_list_items WHERE id=$1", item) == "accepted"
+    assert await pool.fetchval("SELECT daily_list_item_id FROM triage_decisions WHERE paper_id=$1", paper) == item
+    assert await pool.fetchval("SELECT count(*) FROM daily_list_items WHERE triage_state='offered'") == 0
+
+    await repo.undo(
+        tenant_id=str(tenant), user_id=str(user), paper_id=str(paper),
+        undo_token=result.undo_token, correlation_id=uuid4(),
+    )
+
+    assert await pool.fetchval("SELECT triage_state FROM daily_list_items WHERE id=$1", item) == "offered"
