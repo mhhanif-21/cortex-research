@@ -53,11 +53,17 @@ class V2ReportJobHandler(JobHandler):
         pool_provider: Callable[[], Awaitable[object]],
         *,
         worker_id: str,
+        transport_factory: Callable[[], object] | None = None,
+        source_loader_factory: Callable[[object], object] | None = None,
+        asset_store_factory: Callable[[], object] | None = None,
     ) -> None:
         if not worker_id.strip():
             raise ValueError("worker_id is required")
         self._pool_provider = pool_provider
         self._worker_id = worker_id
+        self._transport_factory = transport_factory
+        self._source_loader_factory = source_loader_factory
+        self._asset_store_factory = asset_store_factory
         self._service: V2ReportExecutionService | None = None
         self._notification_adapter: AsyncpgV2ReportNotificationAdapter | None = None
 
@@ -136,7 +142,7 @@ class V2ReportJobHandler(JobHandler):
             provider = GeminiRouteRouter(
                 resolver=AsyncpgModelRouteResolver(pool),
                 ledger=AsyncpgLlmRouteLedger(pool),
-                transport=configured_gemini_stage_transport(),
+                transport=(self._transport_factory or configured_gemini_stage_transport)(),
                 api_key=os.getenv("GEMINI_API_KEY", ""),
                 live_approved=_live_provider_approved(),
                 budget=ProviderRequestBudget(_read_positive_int(
@@ -147,19 +153,21 @@ class V2ReportJobHandler(JobHandler):
                 ),
             )
             graph = HtmlSinglePaperReportGraph(provider=provider)
-            asset_store = (
-                SupabasePrivateReportAssetStore.from_environment()
-                if os.getenv("WORKER_RUNTIME_MODE", "local").strip().casefold() == "production"
-                else None
-            )
+            if self._asset_store_factory is not None:
+                asset_store = self._asset_store_factory()
+            elif os.getenv("WORKER_RUNTIME_MODE", "local").strip().casefold() == "production":
+                asset_store = SupabasePrivateReportAssetStore.from_environment()
+            else:
+                asset_store = None
             writer = V2ArtifactWriter(
                 AsyncpgV2ArtifactWriterRepository(pool),
                 self._worker_id,
                 report_notifier=self._notification_adapter,
                 asset_store=asset_store,
             )
+            source_loader = (self._source_loader_factory or AsyncpgV2NormalizedPaperLoader)(pool)
             self._service = V2ReportExecutionService(
-                source_loader=AsyncpgV2NormalizedPaperLoader(pool),
+                source_loader=source_loader,
                 graph=graph,
                 artifact_writer=writer,
             )

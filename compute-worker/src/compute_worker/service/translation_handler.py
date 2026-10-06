@@ -18,8 +18,14 @@ LOGGER = logging.getLogger(__name__)
 class TranslationJobHandler(JobHandler):
     """Claims and translates untranslated paper abstracts via Azure Translator."""
 
-    def __init__(self, pool_provider: Callable[[], Awaitable[object]]) -> None:
+    def __init__(
+        self,
+        pool_provider: Callable[[], Awaitable[object]],
+        *,
+        translator_factory: Callable[[], object] | None = None,
+    ) -> None:
         self._pool_provider = pool_provider
+        self._translator_factory = translator_factory
 
     async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
         pool_or_coro = self._pool_provider()
@@ -109,7 +115,7 @@ class TranslationJobHandler(JobHandler):
                 return JobOutcome.SUCCEEDED
 
             try:
-                adapter = adapter_from_environment()
+                adapter = (self._translator_factory or adapter_from_environment)()
                 batch_result = await adapter.translate_batch(items)
                 for item in batch_result.items:
                     if item.abstract_id:

@@ -33,8 +33,20 @@ from compute_worker.service.personalization_scoring import PersonalizationScorin
 class DailyDiscoveryJobHandler(JobHandler):
     """Production-only composition: asyncpg + live Arxiv + persisted Gemini route."""
 
-    def __init__(self, pool_provider: Callable[[], Awaitable[object]]) -> None:
+    def __init__(
+        self,
+        pool_provider: Callable[[], Awaitable[object]],
+        *,
+        arxiv_factory: Callable[[], object] | None = None,
+        ranker_factory: Callable[[object, object], object] | None = None,
+        scorer_factory: Callable[[object], object] | None = None,
+        transport_factory: Callable[[], object] | None = None,
+    ) -> None:
         self._pool_provider = pool_provider
+        self._arxiv_factory = arxiv_factory
+        self._ranker_factory = ranker_factory
+        self._scorer_factory = scorer_factory
+        self._transport_factory = transport_factory
         self._service: DailyDiscoveryService | None = None
         self._router: GeminiRouteRouter | None = None
 
@@ -68,7 +80,8 @@ class DailyDiscoveryJobHandler(JobHandler):
             pool = await self._pool_provider()
             router = GeminiRouteRouter(
                 resolver=AsyncpgModelRouteResolver(pool), ledger=AsyncpgLlmRouteLedger(pool),
-                transport=configured_gemini_stage_transport(), api_key=os.getenv("GEMINI_API_KEY", ""),
+                transport=(self._transport_factory or configured_gemini_stage_transport)(),
+                api_key=os.getenv("GEMINI_API_KEY", ""),
                 live_approved=(
                     os.getenv("PROVIDER_MODE", "").strip().casefold() == "gemini"
                     and os.getenv("GEMINI_DAILY_RANKING_ENABLED", "").strip().casefold() == "true"
@@ -76,13 +89,16 @@ class DailyDiscoveryJobHandler(JobHandler):
                 budget=ProviderRequestBudget(_read_positive_int("LLM_MAX_CALLS_PER_RUN", DEFAULT_PROVIDER_REQUEST_CAP)),
             )
             self._router = router
-            scorer = PersonalizationScoringService.production(pool)
+            scorer = (self._scorer_factory or PersonalizationScoringService.production)(pool)
+            ranker = (
+                self._ranker_factory(scorer, router)
+                if self._ranker_factory is not None
+                else PersonalizedDailyRanker(scorer=scorer, fallback=GeminiDailyRanker(router))
+            )
             self._service = DailyDiscoveryService(
-                repository=AsyncpgDailyDiscoveryRepository(pool), arxiv=ArxivLiveAdapter(),
-                ranker=PersonalizedDailyRanker(
-                    scorer=scorer,
-                    fallback=GeminiDailyRanker(router),
-                ),
+                repository=AsyncpgDailyDiscoveryRepository(pool),
+                arxiv=(self._arxiv_factory or ArxivLiveAdapter)(),
+                ranker=ranker,
             )
         return self._service, self._router
 

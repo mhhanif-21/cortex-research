@@ -20,8 +20,18 @@ from compute_worker.service.personalization_scoring import PersonalizationScorin
 
 
 class InactivityGenerationJobHandler(JobHandler):
-    def __init__(self, pool_provider: Callable[[], Awaitable[object]]) -> None:
+    def __init__(
+        self,
+        pool_provider: Callable[[], Awaitable[object]],
+        *,
+        selector_factory: Callable[[object, object], object] | None = None,
+        scorer_factory: Callable[[object], object] | None = None,
+        transport_factory: Callable[[], object] | None = None,
+    ) -> None:
         self._pool_provider = pool_provider
+        self._selector_factory = selector_factory
+        self._scorer_factory = scorer_factory
+        self._transport_factory = transport_factory
         self._repository: AsyncpgInactivityRepository | None = None
         self._service: InactivityGenerationService | None = None
         self._router: GeminiRouteRouter | None = None
@@ -95,7 +105,8 @@ class InactivityGenerationJobHandler(JobHandler):
             pool = await self._pool_provider()
             router = GeminiRouteRouter(
                 resolver=AsyncpgModelRouteResolver(pool), ledger=AsyncpgLlmRouteLedger(pool),
-                transport=configured_gemini_stage_transport(), api_key=os.getenv("GEMINI_API_KEY", ""),
+                transport=(self._transport_factory or configured_gemini_stage_transport)(),
+                api_key=os.getenv("GEMINI_API_KEY", ""),
                 live_approved=(
                     os.getenv("PROVIDER_MODE", "").strip().casefold() == "gemini"
                     and os.getenv("GEMINI_INACTIVITY_SELECTION_ENABLED", "").strip().casefold() == "true"
@@ -103,16 +114,18 @@ class InactivityGenerationJobHandler(JobHandler):
                 budget=ProviderRequestBudget(_read_positive_int("LLM_MAX_CALLS_PER_RUN", DEFAULT_PROVIDER_REQUEST_CAP)),
             )
             repository = AsyncpgInactivityRepository(pool)
-            scorer = PersonalizationScoringService.production(pool)
-            self._repository = repository
-            self._router = router
-            self._service = InactivityGenerationService(
-                repository=repository,
-                selector=PersonalizedInactivitySelector(
+            scorer = (self._scorer_factory or PersonalizationScoringService.production)(pool)
+            selector = (
+                self._selector_factory(scorer, router)
+                if self._selector_factory is not None
+                else PersonalizedInactivitySelector(
                     scorer=scorer,
                     final_selector=GeminiInactivitySelector(router),
-                ),
+                )
             )
+            self._repository = repository
+            self._router = router
+            self._service = InactivityGenerationService(repository=repository, selector=selector)
         return self._repository, self._service, self._router
 
 

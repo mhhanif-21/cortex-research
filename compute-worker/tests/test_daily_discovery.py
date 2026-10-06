@@ -153,7 +153,7 @@ def test_production_daily_router_has_only_durable_adapters(monkeypatch):
     assert isinstance(router._handlers["daily_fetch"], DailyDiscoveryJobHandler)
     assert isinstance(router._handlers["inactivity_autonomous_generation"], InactivityGenerationJobHandler)
     source = (Path(__file__).parents[1] / "src" / "compute_worker" / "service" / "daily_discovery_handler.py").read_text(encoding="utf-8")
-    assert "ArxivLiveAdapter()" in source and "GeminiDailyRanker(" in source
+    assert "or ArxivLiveAdapter" in source and "GeminiDailyRanker(" in source
     assert not any(token in source for token in ("Fake", "Mock", "InMemory"))
 
 

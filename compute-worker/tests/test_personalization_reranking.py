@@ -508,7 +508,7 @@ def test_production_composition_uses_private_durable_personalization_adapters(mo
         (service_root / name).read_text(encoding="utf-8")
         for name in ("daily_discovery_handler.py", "inactivity_generation_handler.py", "personalization_scoring.py")
     )
-    assert sources.count("PersonalizationScoringService.production(pool)") == 2
+    assert sources.count("PersonalizationScoringService.production") == 2
     assert "SupabasePrivateModelArtifactStorage" in sources
     assert not any(marker in sources for marker in ("Fake", "Mock", "InMemory", "Filesystem"))
 
