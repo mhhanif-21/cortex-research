@@ -110,10 +110,10 @@ param translatorTargetLanguage string = 'id'
 param translatorVersion string = 'azure-translator-v3'
 
 @description('Per-run Azure Translator character quota.')
-param translatorMaxCharactersPerRun int = 5000
+param translatorMaxCharactersPerRun int = 20000
 
 @description('Per-run Azure Translator request quota.')
-param translatorMaxRequestsPerRun int = 1
+param translatorMaxRequestsPerRun int = 2
 
 @description('Per-run Azure Translator cost cap in the application minor unit.')
 param translatorCostLimitMinorPerRun int = 10
