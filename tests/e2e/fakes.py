@@ -214,6 +214,9 @@ class FakeStageTransport:
 class FakeTranslator:
     """Translator deterministik yang mengembalikan abstrak Indonesia tersimulasi."""
 
+    max_characters = 20000
+    max_requests = 2
+
     async def translate_batch(self, items: list[TranslationBatchItem]) -> TranslationBatchResult:
         translated = [
             item.model_copy(

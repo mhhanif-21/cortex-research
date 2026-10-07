@@ -9,7 +9,12 @@ import pytest
 
 from compute_worker.domain.job import Job, JobOutcome
 from compute_worker.domain.router import JobContext
-from compute_worker.domain.translation import TranslationBatchItem, TranslationBatchResult
+from compute_worker.domain.translation import (
+    TranslationBatchItem,
+    TranslationBatchResult,
+    TranslationQuotaError,
+    TranslationTimeoutError,
+)
 from compute_worker.service.translation_handler import TranslationJobHandler
 
 
@@ -82,6 +87,8 @@ async def test_translation_handler_success():
     )
 
     mock_adapter = AsyncMock()
+    mock_adapter.max_characters = 20000
+    mock_adapter.max_requests = 1
     mock_adapter.translate_batch.return_value = fake_result
 
     with patch("compute_worker.service.translation_handler.adapter_from_environment", return_value=mock_adapter):
@@ -139,3 +146,186 @@ async def test_translation_handler_empty():
     assert outcome == JobOutcome.SUCCEEDED
     notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
     assert len(notifications) == 1
+
+
+class FakeAdapter:
+    """Adapter uji yang menerjemahkan setiap item dan mencatat batch yang dikirim."""
+
+    def __init__(self, *, max_characters: int, max_requests: int) -> None:
+        self.max_characters = max_characters
+        self.max_requests = max_requests
+        self.calls: list[list[str]] = []
+
+    async def translate_batch(self, items):
+        self.calls.append([item.arxiv_id for item in items])
+        return TranslationBatchResult(
+            items=[
+                item.model_copy(
+                    update={
+                        "abstract_id": f"Terjemahan {item.arxiv_id}",
+                        "status": "azure_translate",
+                        "character_count": len(item.abstract_en),
+                    }
+                )
+                for item in items
+            ],
+            translator_version="test-v1",
+            request_count=1,
+            retry_count=0,
+            total_character_count=sum(len(item.abstract_en) for item in items),
+        )
+
+
+def _daily_list_job() -> Job:
+    now = datetime.now(timezone.utc)
+    return Job(
+        id=uuid.uuid4(),
+        tenant_id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        type="translation_batch",
+        business_key=f"daily-list:{uuid.uuid4()}",
+        payload_ref="postgres://daily-lists/test",
+        status="running",
+        correlation_id=uuid.uuid4(),
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def _context(job: Job) -> JobContext:
+    return JobContext(worker_id="worker-test", correlation_id=job.correlation_id, deadline=datetime.now(timezone.utc))
+
+
+def _paper_row(index: int, abstract_length: int) -> dict:
+    return {
+        "id": uuid.uuid4(),
+        "arxiv_id": f"2609.{index:05d}",
+        "source_revision": "v1",
+        "title": f"Paper {index}",
+        "authors": ["Author One"],
+        "abstract_en": "a" * abstract_length,
+    }
+
+
+@pytest.mark.asyncio
+async def test_translation_handler_chunks_batches_beyond_character_budget():
+    rows = [_paper_row(index, 400) for index in range(1, 11)]
+    pool = FakePool(rows)
+    adapter = FakeAdapter(max_characters=1000, max_requests=10)
+    handler = TranslationJobHandler(lambda: pool, translator_factory=lambda: adapter)
+    job = _daily_list_job()
+
+    outcome = await handler.handle(job, _context(job))
+
+    assert outcome == JobOutcome.SUCCEEDED
+    assert len(adapter.calls) == 5
+    assert all(len(call) <= 10 for call in adapter.calls)
+    assert all(sum(len(row["abstract_en"]) for row in rows if row["arxiv_id"] in call) <= 1000 for call in adapter.calls)
+    updates = [args for query, args in pool.conn.executed if "UPDATE papers" in query]
+    assert len(updates) == 10
+    assert all(args[0] for args in updates)
+    notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
+    assert len(notifications) == 1
+
+
+@pytest.mark.asyncio
+async def test_translation_handler_defers_remaining_chunks_to_next_attempt():
+    rows = [_paper_row(index, 400) for index in range(1, 11)]
+    pool = FakePool(rows)
+    adapter = FakeAdapter(max_characters=1000, max_requests=1)
+    handler = TranslationJobHandler(lambda: pool, translator_factory=lambda: adapter)
+    job = _daily_list_job()
+
+    outcome = await handler.handle(job, _context(job))
+
+    assert outcome == JobOutcome.RETRYABLE
+    assert len(adapter.calls) == 1
+    updates = [args for query, args in pool.conn.executed if "UPDATE papers" in query]
+    assert len(updates) == 2
+    notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
+    assert notifications == []
+
+
+@pytest.mark.asyncio
+async def test_translation_handler_degrades_oversized_abstract_and_notifies():
+    rows = [_paper_row(1, 1500), _paper_row(2, 200)]
+    pool = FakePool(rows)
+    adapter = FakeAdapter(max_characters=1000, max_requests=1)
+    handler = TranslationJobHandler(lambda: pool, translator_factory=lambda: adapter)
+    job = _daily_list_job()
+
+    outcome = await handler.handle(job, _context(job))
+
+    assert outcome == JobOutcome.SUCCEEDED
+    assert len(adapter.calls) == 1
+    updates = [args for query, args in pool.conn.executed if "UPDATE papers" in query]
+    degraded = [args for args in updates if args[0] is None]
+    assert len(degraded) == 1
+    assert degraded[0][1] == "translation_unavailable"
+    notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
+    assert len(notifications) == 1
+
+
+class RaisingAdapter:
+    """Adapter uji yang selalu gagal dengan error translasi bertipe."""
+
+    def __init__(self, error: Exception) -> None:
+        self.max_characters = 1000
+        self.max_requests = 1
+        self.error = error
+
+    async def translate_batch(self, items):
+        raise self.error
+
+
+@pytest.mark.asyncio
+async def test_translation_handler_terminal_error_fails_but_notifies():
+    pool = FakePool([_paper_row(1, 200)])
+    handler = TranslationJobHandler(
+        lambda: pool,
+        translator_factory=lambda: RaisingAdapter(TranslationQuotaError()),
+    )
+    job = _daily_list_job()
+
+    outcome = await handler.handle(job, _context(job))
+
+    assert outcome == JobOutcome.FAILED
+    notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
+    assert len(notifications) == 1
+
+
+@pytest.mark.asyncio
+async def test_translation_handler_retryable_error_defers_notification():
+    pool = FakePool([_paper_row(1, 200)])
+    handler = TranslationJobHandler(
+        lambda: pool,
+        translator_factory=lambda: RaisingAdapter(TranslationTimeoutError()),
+    )
+    job = _daily_list_job()
+
+    outcome = await handler.handle(job, _context(job))
+
+    assert outcome == JobOutcome.RETRYABLE
+    notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
+    assert notifications == []
+
+
+def test_chunk_translation_items_respects_character_and_item_bounds():
+    from compute_worker.service.translation_batching import chunk_translation_items
+
+    items = [
+        TranslationBatchItem(
+            arxiv_id=f"2609.{index:05d}",
+            revision="v1",
+            title=f"Paper {index}",
+            abstract_en="a" * length,
+            source_url=f"https://arxiv.org/abs/2609.{index:05d}",
+            source_hash="sha256:test",
+        )
+        for index, length in enumerate([600, 600, 600, 300, 300], start=1)
+    ]
+
+    chunks = chunk_translation_items(items, max_characters=1000)
+
+    assert [sum(len(item.abstract_en) for item in chunk) for chunk in chunks] == [600, 600, 900, 300]
+    assert all(len(chunk) <= 10 for chunk in chunks)

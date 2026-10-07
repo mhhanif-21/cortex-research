@@ -14,6 +14,7 @@ from compute_worker.app import get_job_router
 from compute_worker.domain.arxiv import RawCandidate, SearchOutput
 from compute_worker.domain.arxiv_policy import build_search_plan, execute_search
 from compute_worker.domain.job import Job, JobStatus
+from compute_worker.domain.translation import TranslationBatchResult
 from compute_worker.integration.arxiv_adapter import ArxivLiveAdapter
 from compute_worker.job_runner import validate_worker_runtime_configuration
 from compute_worker.service.daily_discovery import AsyncpgDailyDiscoveryRepository, DailyDiscoveryService
@@ -129,6 +130,61 @@ async def test_daily_fetch_and_rank_are_idempotent_reallocate_quota_and_use_engl
         rag_pointer = await pool.fetchval("SELECT historical_pointer_month FROM topic_slots WHERE id=$1", rag_slot)
         # historical_pointer_month is NULL when RAG slot has never fetched papers (quota exhausted before first fetch)
         assert rag_pointer is None or rag_pointer < FIXED_NOW.date()
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_inline_translation_chunks_large_batch_and_persists_indonesian(monkeypatch):
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await _clean(pool)
+        job = _job()
+        await _seed(pool, job)
+        service = DailyDiscoveryService(
+            repository=AsyncpgDailyDiscoveryRepository(pool), arxiv=_ArxivRecorder(), ranker=RecordingRanker(),
+        )
+        await service.fetch(job, now=FIXED_NOW)
+
+        class FakeTranslator:
+            max_characters = 20
+            max_requests = 10
+
+            def __init__(self):
+                self.calls: list[list[str]] = []
+
+            async def translate_batch(self, items):
+                self.calls.append([item.arxiv_id for item in items])
+                return TranslationBatchResult(
+                    items=[
+                        item.model_copy(
+                            update={
+                                "abstract_id": f"Terjemahan {item.arxiv_id}",
+                                "status": "azure_translate",
+                                "character_count": len(item.abstract_en),
+                            }
+                        )
+                        for item in items
+                    ],
+                    translator_version="test-v1",
+                    request_count=1,
+                    retry_count=0,
+                    total_character_count=sum(len(item.abstract_en) for item in items),
+                )
+
+        fake = FakeTranslator()
+        monkeypatch.setattr(
+            "compute_worker.integration.azure_translator_adapter.adapter_from_environment",
+            lambda: fake,
+        )
+
+        ranked = await service.rank(job.model_copy(update={"job_type": "rank_candidates"}), now=FIXED_NOW)
+
+        assert ranked.selected_count == 3
+        assert len(fake.calls) == 3
+        assert await pool.fetchval("SELECT count(*) FROM papers WHERE abstract_id IS NOT NULL") == 3
+        statuses = await pool.fetch("SELECT translation_status FROM papers")
+        assert {row["translation_status"] for row in statuses} == {"azure_translate"}
     finally:
         await pool.close()
 

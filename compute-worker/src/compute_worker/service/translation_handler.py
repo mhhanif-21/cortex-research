@@ -9,8 +9,9 @@ from uuid import UUID, uuid4
 
 from compute_worker.domain.job import Job, JobExecutionResult, JobOutcome
 from compute_worker.domain.router import JobContext, JobHandler
-from compute_worker.domain.translation import TranslationBatchItem
+from compute_worker.domain.translation import TranslationBatchItem, TranslationError
 from compute_worker.integration.azure_translator_adapter import adapter_from_environment
+from compute_worker.service.translation_batching import chunk_translation_items
 
 LOGGER = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ class TranslationJobHandler(JobHandler):
                         JOIN daily_list_items d ON d.paper_id = p.id
                         WHERE d.daily_list_id = $1 AND p.tenant_id = $2 AND p.user_id = $3
                           AND p.abstract_id IS NULL
+                          AND (p.translation_status IS NULL OR p.translation_status = 'translation_pending')
                         """,
                         daily_list_id, job.tenant_id, job.user_id,
                     )
@@ -66,6 +68,7 @@ class TranslationJobHandler(JobHandler):
                         SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en
                         FROM papers p
                         WHERE p.id = $1 AND p.tenant_id = $2 AND p.user_id = $3 AND p.abstract_id IS NULL
+                          AND (p.translation_status IS NULL OR p.translation_status = 'translation_pending')
                         """,
                         paper_id, job.tenant_id, job.user_id,
                     )
@@ -76,7 +79,8 @@ class TranslationJobHandler(JobHandler):
                     """
                     SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en
                     FROM papers p
-                    WHERE p.tenant_id = $1 AND p.user_id = $2 AND p.abstract_id IS NULL
+                        WHERE p.tenant_id = $1 AND p.user_id = $2 AND p.abstract_id IS NULL
+                          AND (p.translation_status IS NULL OR p.translation_status = 'translation_pending')
                     ORDER BY p.created_at DESC
                     LIMIT 10
                     """,
@@ -116,24 +120,55 @@ class TranslationJobHandler(JobHandler):
 
             try:
                 adapter = (self._translator_factory or adapter_from_environment)()
-                batch_result = await adapter.translate_batch(items)
-                for item in batch_result.items:
-                    if item.abstract_id:
-                        await conn.execute(
-                            """
-                            UPDATE papers
-                            SET abstract_id = $1, translation_status = $2, updated_at = now(), version = version + 1
-                            WHERE tenant_id = $3 AND user_id = $4 AND arxiv_id = $5 AND source_revision = $6
-                            """,
-                            item.abstract_id, item.status, job.tenant_id, job.user_id, item.arxiv_id, item.revision,
-                        )
-                # Notify user now that translated abstracts are available.
+                max_characters = int(adapter.max_characters)
+                max_requests = max(1, int(adapter.max_requests))
+                translatable: list[TranslationBatchItem] = []
+                for item in items:
+                    if len(item.abstract_en) > max_characters:
+                        # Abstrak tunggal di atas batas ditandai degradasi agar batch lain tetap berjalan.
+                        await _persist_translation_state(conn, job, item, None, "translation_unavailable")
+                    else:
+                        translatable.append(item)
+                chunks = chunk_translation_items(translatable, max_characters=max_characters)
+                for chunk in chunks[:max_requests]:
+                    batch_result = await adapter.translate_batch(chunk)
+                    for item in batch_result.items:
+                        await _persist_translation_state(conn, job, item, item.abstract_id, item.status)
+                if len(chunks) > max_requests:
+                    # Sisa batch diproses pada attempt berikutnya agar batas request per run tetap dipatuhi.
+                    return JobOutcome.RETRYABLE
                 if is_daily_list_job and daily_list_id is not None:
                     await _send_daily_list_notification(conn, job, daily_list_id)
                 return JobOutcome.SUCCEEDED
+            except TranslationError as exc:
+                LOGGER.warning("Translation batch failed: %s", exc)
+                if exc.retryable:
+                    return JobOutcome.RETRYABLE
+                # Kegagalan terminal tetap mengirim notifikasi agar pengguna tidak kehilangan akses daftar.
+                if is_daily_list_job and daily_list_id is not None:
+                    await _send_daily_list_notification(conn, job, daily_list_id)
+                return JobOutcome.FAILED
             except Exception as exc:
                 LOGGER.warning("Translation batch failed: %s", exc)
                 return JobOutcome.RETRYABLE
+
+
+async def _persist_translation_state(
+    conn: Any,
+    job: Job,
+    item: TranslationBatchItem,
+    abstract_id: str | None,
+    status: str,
+) -> None:
+    """Simpan hasil translasi satu paper tanpa mengubah abstrak Inggris kanonik."""
+    await conn.execute(
+        """
+        UPDATE papers
+        SET abstract_id = $1, translation_status = $2, updated_at = now(), version = version + 1
+        WHERE tenant_id = $3 AND user_id = $4 AND arxiv_id = $5 AND source_revision = $6
+        """,
+        abstract_id, status, job.tenant_id, job.user_id, item.arxiv_id, item.revision,
+    )
 
 
 async def _send_daily_list_notification(conn: Any, job: Job, daily_list_id: UUID) -> None:
@@ -173,7 +208,7 @@ async def _send_daily_list_notification(conn: Any, job: Job, daily_list_id: UUID
         VALUES($1,$2,$3,'daily_list_ready','Daftar paper harian siap',$4,$5,$6)
         """,
         uuid4(), job.tenant_id, job.user_id,
-        f"{paper_count} paper siap ditinjau (abstrak sudah diterjemahkan)",
+        f"{paper_count} paper siap ditinjau",
         f"/daily-lists/{local_date.isoformat()}", job.correlation_id,
     )
     LOGGER.info(

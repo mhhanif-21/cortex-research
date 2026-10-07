@@ -139,11 +139,14 @@ class DailyDiscoveryPublicationMixin:
                     daily_list_id, job.tenant_id, job.user_id, local_date,
                     "active" if selected else "empty_success",
                 )
-                translated_map: dict[str, tuple[str, str]] = {}
+                translated_map: dict[str, tuple[str | None, str]] = {}
                 try:
                     from compute_worker.domain.translation import TranslationBatchItem
                     from compute_worker.integration.azure_translator_adapter import adapter_from_environment
+                    from compute_worker.service.translation_batching import chunk_translation_items
                     adapter = adapter_from_environment()
+                    max_characters = int(adapter.max_characters)
+                    max_requests = max(1, int(adapter.max_requests))
                     translation_items = [
                         TranslationBatchItem(
                             arxiv_id=c.arxiv_id,
@@ -156,9 +159,17 @@ class DailyDiscoveryPublicationMixin:
                         )
                         for c in selected
                     ]
-                    batch_res = await adapter.translate_batch(translation_items)
-                    for ti in batch_res.items:
-                        if ti.abstract_id:
+                    translatable: list[TranslationBatchItem] = []
+                    for item in translation_items:
+                        if len(item.abstract_en) > max_characters:
+                            # Abstrak tunggal di atas batas langsung ditandai degradasi.
+                            translated_map[item.arxiv_id] = (None, "translation_unavailable")
+                        else:
+                            translatable.append(item)
+                    chunks = chunk_translation_items(translatable, max_characters=max_characters)
+                    for chunk in chunks[:max_requests]:
+                        batch_res = await adapter.translate_batch(chunk)
+                        for ti in batch_res.items:
                             translated_map[ti.arxiv_id] = (ti.abstract_id, ti.status)
                 except Exception as exc:
                     import logging

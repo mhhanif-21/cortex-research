@@ -131,6 +131,18 @@ class AzureTranslatorAdapter(TranslationProviderPort):
         self._sleep = sleeper
         self._jitter = jitter
 
+    @property
+    def max_characters(self) -> int:
+        """Batas karakter yang disetujui untuk satu panggilan provider."""
+
+        return self._max_characters
+
+    @property
+    def max_requests(self) -> int:
+        """Batas jumlah panggilan provider per eksekusi job translasi."""
+
+        return self._max_requests
+
     async def translate_batch(self, items: list[TranslationBatchItem]) -> TranslationBatchResult:
         """Translate one bounded batch without blocking the event loop."""
 
