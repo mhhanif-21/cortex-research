@@ -91,6 +91,11 @@ async def test_asyncpg_settings_repository_supports_defaults_update_and_conflict
         defaults = await repository.get_settings(str(tenant_id), str(user_id))
         assert defaults.timezone == "Asia/Jakarta"
         assert defaults.version == 1
+        assert defaults.generation_config is not None
+        assert (
+            defaults.generation_config["default_pipeline_version"]
+            == "html_single_paper_v2"
+        )
 
         updated = await repository.update_settings(
             str(tenant_id),
@@ -114,6 +119,61 @@ async def test_asyncpg_settings_repository_supports_defaults_update_and_conflict
                 str(tenant_id),
                 str(user_id),
                 UserSettingsPatch(timezone="UTC", base_version=1),
+            )
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_asyncpg_settings_repository_persists_report_format_default(empty_db):
+    del empty_db
+    tenant_id, user_id = uuid4(), uuid4()
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        repository = AsyncpgSettingsRepository(pool)
+        await repository.get_settings(str(tenant_id), str(user_id))
+
+        selected = await repository.update_settings(
+            str(tenant_id),
+            str(user_id),
+            UserSettingsPatch(
+                generation_config={
+                    "min_reports": 1,
+                    "max_reports": 2,
+                    "default_pipeline_version": "prose_summary_v1",
+                },
+                base_version=1,
+            ),
+        )
+        assert selected.generation_config is not None
+        assert (
+            selected.generation_config["default_pipeline_version"]
+            == "prose_summary_v1"
+        )
+
+        # Patch lama tanpa key format wajib mempertahankan pilihan pengguna.
+        preserved = await repository.update_settings(
+            str(tenant_id),
+            str(user_id),
+            UserSettingsPatch(
+                generation_config={"min_reports": 1, "max_reports": 3},
+                base_version=2,
+            ),
+        )
+        assert preserved.generation_config is not None
+        assert (
+            preserved.generation_config["default_pipeline_version"]
+            == "prose_summary_v1"
+        )
+
+        with pytest.raises(ValueError):
+            await repository.update_settings(
+                str(tenant_id),
+                str(user_id),
+                UserSettingsPatch(
+                    generation_config={"default_pipeline_version": "unknown_v9"},
+                    base_version=3,
+                ),
             )
     finally:
         await pool.close()

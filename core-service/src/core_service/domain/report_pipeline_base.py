@@ -68,7 +68,7 @@ class ReportPipelineRepository(ABC):
         tenant_id: str,
         user_id: str,
         paper_id: UUID,
-        pipeline_version: str,
+        pipeline_version: str | None,
         idempotency_key: str,
         correlation_id: UUID,
     ) -> ReportGenerationSubmission:

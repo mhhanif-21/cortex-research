@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 import asyncpg
 
 from contracts.api.v1.papers import TriageRequest, TriageResult
+from core_service.infrastructure.report_format_settings import resolve_pipeline_version
 
 
 class TriageNotFoundError(ValueError):
@@ -140,7 +141,8 @@ class AsyncpgTriageRepository:
                 )
                 if action == "accept":
                     report_job_id = uuid4()
-                    business_key = f"report:html_single_paper_v2:{paper}"
+                    pipeline_version = await resolve_pipeline_version(conn, tenant, user, None)
+                    business_key = f"report:{pipeline_version}:{paper}"
                     accept_idempotency = f"triage-accept:{paper}"
                     await conn.execute(
                         """INSERT INTO job_queue (

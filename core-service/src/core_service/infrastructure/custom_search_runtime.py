@@ -131,6 +131,7 @@ class CustomSearchService:
         user_id: str,
         session_id: UUID,
         selected_candidate_ids: list[UUID],
+        pipeline_version: str | None,
         correlation_id: UUID,
         idempotency_key: str,
     ) -> CustomSearchGenerateResponse:
@@ -138,6 +139,7 @@ class CustomSearchService:
         gen, skip, papers = await self._repository.generate_reports(
             tenant_id=tenant_id, user_id=user_id,
             session_id=session_id, selected_candidate_ids=selected_candidate_ids,
+            pipeline_version=pipeline_version,
             correlation_id=correlation_id, idempotency_key=idempotency_key,
         )
         return CustomSearchGenerateResponse(

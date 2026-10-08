@@ -7,11 +7,16 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from contracts.api.v1.report_pipeline import (
-    PIPELINE_VERSION_HTML_SINGLE_PAPER_V2,
     ReportArtifactRead,
     ReportListItem,
     ReportPage,
     ReportPipelineStatus,
+)
+from contracts.report_formats import (
+    SUPPORTED_PIPELINE_VERSIONS,
+    format_label,
+    is_supported_pipeline_version,
+    pipeline_version_from_business_key,
 )
 from core_service.domain.report_cursor import decode_report_cursor, encode_report_cursor
 from core_service.domain.report_pipeline_base import (
@@ -49,15 +54,15 @@ class ReportAsyncpgReadMixin:
                           AND a.started_at < $5) AS attempts_today
                 FROM job_queue j
                 LEFT JOIN reports r ON r.job_id = j.job_id AND r.deleted_at IS NULL
-                LEFT JOIN papers p ON (
-                    (r.paper_id IS NOT NULL AND p.id = r.paper_id)
-                    OR (r.paper_id IS NULL AND j.business_key LIKE 'report:html_single_paper_v2:%' AND p.id = substring(j.business_key from 29)::uuid)
-                )
+                LEFT JOIN papers p ON (r.paper_id IS NOT NULL AND p.id = r.paper_id)
                 WHERE j.job_id = $1 AND j.tenant_id = $2 AND j.user_id = $3
                 """,
                 report_id, tenant_uuid, user_uuid, day_start, day_end,
             )
-        if row is None or row["pipeline_version"] not in {None, PIPELINE_VERSION_HTML_SINGLE_PAPER_V2}:
+        if row is None or (
+            row["pipeline_version"] is not None
+            and not is_supported_pipeline_version(str(row["pipeline_version"]))
+        ):
             raise ReportPipelineNotFoundError("report generation job not found")
         paper_id = row["paper_id"]
         if paper_id is None:
@@ -65,6 +70,9 @@ class ReportAsyncpgReadMixin:
                 paper_id = UUID(str(row["business_key"]).rsplit(":", 1)[-1])
             except (AttributeError, ValueError) as exc:
                 raise ReportPipelineNotFoundError("report generation job is invalid") from exc
+        pipeline_version = row["pipeline_version"] or pipeline_version_from_business_key(
+            str(row["business_key"])
+        )
 
         raw_status = str(row["status"])
         public_status = public_job_status(raw_status)
@@ -75,7 +83,7 @@ class ReportAsyncpgReadMixin:
         return ReportPipelineStatus(
             job_id=row["job_id"],
             paper_id=paper_id,
-            pipeline_version=PIPELINE_VERSION_HTML_SINGLE_PAPER_V2,
+            pipeline_version=pipeline_version,
             status=public_status,
             report_id=row["report_id"],
             failure_code=public_failure_code(row["error_reason"]),
@@ -100,18 +108,19 @@ class ReportAsyncpgReadMixin:
                 FROM reports r JOIN report_pipeline_artifacts a ON a.report_id = r.id
                 WHERE r.id = $1 AND r.tenant_id = $2 AND r.user_id = $3
                   AND r.deleted_at IS NULL AND r.status = 'report_ready'
-                  AND r.pipeline_version = $4
                 """,
-                report_id, UUID(tenant_id), UUID(user_id), PIPELINE_VERSION_HTML_SINGLE_PAPER_V2,
+                report_id, UUID(tenant_id), UUID(user_id),
             )
-        if row is None:
+        if row is None or not is_supported_pipeline_version(str(row["pipeline_version"])):
             raise ReportPipelineNotFoundError("report not found")
         signal = row["signal_json"]
         if isinstance(signal, str):
             signal = json.loads(signal)
         return ReportArtifactRead(
             report_id=row["id"], paper_id=row["paper_id"],
-            pipeline_version=row["pipeline_version"], markdown_content=row["content_markdown"],
+            pipeline_version=row["pipeline_version"],
+            format_label=format_label(str(row["pipeline_version"])),
+            markdown_content=row["content_markdown"],
             html_content=row["rendered_html"], rendered_html_hash=row["rendered_html_hash"],
             signal=signal if isinstance(signal, dict) else {}, generated_at=row["generated_at"],
         )
@@ -127,7 +136,7 @@ class ReportAsyncpgReadMixin:
         user_uuid = UUID(user_id)
 
         query = """
-            SELECT r.id, r.paper_id, r.status, r.content_markdown,
+            SELECT r.id, r.paper_id, r.status, r.pipeline_version, r.content_markdown,
                    r.generated_at, r.version,
                    p.title, COALESCE(p.authors, '[]'::jsonb) AS authors,
                    COALESCE((
@@ -158,10 +167,10 @@ class ReportAsyncpgReadMixin:
             WHERE r.tenant_id = $1 AND r.user_id = $2
               AND r.deleted_at IS NULL
               AND r.status = 'report_ready'
-              AND r.pipeline_version = $3
+              AND r.pipeline_version = ANY($3::text[])
               AND r.content_markdown IS NOT NULL
         """
-        args: list[object] = [tenant_uuid, user_uuid, PIPELINE_VERSION_HTML_SINGLE_PAPER_V2]
+        args: list[object] = [tenant_uuid, user_uuid, list(SUPPORTED_PIPELINE_VERSIONS)]
         if keyword:
             query += f" AND r.content_markdown ILIKE ${len(args)+1}\n"; args.append(f"%{keyword.strip()}%")
         if contribution_type:
@@ -191,6 +200,7 @@ class ReportAsyncpgReadMixin:
                 id=row["id"],
                 paper_id=row["paper_id"],
                 status=str(row["status"]),
+                pipeline_version=str(row["pipeline_version"]),
                 content_markdown=row["content_markdown"],
                 signal_refs=list(row["signal_refs"] or []),
                 title=str(row["title"]),

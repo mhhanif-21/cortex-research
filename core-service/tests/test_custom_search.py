@@ -47,6 +47,10 @@ async def test_custom_search_end_to_end():
         await clean(pool)
         tenant_id = str(uuid4())
         user_id = str(uuid4())
+        await pool.execute(
+            "INSERT INTO user_settings (id,tenant_id,user_id,timezone,fetch_time,notification_time,reminder_time,generation_config,personalization_config) VALUES ($1,$2,$3,'Asia/Jakarta','08:00','09:00','10:00','{\"default_pipeline_version\": \"aspect_matrix_v1\"}'::jsonb,'{}'::jsonb)",
+            uuid4(), UUID(tenant_id), UUID(user_id),
+        )
 
         # Setup 3 candidate papers:
         # Paper 1: has HTML
@@ -90,6 +94,7 @@ async def test_custom_search_end_to_end():
             user_id=user_id,
             session_id=session_id,
             selected_candidate_ids=[selected_id],
+            pipeline_version=None,
             correlation_id=uuid4(),
             idempotency_key="test_custom_gen_1",
         )
@@ -98,8 +103,12 @@ async def test_custom_search_end_to_end():
         assert len(gen_resp.generated_papers) == 1
 
         # Verify DB records
-        # Paper 1 in job_queue with status queued
+        # Paper 1 in job_queue with status queued, memakai format default pengaturan
         assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'") == 1
+        business_key = await pool.fetchval(
+            "SELECT business_key FROM job_queue WHERE job_type='report_generation_v2'"
+        )
+        assert business_key.startswith("report:aspect_matrix_v1:")
         # Paper 3 in exclusions with reason custom_search_skipped
         assert await pool.fetchval("SELECT count(*) FROM exclusions WHERE reason='custom_search_skipped'") == 1
 

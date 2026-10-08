@@ -104,6 +104,28 @@ async def test_accept_enqueues_single_report_job_reused_by_submit(pool):
 
 
 @pytest.mark.asyncio
+async def test_accept_uses_user_default_report_format(pool):
+    tenant, user = uuid4(), uuid4()
+    paper = await _paper(pool, tenant, user)
+    await pool.execute(
+        "INSERT INTO user_settings (id,tenant_id,user_id,timezone,fetch_time,notification_time,reminder_time,generation_config,personalization_config) VALUES ($1,$2,$3,'Asia/Jakarta','08:00','09:00','10:00','{\"default_pipeline_version\": \"critical_review_v1\"}'::jsonb,'{}'::jsonb)",
+        uuid4(), tenant, user,
+    )
+    now = datetime(2026, 8, 30, tzinfo=timezone.utc)
+    triage = AsyncpgTriageRepository(pool, str(uuid4()), now=lambda: now)
+
+    await triage.apply(
+        tenant_id=str(tenant), user_id=str(user), paper_id=str(paper),
+        request=TriageRequest(action="accept"), idempotency_key="accept-format", correlation_id=uuid4(),
+    )
+
+    key = await pool.fetchval(
+        "SELECT business_key FROM job_queue WHERE job_type='report_generation_v2'"
+    )
+    assert key == f"report:critical_review_v1:{paper}"
+
+
+@pytest.mark.asyncio
 async def test_triage_updates_daily_item_state_links_decision_and_undo_resets(pool):
     tenant, user = uuid4(), uuid4()
     paper = await _paper(pool, tenant, user)

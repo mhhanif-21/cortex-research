@@ -24,7 +24,7 @@ async def test_manual_id_url_revision_duplicate_quota_and_withdrawn():
         assert await pool.fetchval("SELECT count(*) FROM audit_log WHERE event_type='manual_arxiv_submitted'") == 1
         assert parse_arxiv_reference('2401.12345v2').revision=='v2'
         report_id = uuid4()
-        await pool.execute("INSERT INTO reports(id,tenant_id,user_id,paper_id,status,generated_at) VALUES($1,$2,$3,$4,'report_ready',now())", report_id, UUID(tenant), UUID(user), first.paper_id)
+        await pool.execute("INSERT INTO reports(id,tenant_id,user_id,paper_id,pipeline_version,status,generated_at) VALUES($1,$2,$3,$4,'html_single_paper_v2','report_ready',now())", report_id, UUID(tenant), UUID(user), first.paper_id)
         redirect = await service.submit(tenant_id=tenant,user_id=user,arxiv_input='2401.12345v3',idempotency_key='c'*16,withdrawn_confirmation=False,correlation_id=uuid4())
         assert redirect.outcome == 'redirect' and redirect.report_id == report_id
         await pool.execute("UPDATE job_queue SET status='failed'")
@@ -34,4 +34,20 @@ async def test_manual_id_url_revision_duplicate_quota_and_withdrawn():
         with pytest.raises(WithdrawnConfirmationRequired): await withdrawn.submit(tenant_id=tenant,user_id=user,arxiv_input='2601.12345',idempotency_key='e'*16,withdrawn_confirmation=False,correlation_id=uuid4())
         confirmed = await withdrawn.submit(tenant_id=tenant,user_id=user,arxiv_input='2601.12345',idempotency_key='f'*16,withdrawn_confirmation=True,correlation_id=uuid4())
         assert confirmed.outcome == 'queued'
+    finally: await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_manual_submit_honors_requested_pipeline_version():
+    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'])
+    try:
+        await clean(pool); tenant,user=job_args(); service=ManualArxivService(AsyncpgManualArxivRepository(pool,5),_Adapter())
+        result=await service.submit(tenant_id=tenant,user_id=user,arxiv_input='2701.11111',idempotency_key='g'*16,withdrawn_confirmation=False,pipeline_version='number_facts_v1',correlation_id=uuid4())
+        key=await pool.fetchval("SELECT business_key FROM job_queue WHERE job_id=$1", result.job_id)
+        assert key == f"report:number_facts_v1:{result.paper_id}"
+
+        # Format berbeda untuk paper yang sama diizinkan sebagai job terpisah.
+        other=await service.submit(tenant_id=tenant,user_id=user,arxiv_input='2701.11111',idempotency_key='h'*16,withdrawn_confirmation=False,pipeline_version='critical_review_v1',correlation_id=uuid4())
+        assert other.job_id != result.job_id
+        assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'")==2
     finally: await pool.close()

@@ -30,7 +30,11 @@ def _generation_config(value: dict[str, Any] | None, *, strict: bool = True) -> 
     if isinstance(value, str):
         value = json.loads(value)
     value = value or {"min_reports": MIN_REPORTS, "max_reports": MAX_REPORTS}
-    allowed_keys = {"min_reports", "max_reports"} if strict else {"category", "min_reports", "max_reports"}
+    allowed_keys = (
+        {"min_reports", "max_reports"}
+        if strict
+        else {"category", "min_reports", "max_reports", "default_pipeline_version"}
+    )
     if set(value).difference(allowed_keys):
         raise ValueError("generation config contains unsupported keys")
     minimum, maximum = value.get("min_reports", MIN_REPORTS), value.get("max_reports", MAX_REPORTS)

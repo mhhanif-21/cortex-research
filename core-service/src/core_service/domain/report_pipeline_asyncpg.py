@@ -17,6 +17,7 @@ from core_service.domain.report_pipeline_base import (
     report_business_key,
 )
 from core_service.domain.report_pipeline_helpers import public_job_status
+from core_service.infrastructure.report_format_settings import resolve_pipeline_version
 
 
 class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepository):
@@ -32,15 +33,18 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
         tenant_id: str,
         user_id: str,
         paper_id: UUID,
-        pipeline_version: str,
+        pipeline_version: str | None,
         idempotency_key: str,
         correlation_id: UUID,
     ) -> ReportGenerationSubmission:
         tenant_uuid = UUID(tenant_id)
         user_uuid = UUID(user_id)
-        business_key = report_business_key(pipeline_version, paper_id)
         async with self._pool.acquire() as conn:
             async with conn.transaction():
+                pipeline_version = await resolve_pipeline_version(
+                    conn, tenant_uuid, user_uuid, pipeline_version
+                )
+                business_key = report_business_key(pipeline_version, paper_id)
                 paper = await conn.fetchrow(
                     """
                     SELECT id, status
@@ -97,9 +101,19 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
                 paper_status = str(paper["status"])
                 if paper_status == "processing":
                     raise ReportPipelineConflictError("paper report generation is already in progress")
-                if paper_status == "report_ready":
-                    raise ReportPipelineConflictError("paper already has a committed report")
-                if paper_status not in {"accepted", "deferred", "report_failed"}:
+                committed = await conn.fetchval(
+                    """
+                    SELECT 1 FROM reports
+                    WHERE paper_id = $1 AND tenant_id = $2 AND user_id = $3
+                      AND pipeline_version = $4 AND deleted_at IS NULL
+                    """,
+                    paper_id, tenant_uuid, user_uuid, pipeline_version,
+                )
+                if committed:
+                    raise ReportPipelineConflictError(
+                        "paper already has a committed report for this format"
+                    )
+                if paper_status not in {"accepted", "deferred", "report_failed", "report_ready"}:
                     raise ReportPipelineConflictError(
                         f"paper status {paper_status} is not eligible for report generation"
                     )

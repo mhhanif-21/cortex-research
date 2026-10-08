@@ -29,6 +29,7 @@ async def preview_manual_arxiv(
             tenant_id=tenant_id,
             user_id=ctx.principal.user_id,
             arxiv_input=command.arxiv_input,
+            pipeline_version=command.pipeline_version,
         )
     except ArxivNotFoundError as exc: raise ApplicationError(code="not_found",message=str(exc),status_code=404) from exc
     except ManualArxivError as exc: raise ApplicationError(code="validation_error",message=str(exc),status_code=422) from exc
@@ -47,6 +48,7 @@ async def submit_manual_arxiv(
             arxiv_input=command.arxiv_input,
             idempotency_key=x_idempotency_key.strip(),
             withdrawn_confirmation=command.withdrawn_confirmation,
+            pipeline_version=command.pipeline_version,
             correlation_id=ctx.correlation_id,
         )
     except WithdrawnConfirmationRequired as exc: raise ApplicationError(code="withdrawn_confirmation_required",message=str(exc),status_code=409) from exc

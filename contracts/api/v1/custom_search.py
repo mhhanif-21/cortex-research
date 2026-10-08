@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import Field
 
 from .base import ApiContractModel, CONTRACT_VERSION
+from .report_pipeline import PipelineVersion
 
 
 class CustomSearchRequest(ApiContractModel):
@@ -51,6 +52,7 @@ class CustomSearchGenerateRequest(ApiContractModel):
 
     contract_version: Literal["core.v1"] = CONTRACT_VERSION
     selected_candidate_ids: list[UUID] = Field(min_length=1, max_length=10)
+    pipeline_version: PipelineVersion | None = None
 
 
 class CustomSearchGenerateResponse(ApiContractModel):

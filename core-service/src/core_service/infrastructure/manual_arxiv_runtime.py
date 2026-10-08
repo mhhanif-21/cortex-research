@@ -29,6 +29,7 @@ from contracts.arxiv import (
     WithdrawnConfirmationRequired,
     parse_arxiv_reference,
 )
+from core_service.infrastructure.report_format_settings import resolve_pipeline_version
 
 
 class ManualArxivResult(BaseModel):
@@ -54,7 +55,7 @@ class AsyncpgManualArxivRepository:
         if not 1 <= daily_limit <= 100:
             raise ValueError("MANUAL_REPORT_DAILY_QUOTA must be 1..100")
         self._pool, self._daily_limit = pool, daily_limit
-    async def submit(self, *, tenant_id: str, user_id: str, metadata: ArxivMetadata, idempotency_key: str, correlation_id: UUID) -> ManualArxivResult:
+    async def submit(self, *, tenant_id: str, user_id: str, metadata: ArxivMetadata, idempotency_key: str, pipeline_version: str | None, correlation_id: UUID) -> ManualArxivResult:
         tenant, user = UUID(tenant_id), UUID(user_id)
         async with self._pool.acquire() as conn:
             async with conn.transaction():
@@ -63,19 +64,23 @@ class AsyncpgManualArxivRepository:
                     str(tenant),
                     str(user),
                 )
+                pipeline_version = await resolve_pipeline_version(
+                    conn, tenant, user, pipeline_version
+                )
                 existing = await conn.fetchrow("""
                     SELECT p.id,
                            (SELECT r.id FROM reports r
                             WHERE r.paper_id=p.id AND r.status='report_ready' AND r.deleted_at IS NULL
+                              AND r.pipeline_version=$5
                             LIMIT 1) AS report_id
                     FROM papers p
                     WHERE p.tenant_id=$1 AND p.user_id=$2 AND p.arxiv_id=$3 AND p.source_revision=$4
                     FOR UPDATE
-                """, tenant,user,metadata.identifier,metadata.revision)
+                """, tenant,user,metadata.identifier,metadata.revision,pipeline_version)
                 if existing and existing["report_id"]:
                     return ManualArxivResult(outcome="redirect", paper_id=existing["id"], report_id=existing["report_id"], resolved_revision=metadata.revision, status="report_ready")
                 if existing:
-                    active = await conn.fetchrow("SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='report_generation_v2' AND business_key=$3 AND status IN ('queued','running','retryable') ORDER BY created_at DESC LIMIT 1 FOR UPDATE", tenant,user,f"report:html_single_paper_v2:{existing['id']}")
+                    active = await conn.fetchrow("SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='report_generation_v2' AND business_key=$3 AND status IN ('queued','running','retryable') ORDER BY created_at DESC LIMIT 1 FOR UPDATE", tenant,user,f"report:{pipeline_version}:{existing['id']}")
                     if active is not None:
                         return ManualArxivResult(outcome="queued",paper_id=existing["id"],job_id=active["job_id"],resolved_revision=metadata.revision,status=_normalize_public_status(str(active["status"])))
                 if metadata.withdrawn:
@@ -97,36 +102,40 @@ class AsyncpgManualArxivRepository:
                 await conn.execute("""INSERT INTO audit_log(id,tenant_id,user_id,event_type,entity_type,entity_id,reason,metadata,correlation_id) VALUES($1,$2,$3,'manual_arxiv_submitted','paper',$4,$5,$6::jsonb,$7)""",uuid4(),tenant,user,str(paper_id),action,json.dumps({"arxiv_id":metadata.identifier,"revision":metadata.revision}),correlation_id)
                 if deferred:
                     return ManualArxivResult(outcome="deferred",paper_id=paper_id,resolved_revision=metadata.revision,status="deferred")
-                job_id=uuid4(); key=f"report:html_single_paper_v2:{paper_id}"
+                job_id=uuid4(); key=f"report:{pipeline_version}:{paper_id}"
                 row=await conn.fetchrow("""INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,contract_version,status,correlation_id) VALUES($1,$2,$3,'report_generation_v2',$4,$5,'core.v1','queued',$6) ON CONFLICT(user_id,job_type,business_key,idempotency_key) DO UPDATE SET updated_at=job_queue.updated_at RETURNING job_id""",job_id,tenant,user,key,idempotency_key,correlation_id)
                 await conn.execute("INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units,correlation_id) VALUES($1,$2,$3,'manual-report-generation','gemini',CURRENT_DATE,1,$4)",uuid4(),tenant,user,correlation_id)
                 return ManualArxivResult(outcome="queued",paper_id=paper_id,job_id=row["job_id"],resolved_revision=metadata.revision,status="queued")
 
-    async def find_existing(self, *, tenant_id: str, user_id: str, identifier: str, revision: str) -> dict[str, Any] | None:
+    async def find_existing(self, *, tenant_id: str, user_id: str, identifier: str, revision: str, pipeline_version: str | None = None) -> dict[str, Any] | None:
         tenant, user = UUID(tenant_id), UUID(user_id)
         async with self._pool.acquire() as conn:
+            pipeline_version = await resolve_pipeline_version(
+                conn, tenant, user, pipeline_version
+            )
             row = await conn.fetchrow("""
                 SELECT p.id AS paper_id, p.status::text AS paper_status,
                        (SELECT r.id FROM reports r
                         WHERE r.paper_id = p.id AND r.status = 'report_ready' AND r.deleted_at IS NULL
+                          AND r.pipeline_version = $5
                         LIMIT 1) AS report_id,
                        (SELECT j.job_id FROM job_queue j
                         WHERE j.tenant_id = $1 AND j.user_id = $2
                           AND j.job_type = 'report_generation_v2'
-                          AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
+                          AND j.business_key = CONCAT('report:', $5, ':', p.id)
                           AND j.status IN ('queued', 'running', 'retryable')
                         ORDER BY j.created_at DESC LIMIT 1) AS job_id
                 FROM papers p
                 WHERE p.tenant_id = $1 AND p.user_id = $2 AND p.arxiv_id = $3 AND p.source_revision = $4
                 LIMIT 1
-            """, tenant, user, identifier, revision)
+            """, tenant, user, identifier, revision, pipeline_version)
             return dict(row) if row else None
 
 class ManualArxivService:
     def __init__(self, repository: AsyncpgManualArxivRepository, adapter: ArxivLiveMetadataAdapter) -> None:
         self._repository, self._adapter = repository, adapter
 
-    async def preview(self, *, tenant_id: str, user_id: str, arxiv_input: str) -> ManualArxivPreviewResponse:
+    async def preview(self, *, tenant_id: str, user_id: str, arxiv_input: str, pipeline_version: str | None = None) -> ManualArxivPreviewResponse:
         ref = parse_arxiv_reference(arxiv_input)
         metadata = await self._adapter.resolve(ref)
         has_html = True
@@ -139,6 +148,7 @@ class ManualArxivService:
             user_id=user_id,
             identifier=metadata.identifier,
             revision=metadata.revision,
+            pipeline_version=pipeline_version,
         )
         existing_status = "none"
         report_id = None
@@ -181,7 +191,7 @@ class ManualArxivService:
             message=message,
         )
 
-    async def submit(self, *, tenant_id:str,user_id:str,arxiv_input:str,idempotency_key:str,withdrawn_confirmation:bool,correlation_id:UUID)->ManualArxivResult:
+    async def submit(self, *, tenant_id:str,user_id:str,arxiv_input:str,idempotency_key:str,withdrawn_confirmation:bool,pipeline_version: str | None = None,correlation_id:UUID)->ManualArxivResult:
         ref = parse_arxiv_reference(arxiv_input)
         metadata = await self._adapter.resolve(ref)
         if hasattr(self._adapter, "check_html_availability"):
@@ -192,4 +202,4 @@ class ManualArxivService:
             raise WithdrawnConfirmationRequired("withdrawn paper requires explicit confirmation")
         if metadata.withdrawn:
             metadata=ArxivMetadata(**{**metadata.__dict__,"withdrawn":False})
-        return await self._repository.submit(tenant_id=tenant_id,user_id=user_id,metadata=metadata,idempotency_key=idempotency_key,correlation_id=correlation_id)
+        return await self._repository.submit(tenant_id=tenant_id,user_id=user_id,metadata=metadata,idempotency_key=idempotency_key,pipeline_version=pipeline_version,correlation_id=correlation_id)

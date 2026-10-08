@@ -73,6 +73,7 @@ async def generate_from_custom_search(
             user_id=context.principal.user_id,
             session_id=session_id,
             selected_candidate_ids=request.selected_candidate_ids,
+            pipeline_version=request.pipeline_version,
             correlation_id=context.correlation_id,
             idempotency_key=idempotency_key,
         )

@@ -13,6 +13,10 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from contracts.api.v1 import UserSettings, UserSettingsPatch
+from contracts.report_formats import (
+    PIPELINE_VERSION_SOURCE_READTHROUGH,
+    SUPPORTED_PIPELINE_VERSIONS,
+)
 from core_service.domain.settings_repository import ConflictError, SettingsRepository
 from core_service.infrastructure.daily_schedule_coordinator import sync_user_schedules
 
@@ -22,6 +26,7 @@ DEFAULT_FETCH_TIME = "08:00"
 DEFAULT_NOTIFICATION_TIME = "09:00"
 DEFAULT_REMINDER_TIME = "10:00"
 DEFAULT_CATEGORY = "machine-learning"
+DEFAULT_PIPELINE_VERSION = PIPELINE_VERSION_SOURCE_READTHROUGH
 
 
 def _parse_uuid(value: str, field_name: str) -> UUID:
@@ -64,13 +69,44 @@ def _json_object(value: Any) -> dict[str, Any] | None:
     return dict(value)
 
 
+def _validated_generation_config(value: Any) -> dict[str, Any] | None:
+    """Memvalidasi nilai generation_config dan format laporan default di dalamnya."""
+
+    config = _json_object(value)
+    if config is None:
+        return None
+    version = config.get("default_pipeline_version")
+    if version is not None and (
+        not isinstance(version, str) or version not in SUPPORTED_PIPELINE_VERSIONS
+    ):
+        raise ValueError("generation_config.default_pipeline_version is not supported")
+    return config
+
+
+def _with_default_pipeline_version(
+    config: dict[str, Any] | None, fallback: str
+) -> dict[str, Any] | None:
+    """Menambahkan format default bila belum tercatat pada baris lama."""
+
+    if config is None:
+        return None
+    resolved = dict(config)
+    resolved.setdefault("default_pipeline_version", fallback)
+    return resolved
+
+
 def _default_settings() -> UserSettings:
     return UserSettings(
         timezone=DEFAULT_TIMEZONE,
         fetch_time=DEFAULT_FETCH_TIME,
         notification_time=DEFAULT_NOTIFICATION_TIME,
         reminder_time=DEFAULT_REMINDER_TIME,
-        generation_config={"category": DEFAULT_CATEGORY, "min_reports": 1, "max_reports": 4},
+        generation_config={
+            "category": DEFAULT_CATEGORY,
+            "min_reports": 1,
+            "max_reports": 4,
+            "default_pipeline_version": DEFAULT_PIPELINE_VERSION,
+        },
         personalization_config={"training_help": True},
         version=1,
     )
@@ -82,7 +118,10 @@ def _settings_from_row(row: Any) -> UserSettings:
         fetch_time=_format_time(row["fetch_time"]),
         notification_time=_format_time(row["notification_time"]),
         reminder_time=_format_time(row["reminder_time"]),
-        generation_config=_json_object(row["generation_config"]),
+        generation_config=_with_default_pipeline_version(
+            _validated_generation_config(row["generation_config"]),
+            DEFAULT_PIPELINE_VERSION,
+        ),
         personalization_config=_json_object(row["personalization_config"]),
         version=int(row["version"]),
     )
@@ -134,7 +173,7 @@ class AsyncpgSettingsRepository(SettingsRepository):
                     _parse_hhmm(DEFAULT_FETCH_TIME, "fetch_time"),
                     _parse_hhmm(DEFAULT_NOTIFICATION_TIME, "notification_time"),
                     _parse_hhmm(DEFAULT_REMINDER_TIME, "reminder_time"),
-                    json.dumps({"category": DEFAULT_CATEGORY, "min_reports": 1, "max_reports": 4}),
+                    json.dumps({"category": DEFAULT_CATEGORY, "min_reports": 1, "max_reports": 4, "default_pipeline_version": DEFAULT_PIPELINE_VERSION}),
                     json.dumps({"training_help": True}),
                 )
                 row = await conn.fetchrow(
@@ -150,17 +189,24 @@ class AsyncpgSettingsRepository(SettingsRepository):
                 ):
                     raise ConflictError()
 
+                patch_generation = _validated_generation_config(patch.generation_config)
+                if patch_generation is None:
+                    next_generation = current.generation_config
+                else:
+                    # Format default dipertahankan bila patch lama belum mengirim key ini.
+                    current_version = (current.generation_config or {}).get(
+                        "default_pipeline_version", DEFAULT_PIPELINE_VERSION
+                    )
+                    patch_generation.setdefault("default_pipeline_version", current_version)
+                    next_generation = patch_generation
+
                 next_settings = UserSettings(
                     timezone=patch.timezone or current.timezone,
                     fetch_time=patch.fetch_time or current.fetch_time,
                     notification_time=patch.notification_time
                     or current.notification_time,
                     reminder_time=patch.reminder_time or current.reminder_time,
-                    generation_config=(
-                        patch.generation_config
-                        if patch.generation_config is not None
-                        else current.generation_config
-                    ),
+                    generation_config=next_generation,
                     personalization_config=(
                         patch.personalization_config
                         if patch.personalization_config is not None
@@ -215,5 +261,6 @@ __all__ = [
     "DEFAULT_CATEGORY",
     "DEFAULT_FETCH_TIME",
     "DEFAULT_NOTIFICATION_TIME",
+    "DEFAULT_PIPELINE_VERSION",
     "DEFAULT_TIMEZONE",
 ]

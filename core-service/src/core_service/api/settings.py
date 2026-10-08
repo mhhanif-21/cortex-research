@@ -57,6 +57,10 @@ async def update_settings(
             status_code=409, 
             details={"base_version": patch.base_version}
         )
+    except ValueError as exc:
+        raise ApplicationError(
+            code="validation_error", message=str(exc), status_code=422
+        ) from exc
 
 
 @router.get("/configuration", response_model=ConfigurationSnapshot)

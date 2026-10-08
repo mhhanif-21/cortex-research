@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from core_service.infrastructure.custom_search_errors import CustomSearchError
+from core_service.infrastructure.report_format_settings import resolve_pipeline_version
 
 
 class AsyncpgCustomSearchRepository:
@@ -97,6 +98,7 @@ class AsyncpgCustomSearchRepository:
         user_id: str,
         session_id: UUID,
         selected_candidate_ids: list[UUID],
+        pipeline_version: str | None,
         correlation_id: UUID,
         idempotency_key: str,
     ) -> tuple[int, int, list[dict]]:
@@ -125,6 +127,10 @@ class AsyncpgCustomSearchRepository:
                     raise CustomSearchError("Sesi pencarian tidak ditemukan.")
                 if session["status"] != "active":
                     raise CustomSearchError("Sesi pencarian sudah tidak aktif.")
+
+                pipeline_version = await resolve_pipeline_version(
+                    conn, tenant, user, pipeline_version
+                )
 
                 candidates = await conn.fetch("""
                     SELECT * FROM custom_search_candidates
@@ -180,7 +186,7 @@ class AsyncpgCustomSearchRepository:
 
                         # Job dijadwalkan bertahap 3 menit antar paper agar antrean stabil.
                         job_id = uuid4()
-                        job_key = f"report:html_single_paper_v2:{paper_id}"
+                        job_key = f"report:{pipeline_version}:{paper_id}"
                         ik = f"{idempotency_key}_{paper_id}"
                         delay_minutes = generated_count * 3
                         next_attempt_at = now + timedelta(minutes=delay_minutes)

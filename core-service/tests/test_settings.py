@@ -7,6 +7,7 @@ from core_service.domain.settings_repository import SettingsRepository, set_sett
 from contracts.api.v1 import UserSettings, UserSettingsPatch
 from contracts.auth import Principal, TenantScope, Role, MembershipStatus
 from core_service.api.dependencies import set_auth_deps, TokenVerifier, MembershipRepository, InvalidTokenError
+from contracts.report_formats import SUPPORTED_PIPELINE_VERSIONS
 
 app = create_app()
 
@@ -43,6 +44,10 @@ class FakeSettingsRepo(SettingsRepository):
         if patch.timezone: self.settings.timezone = patch.timezone
         if patch.fetch_time: self.settings.fetch_time = patch.fetch_time
         if patch.notification_time: self.settings.notification_time = patch.notification_time
+        if patch.generation_config is not None:
+            selected = patch.generation_config.get("default_pipeline_version")
+            if selected is not None and selected not in SUPPORTED_PIPELINE_VERSIONS:
+                raise ValueError("generation_config.default_pipeline_version is not supported")
         self.settings.version += 1
         return self.settings
 
@@ -88,3 +93,15 @@ def test_patch_conflict():
     )
     assert resp.status_code == 409
     assert resp.json()["error"]["code"] == "conflict"
+
+
+def test_patch_rejects_unknown_report_format_default():
+    set_settings_repo(FakeSettingsRepo())
+
+    resp = client.patch(
+        "/v1/settings",
+        headers={"X-Correlation-ID": str(uuid4()), "Idempotency-Key": str(uuid4()), "Authorization": "Bearer valid"},
+        json={"generation_config": {"default_pipeline_version": "unknown_v9"}, "base_version": 1},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "validation_error"

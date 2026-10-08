@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 from contracts.api.v1.base import JAKARTA_TIMEZONE
 from contracts.api.v1.owner_profile import OwnerProfileSeedManifest
+from contracts.report_formats import PIPELINE_VERSION_SOURCE_READTHROUGH
 
 
 # Kontrak memvalidasi goal, urutan kategori, dan slot aktif dalam satu deklarasi
@@ -22,7 +23,11 @@ OWNER_PROFILE_SEED = OwnerProfileSeedManifest()
 DEFAULT_TIMEZONE = JAKARTA_TIMEZONE
 DEFAULT_FETCH_TIME = time(8, 0)
 DEFAULT_NOTIFICATION_TIME = time(9, 0)
-DEFAULT_GENERATION_CONFIG = {"min_reports": 1, "max_reports": 4}
+DEFAULT_GENERATION_CONFIG = {
+    "min_reports": 1,
+    "max_reports": 4,
+    "default_pipeline_version": PIPELINE_VERSION_SOURCE_READTHROUGH,
+}
 DEFAULT_PERSONALIZATION_CONFIG = {"training_help": True}
 
 

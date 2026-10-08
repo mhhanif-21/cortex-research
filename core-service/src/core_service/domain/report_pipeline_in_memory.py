@@ -12,6 +12,7 @@ from contracts.api.v1.report_pipeline import (
     ReportPage,
     ReportPipelineStatus,
 )
+from contracts.report_formats import PIPELINE_VERSION_SOURCE_READTHROUGH
 from core_service.domain.report_cursor import decode_report_cursor, encode_report_cursor
 from core_service.domain.report_pipeline_base import (
     ReportPipelineNotFoundError,
@@ -34,10 +35,12 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
         tenant_id: str,
         user_id: str,
         paper_id: UUID,
-        pipeline_version: str,
+        pipeline_version: str | None,
         idempotency_key: str,
         correlation_id: UUID,
     ) -> ReportGenerationSubmission:
+        if pipeline_version is None:
+            pipeline_version = PIPELINE_VERSION_SOURCE_READTHROUGH
         key = (tenant_id, user_id, paper_id, pipeline_version, idempotency_key)
         existing = self._submissions.get(key)
         if existing is not None:
@@ -138,6 +141,7 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
                 id=report.report_id,
                 paper_id=report.paper_id,
                 status="report_ready",
+                pipeline_version=report.pipeline_version,
                 content_markdown=report.markdown_content,
                 title=report_title(report.markdown_content),
                 generated_at=report.generated_at,

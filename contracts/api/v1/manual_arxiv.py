@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import Field, field_validator
 
 from .base import ApiContractModel, CONTRACT_VERSION
+from .report_pipeline import PipelineVersion
 
 
 class ManualArxivSubmission(ApiContractModel):
@@ -42,6 +43,7 @@ class ManualArxivRequest(ApiContractModel):
     contract_version: Literal["core.v1"] = CONTRACT_VERSION
     arxiv_input: str = Field(min_length=5, max_length=256)
     withdrawn_confirmation: bool = False
+    pipeline_version: PipelineVersion | None = None
 
     @field_validator("arxiv_input")
     @classmethod
@@ -63,6 +65,7 @@ class ManualArxivPreviewRequest(ApiContractModel):
 
     contract_version: Literal["core.v1"] = CONTRACT_VERSION
     arxiv_input: str = Field(min_length=5, max_length=256)
+    pipeline_version: PipelineVersion | None = None
 
     @field_validator("arxiv_input")
     @classmethod
