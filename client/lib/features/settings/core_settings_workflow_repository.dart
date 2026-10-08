@@ -73,6 +73,7 @@ class CoreSettingsWorkflowRepository {
     required int minReports,
     required int maxReports,
     required bool trainingHelp,
+    required String defaultPipelineVersion,
   }) {
     return _sendVoid(
       ApiCommand<Object?>(
@@ -86,6 +87,7 @@ class CoreSettingsWorkflowRepository {
           minReports: minReports,
           maxReports: maxReports,
           trainingHelp: trainingHelp,
+          defaultPipelineVersion: defaultPipelineVersion,
         ),
       ),
       'Pengaturan belum tersimpan.',

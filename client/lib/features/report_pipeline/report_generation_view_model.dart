@@ -21,7 +21,7 @@ enum ReportGenerationViewStatus {
 class ReportGenerationViewState {
   const ReportGenerationViewState({
     this.status = ReportGenerationViewStatus.ready,
-    this.message = 'Siap membuat report versi v2.',
+    this.message = 'Siap membuat laporan.',
     this.job,
     this.isRefreshing = false,
     this.lastRefreshedAt,
@@ -59,18 +59,25 @@ class ReportGenerationViewModel extends ChangeNotifier {
     required ReportRequestMetadataFactory metadataFactory,
     ReportIdempotencyKeyFactory? idempotencyKeyFactory,
     ReportGenerationState? initialJob,
+    this.pipelineVersion,
   }) : _api = api,
        _metadataFactory = metadataFactory,
        _idempotencyKeyFactory = idempotencyKeyFactory ?? _defaultIdempotencyKey,
        state = _initialState(initialJob);
 
   final String paperId;
+  final String? pipelineVersion;
   final ReportPipelineApi _api;
   final ReportRequestMetadataFactory _metadataFactory;
   final ReportIdempotencyKeyFactory _idempotencyKeyFactory;
   ReportGenerationViewState state;
   String? _idempotencyKey;
   bool _isPolling = false;
+
+  String get _formatLabel =>
+      pipelineVersion == null
+          ? 'format default'
+          : (reportFormatLabels[pipelineVersion] ?? pipelineVersion!);
 
   Future<void> submit() async {
     if (state.status == ReportGenerationViewStatus.submitting ||
@@ -80,7 +87,7 @@ class ReportGenerationViewModel extends ChangeNotifier {
     _set(
       ReportGenerationViewState(
         status: ReportGenerationViewStatus.submitting,
-        message: 'Mengirim request report v2...',
+        message: 'Mengirim permintaan laporan $_formatLabel...',
         job: state.job,
         lastRefreshedAt: state.lastRefreshedAt,
       ),
@@ -89,6 +96,7 @@ class ReportGenerationViewModel extends ChangeNotifier {
     final result = await _api.submit(
       paperId: paperId,
       metadata: _metadataFactory(idempotencyKey: _idempotencyKey),
+      pipelineVersion: pipelineVersion,
     );
     if (!result.isSuccess || result.value == null) {
       _set(

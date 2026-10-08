@@ -133,9 +133,8 @@ extension _ReaderScreenHelpers on _ReaderScreenState {
   }
 
   String _humanizePipelineVersion(String v) => switch (v) {
-        'html_single_paper_v2' => 'HTML Analysis v2',
         'legacy' => 'Legacy',
-        _ => v,
+        _ => reportFormatLabels[v] ?? v,
       };
 
   String _humanizeTheme(ReaderTheme t) => switch (t) {

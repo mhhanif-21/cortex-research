@@ -39,6 +39,7 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
   libraryHandler;
 
   final List<String> submittedPaperIds = <String>[];
+  final List<String> submittedPipelineVersions = <String>[];
   final List<String> polledJobIds = <String>[];
   final List<String> retriedJobIds = <String>[];
   final List<String> readReportIds = <String>[];
@@ -48,8 +49,10 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
   Future<ApiResult<ReportGenerationSubmission>> submit({
     required String paperId,
     required ApiRequestMetadata metadata,
+    String? pipelineVersion,
   }) async {
     submittedPaperIds.add(paperId);
+    submittedPipelineVersions.add(pipelineVersion ?? htmlSinglePaperV2);
     if (submitHandler != null) return submitHandler!(paperId, metadata);
     return ApiResult<ReportGenerationSubmission>.failure(
       ApiError.fromStatusCode(503),

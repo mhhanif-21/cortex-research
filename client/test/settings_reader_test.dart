@@ -59,6 +59,7 @@ void main() {
     final data = await repository.load();
 
     expect(data.settings.fetchTime, '07:00');
+    expect(data.settings.defaultPipelineVersion, proseSummaryV1);
     expect(data.configuration.currentGoal, 'Server-owned goal');
     expect(data.configuration.limits.maxTopics, 2);
     expect(data.modelRoutes.map((route) => route.routeKey).toList(), _routeKeys);
@@ -72,6 +73,7 @@ void main() {
       minReports: 2,
       maxReports: 3,
       trainingHelp: false,
+      defaultPipelineVersion: proseSummaryV1,
     );
     await repository.saveModelRoute(data.modelRoutes.singleWhere(
       (route) => route.routeKey == 'report.write',
@@ -88,6 +90,7 @@ void main() {
       'generation_config': <String, Object?>{
         'min_reports': 2,
         'max_reports': 3,
+        'default_pipeline_version': 'prose_summary_v1',
       },
       'personalization_config': <String, Object?>{'training_help': false},
       'base_version': 7,
@@ -134,6 +137,7 @@ void main() {
         minReports: 1,
         maxReports: 4,
         trainingHelp: true,
+        defaultPipelineVersion: htmlSinglePaperV2,
       ),
       throwsA(
         isA<SettingsWorkflowFailure>()
@@ -330,6 +334,29 @@ void main() {
     viewModel.dispose();
   });
 
+  test('non-HTML format report presents markdown, label, and no figures', () {
+    final artifact = ReportArtifactRead(
+      reportId: _reportId,
+      paperId: 'paper-format',
+      pipelineVersion: proseSummaryV1,
+      formatLabel: 'Prose Summary',
+      markdownContent: '# Ringkasan Prosa\n\nIsi ringkasan.',
+      htmlContent: null,
+      renderedHtmlHash: null,
+      signal: const <String, Object?>{},
+      generatedAt: DateTime.utc(2026, 8, 31),
+    );
+
+    final presentation = V2ReportPresentation.fromArtifact(artifact: artifact);
+
+    expect(presentation.pipelineVersion, proseSummaryV1);
+    expect(presentation.authors, 'Prose Summary');
+    expect(presentation.title, 'Ringkasan Prosa');
+    expect(presentation.markdown, contains('Isi ringkasan.'));
+    expect(presentation.figures, isEmpty);
+    expect(presentation.offlineMathAvailable, isFalse);
+  });
+
   test('production composition binds Core adapters and no local reader preference port', () {
     final runtime = File('lib/core/runtime/production_client_runtime.dart').readAsStringSync();
 
@@ -367,6 +394,7 @@ Map<String, Object?> _settingsPayload() => <String, Object?>{
   'generation_config': <String, Object?>{
     'min_reports': 1,
     'max_reports': 4,
+    'default_pipeline_version': 'prose_summary_v1',
   },
   'personalization_config': <String, Object?>{'training_help': true},
   'version': 7,

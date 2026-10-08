@@ -12,6 +12,7 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../report_pipeline/report_pipeline_models.dart';
 import 'reader_models.dart';
 import 'reader_preferences.dart';
 import 'reader_view_model.dart';

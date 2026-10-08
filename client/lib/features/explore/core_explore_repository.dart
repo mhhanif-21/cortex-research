@@ -70,6 +70,7 @@ class CoreExploreRepository {
   Future<ExploreGenerateResult> generate({
     required String sessionId,
     required List<String> candidateIds,
+    required String pipelineVersion,
   }) async {
     final key = newIdempotencyKey('custom-search');
     final meta = _metadataFactory(idempotencyKey: key).copyWith(
@@ -81,6 +82,7 @@ class CoreExploreRepository {
         metadata: meta,
         body: <String, Object?>{
           'selected_candidate_ids': candidateIds,
+          'pipeline_version': pipelineVersion,
         },
       ),
     );

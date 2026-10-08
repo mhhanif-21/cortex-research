@@ -3,6 +3,7 @@
 // explicit user edit; no release default is fabricated by this feature.
 
 import '../../core/api/api_models.dart';
+import '../report_pipeline/report_pipeline_models.dart';
 
 class SettingsWorkflowFailure implements Exception {
   const SettingsWorkflowFailure(this.message, {this.kind});
@@ -38,6 +39,9 @@ class ServerSettings {
   int get minReports => generationConfig['min_reports'] as int;
   int get maxReports => generationConfig['max_reports'] as int;
   bool get trainingHelp => personalizationConfig['training_help'] as bool;
+  String get defaultPipelineVersion =>
+      (generationConfig['default_pipeline_version'] as String?) ??
+      htmlSinglePaperV2;
 
   Map<String, Object?> toPatch({
     required String fetchTime,
@@ -46,6 +50,7 @@ class ServerSettings {
     required int minReports,
     required int maxReports,
     required bool trainingHelp,
+    required String defaultPipelineVersion,
   }) {
     return <String, Object?>{
       'timezone': timezone,
@@ -56,6 +61,7 @@ class ServerSettings {
         ...generationConfig,
         'min_reports': minReports,
         'max_reports': maxReports,
+        'default_pipeline_version': defaultPipelineVersion,
       },
       'personalization_config': <String, Object?>{
         ...personalizationConfig,

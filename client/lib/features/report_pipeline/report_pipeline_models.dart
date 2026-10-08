@@ -3,6 +3,26 @@
 // provider attempt artifacts that are not public report-reader data.
 
 const htmlSinglePaperV2 = 'html_single_paper_v2';
+const proseSummaryV1 = 'prose_summary_v1';
+const aspectMatrixV1 = 'aspect_matrix_v1';
+const numberFactsV1 = 'number_facts_v1';
+const criticalReviewV1 = 'critical_review_v1';
+
+const supportedPipelineVersions = <String>{
+  htmlSinglePaperV2,
+  proseSummaryV1,
+  aspectMatrixV1,
+  numberFactsV1,
+  criticalReviewV1,
+};
+
+const reportFormatLabels = <String, String>{
+  htmlSinglePaperV2: 'Source Readthrough',
+  proseSummaryV1: 'Prose Summary',
+  aspectMatrixV1: 'Aspect Matrix',
+  numberFactsV1: 'Number Facts',
+  criticalReviewV1: 'Critical Review',
+};
 
 enum ReportGenerationStatus { queued, running, retryable, succeeded, failed }
 
@@ -64,9 +84,10 @@ class ReportArtifactRead {
     required this.paperId,
     required this.pipelineVersion,
     required this.markdownContent,
-    required this.htmlContent,
-    required this.renderedHtmlHash,
-    required this.signal,
+    this.formatLabel,
+    this.htmlContent,
+    this.renderedHtmlHash,
+    this.signal = const <String, Object?>{},
     required this.generatedAt,
   });
 
@@ -74,8 +95,9 @@ class ReportArtifactRead {
   final String paperId;
   final String pipelineVersion;
   final String markdownContent;
-  final String htmlContent;
-  final String renderedHtmlHash;
+  final String? formatLabel;
+  final String? htmlContent;
+  final String? renderedHtmlHash;
   final Map<String, Object?> signal;
   final DateTime generatedAt;
 }

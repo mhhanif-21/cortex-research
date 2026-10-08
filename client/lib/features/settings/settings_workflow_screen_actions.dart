@@ -28,6 +28,7 @@ extension _SettingsActions on _CoreSettingsWorkflowScreenState {
         minReports: minimum,
         maxReports: maximum,
         trainingHelp: _trainingHelp,
+        defaultPipelineVersion: _defaultPipelineVersion,
       ),
     );
   }

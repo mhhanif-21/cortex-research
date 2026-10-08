@@ -16,6 +16,7 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
   bool _busy = false;
   bool _needsConfirmation = false;
   String _message = '';
+  String _pipelineVersion = htmlSinglePaperV2;
 
   @override
   void dispose() {
@@ -34,7 +35,10 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
       _message = 'Memeriksa ketersediaan paper & sumber dokumen...';
     });
 
-    final previewResult = await widget.repository.previewManualArxiv(input: text);
+    final previewResult = await widget.repository.previewManualArxiv(
+      input: text,
+      pipelineVersion: _pipelineVersion,
+    );
     if (!mounted) return;
 
     if (!previewResult.isReady || previewResult.value == null) {
@@ -352,6 +356,7 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
     final result = await widget.repository.submitManualArxiv(
       input: _input.text,
       withdrawnConfirmation: confirmed,
+      pipelineVersion: _pipelineVersion,
     );
     if (!mounted) return;
     if (result.state == CoreWorkflowState.conflict && !confirmed) {
@@ -395,6 +400,29 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
             hintText: '2401.12345 atau https://arxiv.org/abs/2401.12345',
             border: OutlineInputBorder(),
           ),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          key: const ValueKey('manual-arxiv-format'),
+          isExpanded: true,
+          value: _pipelineVersion,
+          decoration: const InputDecoration(
+            labelText: 'Format laporan',
+            border: OutlineInputBorder(),
+          ),
+          items: supportedPipelineVersions
+              .map(
+                (version) => DropdownMenuItem<String>(
+                  value: version,
+                  child: Text(reportFormatLabels[version] ?? version),
+                ),
+              )
+              .toList(growable: false),
+          onChanged: _busy
+              ? null
+              : (value) {
+                  if (value != null) setState(() => _pipelineVersion = value);
+                },
         ),
         const SizedBox(height: 12),
         if (_busy) ...[

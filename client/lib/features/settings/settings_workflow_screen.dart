@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../reader/reader_models.dart';
 import '../reader/reader_preferences.dart';
+import '../report_pipeline/report_pipeline_models.dart';
 import 'core_settings_workflow_repository.dart';
 import 'model_artifact_picker.dart';
 import 'settings_workflow_models.dart';
@@ -55,6 +56,7 @@ class _CoreSettingsWorkflowScreenState
   bool _loading = true;
   bool _saving = false;
   bool _trainingHelp = false;
+  String _defaultPipelineVersion = htmlSinglePaperV2;
   List<String> _topicIds = <String>[];
   final Set<String> _planCategoryIds = <String>{};
   final Map<String, GeminiRouteConfiguration> _routeEdits =
@@ -114,6 +116,8 @@ class _CoreSettingsWorkflowScreenState
         _planMinimum.text = '${data.configuration.limits.minReports}';
         _planMaximum.text = '${data.configuration.limits.maxReports}';
         _trainingHelp = data.settings.trainingHelp;
+    _defaultPipelineVersion = data.settings.defaultPipelineVersion;
+        _defaultPipelineVersion = data.settings.defaultPipelineVersion;
         _topicIds = data.configuration.topicSlots
             .map((slot) => slot.categoryId)
             .toList(growable: false);
@@ -252,6 +256,8 @@ class _CoreSettingsWorkflowScreenState
             'Maksimum laporan (${data.configuration.limits.minReports}-${data.configuration.limits.maxReports})',
             'settings-max-reports',
           ),
+          const SizedBox(height: 12),
+          _reportFormatDropdown(),
           SwitchListTile(
             key: const ValueKey('settings-training-help-toggle'),
             contentPadding: EdgeInsets.zero,
@@ -372,5 +378,30 @@ class _CoreSettingsWorkflowScreenState
     enabled: !_saving,
     keyboardType: TextInputType.number,
     decoration: InputDecoration(labelText: label),
+  );
+
+  // Pemilih format laporan default yang dipakai pada pembuatan otomatis harian.
+  Widget _reportFormatDropdown() => DropdownButtonFormField<String>(
+    key: const ValueKey('settings-default-format'),
+    isExpanded: true,
+    initialValue: supportedPipelineVersions.contains(_defaultPipelineVersion)
+        ? _defaultPipelineVersion
+        : htmlSinglePaperV2,
+    decoration: const InputDecoration(labelText: 'Format laporan default'),
+    items: supportedPipelineVersions
+        .map(
+          (version) => DropdownMenuItem<String>(
+            value: version,
+            child: Text(reportFormatLabels[version] ?? version),
+          ),
+        )
+        .toList(growable: false),
+    onChanged: _saving
+        ? null
+        : (value) {
+            if (value != null) {
+              setState(() => _defaultPipelineVersion = value);
+            }
+          },
   );
 }

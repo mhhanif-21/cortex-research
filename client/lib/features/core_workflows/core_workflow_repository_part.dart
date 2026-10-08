@@ -134,6 +134,7 @@ class CoreWorkflowRepository {
 
   Future<CoreWorkflowResult<ManualArxivPreview>> previewManualArxiv({
     required String input,
+    required String pipelineVersion,
   }) async {
     final normalized = input.trim();
     if (!_isArxivReference(normalized)) {
@@ -151,6 +152,7 @@ class CoreWorkflowRepository {
         metadata: _metadataFactory(),
         body: <String, Object?>{
           'arxiv_input': normalized,
+          'pipeline_version': pipelineVersion,
         },
       ),
     );
@@ -189,6 +191,7 @@ class CoreWorkflowRepository {
   Future<CoreWorkflowResult<ManualArxivOutcome>> submitManualArxiv({
     required String input,
     required bool withdrawnConfirmation,
+    required String pipelineVersion,
   }) async {
     final normalized = input.trim();
     if (!_isArxivReference(normalized)) {
@@ -209,6 +212,7 @@ class CoreWorkflowRepository {
         body: <String, Object?>{
           'arxiv_input': normalized,
           'withdrawn_confirmation': withdrawnConfirmation,
+          'pipeline_version': pipelineVersion,
         },
       ),
     );

@@ -8,6 +8,7 @@ import '../../core/navigation/app_routes.dart';
 import '../../core/widgets/status_view.dart';
 import '../notifications/notification_deeplink.dart';
 import '../notifications/notification_models.dart';
+import '../report_pipeline/report_pipeline_models.dart';
 import 'core_workflow_repository.dart';
 
 part 'core_workflow_screens_manual_arxiv.dart';

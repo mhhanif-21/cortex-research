@@ -18,7 +18,7 @@ void main() {
   );
 
   test(
-    'Core adapter submits v2-only payload with Core idempotency header',
+    'Core adapter submits default-format payload with Core idempotency header',
     () async {
       final client = FakeCoreApiClient();
       client.respondWith<Object?>(
@@ -43,12 +43,57 @@ void main() {
         client.requests.single.headers['X-Idempotency-Key'],
         metadata.idempotencyKey,
       );
-      expect(client.requests.single.body, <String, Object?>{
-        'paper_id': paperId,
-        'pipeline_version': htmlSinglePaperV2,
-      });
+      // Format null diserahkan ke Core; body tidak memaksa pipeline_version.
+      expect(client.requests.single.body, <String, Object?>{'paper_id': paperId});
     },
   );
+
+  test('Core adapter submits and reads a non-v2 format safely', () async {
+    final client = FakeCoreApiClient();
+    client.respondWith<Object?>(
+      '/v1/reports/generate',
+      ApiResult<Object?>.success(<String, Object?>{
+        'job_id': jobId,
+        'paper_id': paperId,
+        'pipeline_version': proseSummaryV1,
+        'status': 'queued',
+        'idempotency_key': 'report-v2-idempotency-001',
+      }),
+    );
+    client.respondWith<Object?>(
+      '/v1/reports/$reportId',
+      ApiResult<Object?>.success(<String, Object?>{
+        'report_id': reportId,
+        'paper_id': paperId,
+        'pipeline_version': proseSummaryV1,
+        'format_label': 'Prose Summary',
+        'markdown_content': '# Prose',
+        'signal': <String, Object?>{},
+        'generated_at': '2026-08-27T00:00:00Z',
+      }),
+    );
+
+    final api = CoreReportPipelineApi(client: client);
+    final submitted = await api.submit(
+      paperId: paperId,
+      metadata: metadata,
+      pipelineVersion: proseSummaryV1,
+    );
+    final report = await api.getReport(reportId: reportId, metadata: metadata);
+
+    expect(submitted.isSuccess, isTrue);
+    expect(submitted.value?.pipelineVersion, proseSummaryV1);
+    expect(
+      client.requests.first.body,
+      <String, Object?>{
+        'paper_id': paperId,
+        'pipeline_version': proseSummaryV1,
+      },
+    );
+    expect(report.isSuccess, isTrue);
+    expect(report.value?.formatLabel, 'Prose Summary');
+    expect(report.value?.htmlContent, isNull);
+  });
 
   test('Core adapter rejects malformed or non-v2 report data safely', () async {
     final client = FakeCoreApiClient();

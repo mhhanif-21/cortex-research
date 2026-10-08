@@ -14,6 +14,7 @@ abstract interface class ReportPipelineApi {
   Future<ApiResult<ReportGenerationSubmission>> submit({
     required String paperId,
     required ApiRequestMetadata metadata,
+    String? pipelineVersion,
   });
 
   Future<ApiResult<ReportGenerationState>> getStatus({
@@ -79,21 +80,24 @@ class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
   Future<ApiResult<ReportGenerationSubmission>> submit({
     required String paperId,
     required ApiRequestMetadata metadata,
+    String? pipelineVersion,
   }) async {
     if (!_isUuid(paperId) ||
+        (pipelineVersion != null &&
+            !supportedPipelineVersions.contains(pipelineVersion)) ||
         !_hasValidIdempotencyKey(metadata.idempotencyKey)) {
       return ApiResult<ReportGenerationSubmission>.failure(
         ApiError.fromStatusCode(422),
       );
     }
+    final body = <String, Object?>{'paper_id': paperId};
+    // Format null diserahkan ke Core agar memakai format default pengaturan.
+    if (pipelineVersion != null) body['pipeline_version'] = pipelineVersion;
     final result = await _client.send<Object?>(
       ApiCommand<Object?>(
         path: '/v1/reports/generate',
         metadata: metadata,
-        body: <String, Object?>{
-          'paper_id': paperId,
-          'pipeline_version': htmlSinglePaperV2,
-        },
+        body: body,
       ),
     );
     return _decode(result, _submissionFromJson);
@@ -234,7 +238,9 @@ ApiResult<T> _validationFailure<T>() =>
 
 ReportGenerationSubmission _submissionFromJson(Map<String, Object?> value) {
   final pipelineVersion = _requiredString(value, 'pipeline_version');
-  if (pipelineVersion != htmlSinglePaperV2) throw const FormatException();
+  if (!supportedPipelineVersions.contains(pipelineVersion)) {
+    throw const FormatException();
+  }
   return ReportGenerationSubmission(
     jobId: _uuid(value, 'job_id'),
     paperId: _uuid(value, 'paper_id'),
@@ -245,7 +251,9 @@ ReportGenerationSubmission _submissionFromJson(Map<String, Object?> value) {
 
 ReportGenerationState _statusFromJson(Map<String, Object?> value) {
   final pipelineVersion = _requiredString(value, 'pipeline_version');
-  if (pipelineVersion != htmlSinglePaperV2) throw const FormatException();
+  if (!supportedPipelineVersions.contains(pipelineVersion)) {
+    throw const FormatException();
+  }
   final reportId = _optionalUuid(value, 'report_id');
   final failureCode = _optionalString(value, 'failure_code');
   final nextAttemptAt = _optionalTimestamp(value, 'next_attempt_at');
@@ -279,19 +287,25 @@ ReportGenerationState _statusFromJson(Map<String, Object?> value) {
 
 ReportArtifactRead _reportFromJson(Map<String, Object?> value) {
   final pipelineVersion = _requiredString(value, 'pipeline_version');
-  final hash = _requiredString(value, 'rendered_html_hash');
-  if (pipelineVersion != htmlSinglePaperV2 ||
-      !RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(hash)) {
+  if (!supportedPipelineVersions.contains(pipelineVersion)) {
+    throw const FormatException();
+  }
+  final hash = _optionalString(value, 'rendered_html_hash');
+  if (hash != null && !RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(hash)) {
     throw const FormatException();
   }
   return ReportArtifactRead(
     reportId: _uuid(value, 'report_id'),
     paperId: _uuid(value, 'paper_id'),
     pipelineVersion: pipelineVersion,
+    formatLabel:
+        _optionalString(value, 'format_label') ?? reportFormatLabels[pipelineVersion],
     markdownContent: _requiredString(value, 'markdown_content'),
-    htmlContent: _requiredString(value, 'html_content'),
+    htmlContent: _optionalString(value, 'html_content'),
     renderedHtmlHash: hash,
-    signal: _objectMap(value['signal']),
+    signal: value['signal'] is Map
+        ? _objectMap(value['signal'])
+        : const <String, Object?>{},
     generatedAt: _timestamp(value, 'generated_at'),
   );
 }

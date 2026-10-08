@@ -14,13 +14,14 @@ class V2ReportPresentation {
   }) {
     final title = _titleFromMarkdown(artifact.markdownContent);
     final figures = _figuresFromHtml(
-      artifact.htmlContent,
+      artifact.htmlContent ?? '',
       reportId: artifact.reportId,
     );
     return ReaderReport(
       id: artifact.reportId,
       title: title,
-      authors: 'Report sumber tunggal · ${artifact.pipelineVersion}',
+      authors:
+          '${artifact.formatLabel ?? reportFormatLabels[artifact.pipelineVersion] ?? artifact.pipelineVersion}',
       markdown: artifact.markdownContent,
       sourceUri: '',
       pdfUri: '',
@@ -31,7 +32,7 @@ class V2ReportPresentation {
       signal: artifact.signal,
       assetBaseUri: assetBaseUri,
       assetRequestHeaders: assetRequestHeaders,
-      offlineMathAvailable: artifact.htmlContent.contains(
+      offlineMathAvailable: (artifact.htmlContent ?? '').contains(
         'data-katex-runtime="offline-static-v1"',
       ),
     );

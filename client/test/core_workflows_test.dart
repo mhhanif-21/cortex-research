@@ -37,6 +37,7 @@ void main() {
     final result = await repository.submitManualArxiv(
       input: '2401.12345',
       withdrawnConfirmation: false,
+      pipelineVersion: 'html_single_paper_v2',
     );
 
     expect(result.isReady, isTrue);
@@ -47,6 +48,7 @@ void main() {
     expect(request.body, <String, Object?>{
       'arxiv_input': '2401.12345',
       'withdrawn_confirmation': false,
+      'pipeline_version': 'html_single_paper_v2',
     });
   });
 
@@ -93,6 +95,7 @@ void main() {
     final result = await repository.submitManualArxiv(
       input: '2401.12345',
       withdrawnConfirmation: false,
+      pipelineVersion: 'html_single_paper_v2',
     );
 
     expect(result.state, CoreWorkflowState.validation);

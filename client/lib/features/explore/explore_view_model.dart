@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'core_explore_repository.dart';
 import 'explore_models.dart';
+import '../report_pipeline/report_pipeline_models.dart';
 
 class ExploreViewModel extends ChangeNotifier {
   ExploreViewModel({required CoreExploreRepository repository}) : _repository = repository;
@@ -24,6 +25,14 @@ class ExploreViewModel extends ChangeNotifier {
 
   String? lastCategoryKey;
   int lastMaxResults = 10;
+
+  String selectedPipelineVersion = htmlSinglePaperV2;
+
+  void selectPipelineVersion(String pipelineVersion) {
+    if (!supportedPipelineVersions.contains(pipelineVersion)) return;
+    selectedPipelineVersion = pipelineVersion;
+    notifyListeners();
+  }
 
   void toggleCandidate(String candidateId) {
     if (_selectedIds.contains(candidateId)) {
@@ -73,6 +82,7 @@ class ExploreViewModel extends ChangeNotifier {
       final result = await _repository.generate(
         sessionId: _searchResult!.sessionId,
         candidateIds: _selectedIds.toList(),
+        pipelineVersion: selectedPipelineVersion,
       );
       _generateResult = result;
       _state = ExploreScreenState.generated;

@@ -158,31 +158,63 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
         Container(
           color: AppColors.surface,
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              OutlinedButton(
-                onPressed: () {
-                  _selectedCategory = widget.viewModel.lastCategoryKey;
-                  _maxResults = widget.viewModel.lastMaxResults.toDouble();
-                  widget.viewModel.resetToForm();
-                  setState(() => _showCategoryForm = true);
-                },
-                child: const Text('Search again'),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: selectedCount > 0
-                      ? widget.viewModel.generateSelected
-                      : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.copper,
-                    foregroundColor: AppColors.onCopper,
-                    disabledBackgroundColor: AppColors.surface2,
-                    disabledForegroundColor: AppColors.inkFaint,
-                  ),
-                  child: Text('Create Report ($selectedCount papers)'),
+              _SectionLabel('Report format'),
+              const SizedBox(height: 6),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('explore-format-dropdown'),
+                isExpanded: true,
+                decoration: const InputDecoration(),
+                value: widget.viewModel.selectedPipelineVersion,
+                dropdownColor: AppColors.surface2,
+                style: GoogleFonts.ibmPlexSans(
+                  fontSize: 13.5,
+                  color: AppColors.ink,
                 ),
+                items: supportedPipelineVersions
+                    .map(
+                      (version) => DropdownMenuItem<String>(
+                        value: version,
+                        child: Text(reportFormatLabels[version] ?? version),
+                      ),
+                    )
+                    .toList(growable: false),
+                onChanged: (value) {
+                  if (value != null) {
+                    widget.viewModel.selectPipelineVersion(value);
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  OutlinedButton(
+                    onPressed: () {
+                      _selectedCategory = widget.viewModel.lastCategoryKey;
+                      _maxResults = widget.viewModel.lastMaxResults.toDouble();
+                      widget.viewModel.resetToForm();
+                      setState(() => _showCategoryForm = true);
+                    },
+                    child: const Text('Search again'),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: selectedCount > 0
+                          ? widget.viewModel.generateSelected
+                          : null,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.copper,
+                        foregroundColor: AppColors.onCopper,
+                        disabledBackgroundColor: AppColors.surface2,
+                        disabledForegroundColor: AppColors.inkFaint,
+                      ),
+                      child: Text('Create Report ($selectedCount papers)'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
