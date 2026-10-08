@@ -8,11 +8,18 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
 
+from ...report_formats import PIPELINE_VERSION_SOURCE_READTHROUGH
 from ...validation import ContractBaseModel
 
 
-PIPELINE_VERSION_HTML_SINGLE_PAPER_V2 = "html_single_paper_v2"
-PipelineVersion = Literal["html_single_paper_v2"]
+PIPELINE_VERSION_HTML_SINGLE_PAPER_V2 = PIPELINE_VERSION_SOURCE_READTHROUGH
+PipelineVersion = Literal[
+    "html_single_paper_v2",
+    "prose_summary_v1",
+    "aspect_matrix_v1",
+    "number_facts_v1",
+    "critical_review_v1",
+]
 ReportJobStatus = Literal["queued", "running", "retryable", "succeeded", "failed"]
 
 
@@ -33,7 +40,7 @@ class ReportGenerateRequest(_PublicApiContract):
     """Submit one versioned report generation job for a paper."""
 
     paper_id: UUID
-    pipeline_version: PipelineVersion = PIPELINE_VERSION_HTML_SINGLE_PAPER_V2
+    pipeline_version: PipelineVersion | None = None
 
 
 class ReportGenerationSubmission(_PublicApiContract):
@@ -73,10 +80,11 @@ class ReportArtifactRead(_PublicApiContract):
     report_id: UUID
     paper_id: UUID
     pipeline_version: PipelineVersion
+    format_label: str | None = None
     markdown_content: str = Field(min_length=1)
-    html_content: str = Field(min_length=1)
-    rendered_html_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    signal: dict[str, object]
+    html_content: str | None = None
+    rendered_html_hash: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
+    signal: dict[str, object] = Field(default_factory=dict)
     generated_at: datetime
 
 
@@ -86,6 +94,7 @@ class ReportListItem(_PublicApiContract):
     id: UUID
     paper_id: UUID
     status: str
+    pipeline_version: str | None = None
     content_markdown: str = Field(min_length=1)
     signal_refs: list[UUID] = Field(default_factory=list)
     title: str = Field(min_length=1)

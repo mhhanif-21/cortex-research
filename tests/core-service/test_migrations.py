@@ -59,6 +59,30 @@ def test_v2_report_artifacts_have_rls_and_scope_index():
     assert "user_id" in index_definitions
     conn.close()
 
+
+def test_report_artifacts_support_generic_format_payload():
+    conn = psycopg2.connect(DB_URL)
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT column_name, is_nullable
+        FROM information_schema.columns
+        WHERE table_name = 'report_pipeline_artifacts'
+          AND column_name IN ('format_payload', 'rendered_html', 'section_bodies_json')
+        """
+    )
+    columns = {row[0]: row[1] for row in cur.fetchall()}
+    assert "format_payload" in columns
+    assert columns["rendered_html"] == "YES"
+    assert columns["section_bodies_json"] == "YES"
+    cur.execute(
+        "SELECT data_type FROM information_schema.columns "
+        "WHERE table_name = 'report_pipeline_artifacts' AND column_name = 'format_payload'"
+    )
+    assert cur.fetchone()[0] == "jsonb"
+    conn.close()
+
+
 def test_score_constraints_enforced():
     conn = psycopg2.connect(DB_URL)
     cur = conn.cursor()

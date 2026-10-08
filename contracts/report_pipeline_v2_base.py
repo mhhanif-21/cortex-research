@@ -15,6 +15,17 @@ PipelineStage = Literal[
     "4_evaluate",
     "4b_repair",
     "5_signal",
+    "format_outline",
+    "format_prose",
+    "format_aspect_lines",
+    "format_note",
+    "format_number_rows",
+    "format_number_sections",
+    "format_number_rules",
+    "format_review_claims",
+    "format_review_answers",
+    "format_review_sections",
+    "format_verify",
 ]
 FailureKind = Literal[
     "timeout",
