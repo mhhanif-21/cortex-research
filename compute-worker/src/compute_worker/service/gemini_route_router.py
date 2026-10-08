@@ -38,6 +38,24 @@ REPORT_STAGE_ROUTE_KEYS: dict[PipelineStage, str] = {
     "4b_repair": "report.repair",
     "5_signal": "report.signal",
 }
+
+FORMAT_GENERATION_STAGES: tuple[PipelineStage, ...] = (
+    "format_outline",
+    "format_prose",
+    "format_aspect_lines",
+    "format_note",
+    "format_number_rows",
+    "format_number_sections",
+    "format_number_rules",
+    "format_review_claims",
+    "format_review_answers",
+    "format_review_sections",
+)
+
+FORMAT_STAGE_ROUTE_KEYS: dict[PipelineStage, str] = {
+    **{stage: "report.write" for stage in FORMAT_GENERATION_STAGES},
+    "format_verify": "report.evaluate",
+}
 DAILY_STAGE_ROUTE_KEYS: dict[PipelineStage, str] = {"daily_ranking": "daily.ranking"}
 INACTIVITY_STAGE_ROUTE_KEYS: dict[PipelineStage, str] = {
     "inactivity_final_selection": "inactivity.final_selection"
@@ -190,6 +208,7 @@ class GeminiRouteRouter:
     ) -> StageInvocationResult:
         route_key = (
             REPORT_STAGE_ROUTE_KEYS.get(stage)
+            or FORMAT_STAGE_ROUTE_KEYS.get(stage)
             or DAILY_STAGE_ROUTE_KEYS.get(stage)
             or INACTIVITY_STAGE_ROUTE_KEYS.get(stage)
         )

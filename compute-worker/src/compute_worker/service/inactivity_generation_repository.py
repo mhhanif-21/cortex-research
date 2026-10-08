@@ -13,6 +13,10 @@ from compute_worker.domain.inactivity_generation import (
     InactivitySelectionOutput,
 )
 from compute_worker.domain.job import Job
+from compute_worker.service.inactivity_report_jobs import (
+    enqueue_report_job,
+    resolve_default_pipeline_version,
+)
 from compute_worker.service.inactivity_generation_support import (
     DEFAULT_RESEARCH_GOAL,
     FINAL_RUN_STATUSES,
@@ -211,6 +215,7 @@ class AsyncpgInactivityRepository:
                     return InactivityRunResult(local_date=local_date, selected_count=int(count or 0), already_completed=True)
                 if str(run["status"]) != RUNNING:
                     raise InactivityGenerationStateError("inactivity run has an unknown state")
+                default_pipeline_version = await resolve_default_pipeline_version(connection, job)
                 selected_rank = 0
                 for decision in decisions:
                     report_job_id = uuid4() if decision.selected else None
@@ -246,15 +251,8 @@ class AsyncpgInactivityRepository:
                         )
                         if updated.endswith("0"):
                             raise InactivityGenerationStateError("selected paper is no longer eligible")
-                        await connection.execute(
-                            """INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,
-                                                      payload_ref,contract_version,status,priority,correlation_id)
-                               VALUES($1,$2,$3,'report_generation_v2',$4,$5,$6,'core.v1','queued',10,$7)
-                               ON CONFLICT(user_id,job_type,business_key,idempotency_key) DO NOTHING""",
-                            report_job_id, job.tenant_id, job.user_id,
-                            f"report:html_single_paper_v2:{decision.paper_id}", f"inactivity:{run_id}",
-                            f"postgres://inactivity-generation/{run_id}", job.correlation_id,
-                        )
+                        await enqueue_report_job(connection, job, job_id=report_job_id,
+                            paper_id=decision.paper_id, pipeline_version=default_pipeline_version, run_id=run_id)
                 await connection.execute(
                     """INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,
                                                   payload_ref,contract_version,status,priority,correlation_id)

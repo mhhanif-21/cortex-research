@@ -33,6 +33,20 @@ DEFAULT_MAX_INPUT_CHARACTERS = 240_000
 
 _PLAN_STAGES = frozenset({"1a_content_plan", "1b_structure_plan"})
 _WRITE_REPAIR_STAGES = frozenset({"3_write", "4b_repair"})
+_FORMAT_WRITE_STAGES = frozenset(
+    {
+        "format_outline",
+        "format_prose",
+        "format_aspect_lines",
+        "format_note",
+        "format_number_rows",
+        "format_number_sections",
+        "format_number_rules",
+        "format_review_claims",
+        "format_review_answers",
+        "format_review_sections",
+    }
+)
 _STOP_FINISH_REASONS = frozenset({"stop", "stopped", "finish", "finished"})
 
 
@@ -143,7 +157,7 @@ def timeout_for_stage(stage: PipelineStage) -> float:
 
     if stage in _PLAN_STAGES:
         return PLAN_TIMEOUT_SECONDS
-    if stage in _WRITE_REPAIR_STAGES:
+    if stage in _WRITE_REPAIR_STAGES or stage in _FORMAT_WRITE_STAGES:
         return WRITE_REPAIR_TIMEOUT_SECONDS
     return DEFAULT_STAGE_TIMEOUT_SECONDS
 

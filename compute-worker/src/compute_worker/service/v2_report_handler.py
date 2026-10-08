@@ -8,9 +8,16 @@ from collections.abc import Awaitable, Callable
 
 from compute_worker.domain.job import Job, JobOutcome, JobExecutionResult
 from compute_worker.domain.router import JobContext, JobHandler
+from contracts.report_formats import (
+    PIPELINE_VERSION_SOURCE_READTHROUGH,
+    pipeline_version_from_business_key,
+)
 from compute_worker.integration.gemini_stage_transport import (
     configured_gemini_stage_transport,
 )
+from compute_worker.service.report_formats.errors import ReportFormatError
+from compute_worker.service.report_formats.execution import FormatReportExecutionService
+from compute_worker.service.report_formats.persistence import AsyncpgFormatArtifactWriter
 from compute_worker.integration.v2_report_source import (
     AsyncpgV2NormalizedPaperLoader,
     V2ReportAlreadyCommittedError,
@@ -65,6 +72,7 @@ class V2ReportJobHandler(JobHandler):
         self._source_loader_factory = source_loader_factory
         self._asset_store_factory = asset_store_factory
         self._service: V2ReportExecutionService | None = None
+        self._format_service: FormatReportExecutionService | None = None
         self._notification_adapter: AsyncpgV2ReportNotificationAdapter | None = None
 
     async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
@@ -72,7 +80,11 @@ class V2ReportJobHandler(JobHandler):
 
         try:
             service = await self._get_service()
-            return await service.handle(job, context)
+            pipeline_version = pipeline_version_from_business_key(job.business_key)
+            if pipeline_version == PIPELINE_VERSION_SOURCE_READTHROUGH:
+                return await service.handle(job, context)
+            assert self._format_service is not None
+            return await self._format_service.handle(job, context)
         except V2ReportAlreadyCommittedError:
             LOGGER.warning(
                 "V2 report skipped because a committed report already exists job_id=%s error_category=REPORT_ALREADY_COMMITTED",
@@ -111,6 +123,12 @@ class V2ReportJobHandler(JobHandler):
                 _safe_error_category(exc),
             )
             return JobExecutionResult.retryable_failure(failure_code="SOURCE_UNAVAILABLE")
+        except ReportFormatError as exc:
+            LOGGER.warning(
+                "Format report rejected before publication job_id=%s error_category=REPORT_QUALITY_FAILED",
+                job.id,
+            )
+            return JobExecutionResult.terminal_failure(failure_code="REPORT_QUALITY_FAILED")
         except Exception as exc:
             if "model route" in str(exc).lower():
                 LOGGER.error(
@@ -170,6 +188,12 @@ class V2ReportJobHandler(JobHandler):
                 source_loader=source_loader,
                 graph=graph,
                 artifact_writer=writer,
+            )
+            self._format_service = FormatReportExecutionService(
+                source_loader=source_loader,
+                provider=provider,
+                artifact_writer=AsyncpgFormatArtifactWriter(pool),
+                worker_id=self._worker_id,
             )
         return self._service
 

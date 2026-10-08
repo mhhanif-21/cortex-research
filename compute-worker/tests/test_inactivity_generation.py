@@ -139,6 +139,29 @@ async def test_zero_triage_is_idempotent_goal_only_and_notifies_once_after_termi
 
 
 @pytest.mark.asyncio
+async def test_autonomous_report_uses_user_default_format():
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await _clean(pool)
+        job = _job()
+        _, paper_ids = await _seed(pool, job)
+        await pool.execute(
+            "UPDATE user_settings SET generation_config = generation_config || '{\"default_pipeline_version\": \"number_facts_v1\"}'::jsonb WHERE tenant_id=$1 AND user_id=$2",
+            job.tenant_id, job.user_id,
+        )
+        selector = RecordingSelector(selected_count=1)
+        await InactivityGenerationService(
+            repository=AsyncpgInactivityRepository(pool), selector=selector
+        ).generate(job, now=FIXED_NOW)
+        key = await pool.fetchval(
+            "SELECT business_key FROM job_queue WHERE job_type='report_generation_v2'"
+        )
+        assert key == f"report:number_facts_v1:{paper_ids[0]}"
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
 async def test_any_prior_day_triage_skips_and_app_open_columns_are_irrelevant():
     pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
     try:

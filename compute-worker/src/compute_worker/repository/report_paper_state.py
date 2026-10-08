@@ -1,19 +1,23 @@
-"""Transisi status paper yang dipicu oleh klaim job report v2 di worker."""
+"""Transisi status paper yang dipicu oleh klaim job report di worker."""
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
 
-REPORT_BUSINESS_KEY_PREFIX = "report:html_single_paper_v2:"
+from contracts.report_formats import pipeline_version_from_business_key
+
+REPORT_BUSINESS_KEY_PREFIX = "report:"
 
 
 def report_paper_id(business_key: object) -> uuid.UUID | None:
-    """Mengekstrak paper id dari business key report v2, atau None bila tidak cocok."""
+    """Mengekstrak paper id dari business key report versi apa pun yang didukung."""
     if business_key is None:
         return None
     value = str(business_key)
-    if not value.startswith(REPORT_BUSINESS_KEY_PREFIX):
+    try:
+        pipeline_version_from_business_key(value)
+    except ValueError:
         return None
     try:
         return uuid.UUID(value.rsplit(":", 1)[-1])
@@ -22,7 +26,7 @@ def report_paper_id(business_key: object) -> uuid.UUID | None:
 
 
 async def mark_report_paper_processing(conn, row, now: datetime) -> None:
-    """Menaikkan status paper ke processing ketika job report v2 diklaim.
+    """Menaikkan status paper ke processing ketika job report diklaim.
 
     SM-002 menetapkan transisi accepted/report_failed ke processing terjadi saat
     job report diklaim, sehingga loader sumber selalu melihat status processing.

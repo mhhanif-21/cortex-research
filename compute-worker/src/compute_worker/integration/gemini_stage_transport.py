@@ -28,6 +28,9 @@ from compute_worker.service.gemini_stage_fallback import (
     GEMINI_MODEL_FALLBACK_SEQUENCE,
     GeminiStageResponse,
 )
+from compute_worker.service.report_formats.schema_registry import (
+    response_schema_for_format,
+)
 from compute_worker.domain.daily_discovery import DailyRankingOutput
 from compute_worker.domain.inactivity_generation import InactivitySelectionOutput
 
@@ -110,7 +113,7 @@ def response_schema_for_v2(schema_id: str) -> dict[str, Any] | None:
 
     model = _V2_OUTPUT_MODELS.get(schema_id)
     if model is None:
-        return None
+        return response_schema_for_format(schema_id)
     raw = model.model_json_schema()
     definitions = raw.get("$defs", {})
     if not isinstance(definitions, Mapping):
@@ -161,12 +164,7 @@ class GeminiStageHttpTransport:
                     "role": "user",
                     "parts": [
                         {
-                            "text": json.dumps(
-                                dict(untrusted_input),
-                                ensure_ascii=False,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                            )
+                            "text": _untrusted_user_text(untrusted_input)
                         }
                     ],
                 }
@@ -192,6 +190,17 @@ class GeminiStageHttpTransport:
             body=body,
             finish_reason=finish_reason,
         )
+
+
+def _untrusted_user_text(untrusted_input: Mapping[str, object]) -> str:
+    """Kirim teks prompt mentah untuk format laporan, JSON untuk stage v2."""
+
+    prompt_text = untrusted_input.get("prompt_text")
+    if isinstance(prompt_text, str):
+        return prompt_text
+    return json.dumps(
+        dict(untrusted_input), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
 
 
 def configured_gemini_stage_transport() -> GeminiStageHttpTransport:

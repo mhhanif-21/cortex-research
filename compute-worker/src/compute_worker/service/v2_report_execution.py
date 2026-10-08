@@ -112,16 +112,19 @@ class V2ReportExecutionService:
 
 
 def _paper_id_from_business_key(value: str | None):
-    """Require the Core-created versioned key; never guess a paper identity."""
+    """Require a supported Core-created versioned key; never guess a paper identity."""
 
     from uuid import UUID
 
-    if not value or not value.startswith("report:html_single_paper_v2:"):
-        raise ValueError("v2 report job has no compatible pipeline-version business key")
+    from contracts.report_formats import pipeline_version_from_business_key
+
+    if not value:
+        raise ValueError("report job has no compatible pipeline-version business key")
+    pipeline_version_from_business_key(value)
     try:
         return UUID(value.rsplit(":", 1)[-1])
     except ValueError as exc:
-        raise ValueError("v2 report job has an invalid paper identifier") from exc
+        raise ValueError("report job has an invalid paper identifier") from exc
 
 
 __all__ = ["V2NormalizedPaperLoader", "V2ReportExecutionService"]
