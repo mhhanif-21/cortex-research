@@ -208,6 +208,112 @@ class FakeStageTransport:
                     "evidence_refs": ["source:S1", "source:S2"],
                 }
             )
+        if stage == "format_outline":
+            return _response(
+                {
+                    "paragraphs": [
+                        {"heading": f"Bagian {index}", "key_points": ["satu", "dua", "tiga"]}
+                        for index in range(1, 6)
+                    ]
+                }
+            )
+        if stage == "format_prose":
+            return _response(
+                {
+                    "paragraphs": [
+                        {
+                            "label": label,
+                            "text": "Bagian ini adalah ringkasan yang berasal dari sumber asli dan ditulis untuk pembaca.",
+                        }
+                        for label in (
+                            "Masalah",
+                            "Teori dan rancangan",
+                            "Metode",
+                            "Eksperimen dan hasil",
+                            "Analisis dan kesimpulan",
+                        )
+                    ]
+                }
+            )
+        if stage == "format_aspect_lines":
+            aspects = (
+                "Latar", "Masalah", "Celah pada riset sebelumnya", "Teori atau dasar",
+                "Kontribusi", "Komponen metode", "Alur metode", "Aturan keputusan", "Biaya",
+                "Data", "Model dan pengaturan", "Baseline", "Metrik", "Hasil utama",
+                "Tren atau alasan hasil", "Ablasi atau eksperimen tambahan", "Contoh kerja",
+                "Kesimpulan", "Batas dan pekerjaan lanjutan (menurut penulis)",
+            )
+            return _response({"lines": [f"{aspect} | Isi dari sumber asli" for aspect in aspects]})
+        if stage == "format_note":
+            return _response({"note": "[MY NOTE] sampel kecil"})
+        if stage == "format_number_rows":
+            return _response(
+                {
+                    "rows": [
+                        {
+                            "context": "main-results",
+                            "item": "ringkasan",
+                            "value": "NOT STATED",
+                            "where": "Abstract",
+                        }
+                    ]
+                }
+            )
+        if stage == "format_number_sections":
+            headings = (
+                "1. Spesifikasi data", "2. Pengaturan", "3. Hasil utama",
+                "4. Ablasi", "5. Satu tahap vs dua tahap", "6. Eksperimen tambahan",
+            )
+            return _response(
+                {
+                    "sections": [
+                        {"heading": heading, "headers": ["Ringkasan"], "rows": [["NOT STATED"]]}
+                        for heading in headings
+                    ]
+                }
+            )
+        if stage == "format_number_rules":
+            return _response({"rules": ["Tidak ada aturan angka yang dinyatakan."]})
+        if stage == "format_review_claims":
+            return _response(
+                {
+                    "claims": [
+                        {
+                            "claim": "Penulis mengusulkan metode baru",
+                            "evidence": "Abstrak sumber",
+                            "explanation": "NOT STATED",
+                        }
+                    ]
+                }
+            )
+        if stage == "format_review_answers":
+            return _response(
+                {
+                    "answers": [
+                        {
+                            "claim_index": 1,
+                            "r1": "NOT STATED",
+                            "r2": "NOT STATED",
+                            "r3": "NOT STATED",
+                            "r4": "NOT STATED",
+                            "r5": "NOT STATED",
+                            "r6": "N/A",
+                            "reason": "R1: NOT STATED; R2: NOT STATED",
+                        }
+                    ]
+                }
+            )
+        if stage == "format_review_sections":
+            return _response(
+                {
+                    "author_limits": ["Batas tidak dinyatakan oleh penulis"],
+                    "reader_notes": ["[MY NOTE] R2: NOT STATED; hanya satu klaim"],
+                    "open_questions": ["Apakah ada uji lain?"],
+                    "verdict": "[MY NOTE] Bukti terbatas. [MY NOTE] Perlu replikasi. [MY NOTE] Arah jelas.",
+                }
+            )
+        if stage == "format_verify":
+            return _response({"issues": ["NONE"], "fixed_output": "x"})
         raise AssertionError(f"unexpected stage: {stage}")
 
 

@@ -59,9 +59,20 @@ async def test_processing_paper_conflicts(harness):
 
 @pytest.mark.asyncio
 async def test_report_ready_paper_conflicts(harness):
-    """Paper yang sudah report_ready menolak generate dengan 409."""
+    """Paper yang sudah punya laporan v2 menolak generate format yang sama dengan 409."""
 
     tenant_id, user_id, papers = await _prepare(harness, status="report_ready")
+    async with harness.pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO reports
+                (id, tenant_id, user_id, paper_id, pipeline_version,
+                 content_markdown, content_hash, status)
+            VALUES (gen_random_uuid(), $1, $2, $3, 'html_single_paper_v2',
+                    '# committed', 'hash-committed', 'report_ready')
+            """,
+            tenant_id, user_id, papers[0],
+        )
 
     response = await _generate(harness, user_id, papers[0], "e2e-generate-ready")
     assert response.status_code == 409, response.text
