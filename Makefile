@@ -48,6 +48,29 @@ test-e2e:
 test-tools:
 	docker run --rm -v $$(pwd):/app -w /app python:3.12-slim bash -c "pip install pytest pytest-asyncio && PYTHONPATH=/app/scripts/tools python3 -m pytest tests/tools/"
 
+.PHONY: exc-format-test
+exc-format-test:
+	docker run --rm -v $$(pwd):/workspace -w /workspace/docs/research -e PYTHONPATH=/workspace/compute-worker/src:/workspace -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim bash -c "pip install -q -r /workspace/compute-worker/tests/requirements.txt && python -m pytest -q -p no:cacheprovider $(if $(TEST),$(TEST),.)"
+
+EXC_FORMAT_DOCKER = docker compose run --rm --build -e S5A_EXECUTION_BOUNDARY=docker -e S5A_LIVE_ARXIV_APPROVED=yes -e S5A_LIVE_GEMINI_APPROVED=yes -v "$$(pwd)/docs/research:/app/research" compute-worker python /app/research/run_research_format_pipeline.py --live-llm
+EXC_FORMAT_ARGS = $(if $(ARXIV),--arxiv-id "$(ARXIV)",) $(if $(RUN),--run-dir "$(RUN)",) $(if $(CATEGORY),--category "$(CATEGORY)",) $(if $(QUERY),--query "$(QUERY)",) $(ARGS)
+
+.PHONY: exc-format-1
+exc-format-1:
+	$(EXC_FORMAT_DOCKER) $(if $(FORMAT),--format "$(FORMAT)",) $(EXC_FORMAT_ARGS)
+
+.PHONY: exc-format-3
+exc-format-3:
+	$(EXC_FORMAT_DOCKER) --format "$(if $(FORMAT),$(FORMAT),03-matrix)" $(EXC_FORMAT_ARGS)
+
+.PHONY: exc-format-7
+exc-format-7:
+	$(EXC_FORMAT_DOCKER) --format "$(if $(FORMAT),$(FORMAT),07-number-facts)" $(EXC_FORMAT_ARGS)
+
+.PHONY: exc-format-9
+exc-format-9:
+	$(EXC_FORMAT_DOCKER) --format "$(if $(FORMAT),$(FORMAT),09-critical-review)" $(EXC_FORMAT_ARGS)
+
 .PHONY: diagnose
 diagnose:
 	python3 scripts/tools/diagnose_incident.py $(if $(ID),--id "$(ID)",) $(if $(SINCE),--since "$(SINCE)",) $(if $(SEARCH),--search "$(SEARCH)",) $(if $(SOURCE),--source "$(SOURCE)",) $(if $(ALL_LINES),--all-lines,) $(if $(DRY_RUN),--dry-run,)
