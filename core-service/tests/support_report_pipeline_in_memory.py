@@ -1,4 +1,4 @@
-"""Deterministic in-memory report pipeline adapter for local and test use."""
+"""Adapter pipeline laporan in-memory deterministik khusus paket pengujian."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from uuid import UUID, uuid4
 
 from contracts.api.v1.report_pipeline import (
     ReportArtifactRead,
+    ReportFormatItem,
+    ReportFormats,
     ReportGenerationSubmission,
     ReportListItem,
     ReportPage,
@@ -22,12 +24,13 @@ from core_service.domain.report_pipeline_helpers import report_title
 
 
 class InMemoryReportPipelineRepository(ReportPipelineRepository):
-    """Deterministic local/test adapter; production is bound to Asyncpg at startup."""
+    """Adapter pengujian deterministik; produksi selalu memakai adapter Asyncpg."""
 
     def __init__(self) -> None:
         self._submissions: dict[tuple[str, str, UUID, str, str], ReportGenerationSubmission] = {}
         self._statuses: dict[tuple[str, str, UUID], ReportPipelineStatus] = {}
         self._reports: dict[tuple[str, str, UUID], ReportArtifactRead] = {}
+        self._metadata: dict[tuple[str, str, UUID], dict[str, object]] = {}
 
     async def submit(
         self,
@@ -110,22 +113,100 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
         result = self._reports.get((tenant_id, user_id, report_id))
         if result is None:
             raise ReportPipelineNotFoundError("report not found")
-        return result
+        rating = self._metadata.get((tenant_id, user_id, report_id), {}).get("rating")
+        return ReportArtifactRead(
+            report_id=result.report_id,
+            paper_id=result.paper_id,
+            pipeline_version=result.pipeline_version,
+            format_label=result.format_label,
+            markdown_content=result.markdown_content,
+            html_content=result.html_content,
+            rendered_html_hash=result.rendered_html_hash,
+            signal=result.signal,
+            rating=rating if isinstance(rating, int) else result.rating,
+            generated_at=result.generated_at,
+        )
+
+    async def list_paper_formats(
+        self, *, tenant_id: str, user_id: str, paper_id: UUID
+    ) -> ReportFormats:
+        """Menyajikan format tersimpan dari publikasi scope pengujian."""
+        reports = [
+            report for (tenant, user, _), report in self._reports.items()
+            if tenant == tenant_id and user == user_id and report.paper_id == paper_id
+        ]
+        if not reports:
+            raise ReportPipelineNotFoundError("paper not found")
+        items = [
+            ReportFormatItem(
+                report_id=report.report_id,
+                pipeline_version=report.pipeline_version,
+                format_label=report.format_label or report.pipeline_version,
+                generated_at=report.generated_at,
+            )
+            for report in reports
+            if self._metadata.get((tenant_id, user_id, report.report_id), {}).get("status")
+            == "report_ready"
+            and not self._metadata.get((tenant_id, user_id, report.report_id), {}).get("deleted")
+        ]
+        return ReportFormats(items=items)
 
     async def list_reports(
         self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int,
         keyword: str | None = None, contribution_type: str | None = None, min_rating: int | None = None,
-        category: str | None = None, generated_from: datetime | None = None, generated_to: datetime | None = None,
+        category: str | None = None, relevance_tag: str | None = None, status: str | None = None,
+        generated_from: datetime | None = None, generated_to: datetime | None = None,
     ) -> ReportPage:
         cursor_value = decode_report_cursor(cursor)
+        report_status = status or "report_ready"
         reports = [
             report
             for (report_tenant, report_user, _), report in self._reports.items()
             if report_tenant == tenant_id and report_user == user_id
         ]
+
+        def metadata_of(report: ReportArtifactRead) -> dict[str, object]:
+            return self._metadata.get((tenant_id, user_id, report.report_id), {})
+
+        # Seluruh filter produksi direplikasi di sini agar test adapter in-memory bermakna.
+        reports = [
+            report
+            for report in reports
+            if str(metadata_of(report).get("status", "report_ready")) == report_status
+        ]
         if keyword:
-            needle = keyword.casefold()
-            reports = [report for report in reports if needle in report.markdown_content.casefold()]
+            needle = keyword.strip().casefold()
+            reports = [
+                report
+                for report in reports
+                if needle in report.markdown_content.casefold()
+                or needle in str(metadata_of(report).get("title", "")).casefold()
+            ]
+        if contribution_type:
+            reports = [
+                report for report in reports
+                if contribution_type in metadata_of(report).get("contribution_types", [])
+            ]
+        if category:
+            reports = [
+                report for report in reports
+                if category in metadata_of(report).get("categories", [])
+            ]
+        if relevance_tag:
+            reports = [
+                report for report in reports
+                if relevance_tag in metadata_of(report).get("relevance_tags", [])
+            ]
+        if min_rating is not None:
+            reports = [
+                report for report in reports
+                if isinstance(metadata_of(report).get("rating"), int)
+                and int(metadata_of(report)["rating"]) >= min_rating
+            ]
+        if generated_from is not None:
+            reports = [report for report in reports if report.generated_at >= generated_from]
+        if generated_to is not None:
+            reports = [report for report in reports if report.generated_at <= generated_to]
         reports.sort(key=lambda item: (item.generated_at, item.report_id), reverse=True)
         if cursor_value is not None:
             reports = [
@@ -140,10 +221,19 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
             ReportListItem(
                 id=report.report_id,
                 paper_id=report.paper_id,
-                status="report_ready",
+                status=str(metadata_of(report).get("status", "report_ready")),
                 pipeline_version=report.pipeline_version,
                 content_markdown=report.markdown_content,
-                title=report_title(report.markdown_content),
+                title=str(metadata_of(report).get("title") or report_title(report.markdown_content)),
+                authors=list(metadata_of(report).get("authors", [])),
+                categories=list(metadata_of(report).get("categories", [])),
+                relevance_tags=list(metadata_of(report).get("relevance_tags", [])),
+                contribution_types=list(metadata_of(report).get("contribution_types", [])),
+                rating=(
+                    int(metadata_of(report)["rating"])
+                    if isinstance(metadata_of(report).get("rating"), int)
+                    else None
+                ),
                 generated_at=report.generated_at,
                 version=1,
             )
@@ -156,11 +246,24 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
         return ReportPage(items=items, next_cursor=next_cursor)
 
     def publish_for_test(
-        self, *, tenant_id: str, user_id: str, report: ReportArtifactRead, job_id: UUID
+        self, *, tenant_id: str, user_id: str, report: ReportArtifactRead, job_id: UUID,
+        title: str | None = None, authors: list[str] | None = None,
+        categories: list[str] | None = None, relevance_tags: list[str] | None = None,
+        contribution_types: list[str] | None = None, rating: int | None = None,
+        status: str = "report_ready",
     ) -> None:
         """Test-only bridge that simulates the worker's committed publication event."""
 
         self._reports[(tenant_id, user_id, report.report_id)] = report
+        self._metadata[(tenant_id, user_id, report.report_id)] = {
+            "title": title or report_title(report.markdown_content),
+            "authors": list(authors or []),
+            "categories": list(categories or []),
+            "relevance_tags": list(relevance_tags or []),
+            "contribution_types": list(contribution_types or []),
+            "rating": rating,
+            "status": status,
+        }
         self._statuses[(tenant_id, user_id, job_id)] = ReportPipelineStatus(
             job_id=job_id,
             paper_id=report.paper_id,
@@ -173,12 +276,14 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
     async def delete_report(self, *, tenant_id: str, user_id: str, report_id: UUID) -> None:
         if self._reports.pop((tenant_id, user_id, report_id), None) is None:
             raise ReportPipelineNotFoundError("report not found")
+        self._metadata.pop((tenant_id, user_id, report_id), None)
 
     async def rate_report(self, *, tenant_id: str, user_id: str, report_id: UUID, score: int) -> int:
         if not 1 <= score <= 10:
             raise ValueError("rating must be between 1 and 10")
         if (tenant_id, user_id, report_id) not in self._reports:
             raise ReportPipelineNotFoundError("report not found")
+        self._metadata[(tenant_id, user_id, report_id)]["rating"] = score
         return score
 
     async def get_asset_redirect(

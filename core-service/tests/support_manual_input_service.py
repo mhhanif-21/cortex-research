@@ -2,7 +2,7 @@ from typing import Optional, List, Literal
 from pydantic import BaseModel
 import uuid
 from core_service.domain.paper import Paper, PaperStatus
-from core_service.domain.arxiv_adapter import ArxivAdapter, ArxivParser, MockArxivAdapter
+from tests.support_arxiv_adapter import ArxivAdapter, ArxivParser
 from core_service.domain.paper_repository import PaperRepository, get_paper_repo
 
 class ManualInputResult(BaseModel):
@@ -15,8 +15,10 @@ class ManualInputResult(BaseModel):
 
 class ManualInputService:
     def __init__(self, repo: Optional[PaperRepository] = None, arxiv_adapter: Optional[ArxivAdapter] = None):
+        if arxiv_adapter is None:
+            raise ValueError("Arxiv adapter is required; no mock default is provided")
         self.repo = repo or get_paper_repo()
-        self.arxiv_adapter = arxiv_adapter or MockArxivAdapter()
+        self.arxiv_adapter = arxiv_adapter
 
     def process_input(self, tenant_id: str, user_id: str, input_str: str) -> ManualInputResult:
         arxiv_id = ArxivParser.parse(input_str)

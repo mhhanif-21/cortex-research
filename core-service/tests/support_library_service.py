@@ -1,5 +1,5 @@
 from typing import List
-from core_service.domain.library import LibraryFilter, ReportSummary, ReportLibraryRepository
+from tests.support_library import LibraryFilter, ReportSummary, ReportLibraryRepository
 
 class InvalidRatingError(ValueError):
     pass

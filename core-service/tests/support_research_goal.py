@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Optional
 from datetime import datetime
 from abc import ABC, abstractmethod
 
@@ -34,16 +34,3 @@ class ResearchGoalRepository(ABC):
     @abstractmethod
     def get_active(self, tenant_id: str, user_id: str) -> Optional[ResearchGoal]:
         pass
-
-class MockResearchGoalRepository(ResearchGoalRepository):
-    def __init__(self):
-        self.goals = {}
-
-    def save(self, goal: ResearchGoal) -> None:
-        self.goals[goal.id] = goal
-
-    def get_active(self, tenant_id: str, user_id: str) -> Optional[ResearchGoal]:
-        for goal in self.goals.values():
-            if goal.tenant_id == tenant_id and goal.user_id == user_id and goal.is_active():
-                return goal
-        return None

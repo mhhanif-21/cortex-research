@@ -1,8 +1,8 @@
 import pytest
 from core_service.domain.paper import Paper, PaperStatus
-from core_service.domain.paper_repository import MockPaperRepository
-from core_service.domain.manual_input_service import ManualInputService
-from core_service.domain.arxiv_adapter import MockArxivAdapter, ArxivParser
+from tests.support_manual_input_service import ManualInputService
+from tests.support_arxiv_adapter import ArxivParser
+from tests.support_fakes import MockArxivAdapter, MockPaperRepository
 
 def test_arxiv_parser():
     assert ArxivParser.parse("2401.12345") == "2401.12345"
@@ -13,7 +13,7 @@ def test_arxiv_parser():
 
 def test_tc001_valid_arxiv_id_accepted():
     repo = MockPaperRepository()
-    svc = ManualInputService(repo=repo)
+    svc = ManualInputService(repo=repo, arxiv_adapter=MockArxivAdapter())
     result = svc.process_input("t1", "u1", "2402.11111")
     
     assert result.status == "success"
@@ -23,7 +23,7 @@ def test_tc001_valid_arxiv_id_accepted():
 
 def test_tc002_invalid_url_rejected():
     repo = MockPaperRepository()
-    svc = ManualInputService(repo=repo)
+    svc = ManualInputService(repo=repo, arxiv_adapter=MockArxivAdapter())
     result = svc.process_input("t1", "u1", "not-an-arxiv-id")
     
     assert result.status == "error"
@@ -37,7 +37,7 @@ def test_tc003_existing_report_redirects():
     )
     repo.save(paper)
     
-    svc = ManualInputService(repo=repo)
+    svc = ManualInputService(repo=repo, arxiv_adapter=MockArxivAdapter())
     result = svc.process_input("t1", "u1", "2402.11111")
     
     assert result.status == "redirect"
@@ -45,7 +45,7 @@ def test_tc003_existing_report_redirects():
 
 def test_tc004_latest_revision_selected():
     repo = MockPaperRepository()
-    svc = ManualInputService(repo=repo)
+    svc = ManualInputService(repo=repo, arxiv_adapter=MockArxivAdapter())
     # 2401.12345 is mocked to resolve to v2
     result = svc.process_input("t1", "u1", "2401.12345")
     
@@ -56,7 +56,7 @@ def test_tc004_latest_revision_selected():
 
 def test_withdrawn_paper_warning():
     repo = MockPaperRepository()
-    svc = ManualInputService(repo=repo)
+    svc = ManualInputService(repo=repo, arxiv_adapter=MockArxivAdapter())
     # 9999.99999 is mocked as withdrawn
     result = svc.process_input("t1", "u1", "9999.99999")
     

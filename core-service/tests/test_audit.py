@@ -1,6 +1,7 @@
 import pytest
 import uuid
-from core_service.domain.audit import AuditWriter, MockAuditRepository
+from tests.support_audit import AuditWriter
+from tests.support_fakes import MockAuditRepository
 
 @pytest.fixture
 def repo():

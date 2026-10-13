@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from core_service.domain.research_goal import ResearchGoal, ResearchGoalRepository
+from tests.support_research_goal import ResearchGoal, ResearchGoalRepository
 
 class ResearchGoalService:
     def __init__(self, repo: ResearchGoalRepository):

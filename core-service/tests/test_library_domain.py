@@ -1,7 +1,8 @@
 import pytest
 from datetime import datetime, timezone
-from core_service.domain.library import MockReportLibraryRepository, ReportSummary, LibraryFilter
-from core_service.domain.library_service import LibraryService, InvalidRatingError
+from tests.support_library import ReportSummary, LibraryFilter
+from tests.support_fakes import MockReportLibraryRepository
+from tests.support_library_service import LibraryService, InvalidRatingError
 
 def test_tc001_empty_library():
     repo = MockReportLibraryRepository()

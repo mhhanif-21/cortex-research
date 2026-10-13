@@ -1,7 +1,7 @@
 import pytest
-from core_service.domain.category import Category
-from core_service.domain.category_repository import MockCategoryRepository
-from core_service.domain.category_service import CategoryService, CategoryAlreadyExistsError
+from tests.support_category import Category
+from tests.support_fakes import MockCategoryRepository
+from tests.support_category_service import CategoryService, CategoryAlreadyExistsError
 
 def test_tc001_create_category():
     repo = MockCategoryRepository()

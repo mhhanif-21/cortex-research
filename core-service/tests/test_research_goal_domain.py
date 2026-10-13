@@ -1,7 +1,7 @@
 import pytest
 from datetime import datetime, timezone
-from core_service.domain.research_goal import MockResearchGoalRepository
-from core_service.domain.research_goal_service import ResearchGoalService
+from tests.support_fakes import MockResearchGoalRepository
+from tests.support_research_goal_service import ResearchGoalService
 
 def test_tc001_first_goal_save():
     repo = MockResearchGoalRepository()

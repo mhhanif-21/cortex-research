@@ -1,8 +1,7 @@
-from typing import Optional
 from datetime import datetime, timezone
 import uuid
-from core_service.domain.category import Category
-from core_service.domain.category_repository import CategoryRepository
+from tests.support_category import Category
+from tests.support_category_repository import CategoryRepository
 
 class CategoryAlreadyExistsError(Exception):
     def __init__(self, name: str):

@@ -21,13 +21,6 @@ class AuditRepository(ABC):
     def save(self, event: AuditEvent) -> None:
         pass
 
-class MockAuditRepository(AuditRepository):
-    def __init__(self):
-        self.events = []
-        
-    def save(self, event: AuditEvent) -> None:
-        self.events.append(event)
-
 class AuditWriter:
     """
     Service to write audit logs. 
@@ -83,11 +76,14 @@ class AuditWriter:
 _audit_writer: Optional[AuditWriter] = None
 
 def get_audit_writer() -> AuditWriter:
-    global _audit_writer
-    if not _audit_writer:
-        _audit_writer = AuditWriter(MockAuditRepository())
+    """Mengembalikan audit writer yang sudah dibinding secara eksplisit."""
+
+    if _audit_writer is None:
+        raise RuntimeError("AuditWriter is not configured")
     return _audit_writer
 
 def set_audit_writer(writer: Optional[AuditWriter]):
+    """Membinding atau membersihkan audit writer pada composition root."""
+
     global _audit_writer
     _audit_writer = writer
