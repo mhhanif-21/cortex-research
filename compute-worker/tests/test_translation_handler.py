@@ -15,6 +15,7 @@ from compute_worker.domain.translation import (
     TranslationQuotaError,
     TranslationTimeoutError,
 )
+from compute_worker.integration.llm_translation_fallback import LlmFallbackTranslator
 from compute_worker.service.translation_handler import TranslationJobHandler
 
 
@@ -22,6 +23,7 @@ class FakeConn:
     def __init__(self, rows):
         self.rows = rows
         self.executed = []
+        self.quota_rows = 0
 
     async def fetch(self, query, *args):
         return self.rows
@@ -30,10 +32,14 @@ class FakeConn:
         return {"local_date": date(2026, 1, 1), "paper_count": len(self.rows)}
 
     async def fetchval(self, query, *args):
+        if "quota_usage_log" in query:
+            return self.quota_rows
         return False
 
     async def execute(self, query, *args):
         self.executed.append((query, args))
+        if "INSERT INTO quota_usage_log" in query:
+            self.quota_rows += 1
 
 
 class FakePool:
@@ -308,6 +314,130 @@ async def test_translation_handler_retryable_error_defers_notification():
     assert outcome == JobOutcome.RETRYABLE
     notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
     assert notifications == []
+
+
+class RecordingFallbackTransport:
+    """Transport fallback uji yang mencatat batch dan mengembalikan terjemahan simulasi."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    async def __call__(self, texts: list[str]) -> list[str]:
+        self.calls.append(list(texts))
+        return [f"Terjemahan fallback {index + 1}" for index in range(len(texts))]
+
+
+def _fallback_handler(pool: FakePool, transport: RecordingFallbackTransport) -> TranslationJobHandler:
+    fallback = LlmFallbackTranslator(transport=transport)
+    return TranslationJobHandler(
+        lambda: pool,
+        translator_factory=lambda: RaisingAdapter(TranslationTimeoutError()),
+        fallback_translator_factory=lambda: fallback,
+    )
+
+
+@pytest.mark.asyncio
+async def test_translation_handler_uses_llm_fallback_and_records_quota():
+    pool = FakePool([_paper_row(1, 200)])
+    transport = RecordingFallbackTransport()
+    handler = _fallback_handler(pool, transport)
+    job = _daily_list_job()
+
+    outcome = await handler.handle(job, _context(job))
+
+    assert outcome == JobOutcome.SUCCEEDED
+    assert len(transport.calls) == 1
+    updates = [args for query, args in pool.conn.executed if "UPDATE papers" in query]
+    assert len(updates) == 1
+    assert updates[0][0] == "Terjemahan fallback 1"
+    assert updates[0][1] == "llm_fallback"
+    quota_rows = [args for query, args in pool.conn.executed if "INSERT INTO quota_usage_log" in query]
+    assert len(quota_rows) == 1
+    assert pool.conn.quota_rows == 1
+    notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
+    assert len(notifications) == 1
+
+
+@pytest.mark.asyncio
+async def test_translation_handler_fallback_used_at_most_once_per_day():
+    pool = FakePool([_paper_row(1, 200)])
+    transport = RecordingFallbackTransport()
+    handler = _fallback_handler(pool, transport)
+    job = _daily_list_job()
+
+    first = await handler.handle(job, _context(job))
+    second = await handler.handle(job, _context(job))
+
+    assert first == JobOutcome.SUCCEEDED
+    assert second == JobOutcome.RETRYABLE
+    assert len(transport.calls) == 1
+    quota_rows = [args for query, args in pool.conn.executed if "INSERT INTO quota_usage_log" in query]
+    assert len(quota_rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_translation_handler_terminal_marks_unavailable_and_keeps_english():
+    pool = FakePool([_paper_row(1, 200)])
+    handler = TranslationJobHandler(
+        lambda: pool,
+        translator_factory=lambda: RaisingAdapter(TranslationQuotaError()),
+        fallback_translator_factory=lambda: None,
+    )
+    job = _daily_list_job()
+
+    outcome = await handler.handle(job, _context(job))
+
+    assert outcome == JobOutcome.FAILED
+    updates = [(query, args) for query, args in pool.conn.executed if "UPDATE papers" in query]
+    assert len(updates) == 1
+    query, args = updates[0]
+    assert args[0] is None
+    assert args[1] == "translation_unavailable"
+    assert "abstract_en" not in query
+    notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
+    assert len(notifications) == 1
+
+
+@pytest.mark.asyncio
+async def test_translation_handler_without_fallback_keeps_legacy_behaviour(monkeypatch):
+    monkeypatch.setenv("TRANSLATION_FALLBACK_ENABLED", "false")
+    pool = FakePool([_paper_row(1, 200)])
+    handler = TranslationJobHandler(
+        lambda: pool,
+        translator_factory=lambda: RaisingAdapter(TranslationTimeoutError()),
+    )
+    job = _daily_list_job()
+
+    outcome = await handler.handle(job, _context(job))
+
+    assert outcome == JobOutcome.RETRYABLE
+    quota_rows = [query for query, _ in pool.conn.executed if "quota_usage_log" in query]
+    assert quota_rows == []
+    notifications = [args for query, args in pool.conn.executed if "INSERT INTO notifications" in query]
+    assert notifications == []
+
+
+@pytest.mark.asyncio
+async def test_translation_handler_fallback_failure_keeps_legacy_behaviour():
+    async def failing_transport(texts: list[str]) -> list[str]:
+        raise RuntimeError("fallback provider unavailable")
+
+    pool = FakePool([_paper_row(1, 200)])
+    fallback = LlmFallbackTranslator(transport=failing_transport)
+    handler = TranslationJobHandler(
+        lambda: pool,
+        translator_factory=lambda: RaisingAdapter(TranslationTimeoutError()),
+        fallback_translator_factory=lambda: fallback,
+    )
+    job = _daily_list_job()
+
+    outcome = await handler.handle(job, _context(job))
+
+    assert outcome == JobOutcome.RETRYABLE
+    quota_rows = [query for query, _ in pool.conn.executed if "quota_usage_log" in query]
+    assert quota_rows == []
+    updates = [args for query, args in pool.conn.executed if "UPDATE papers" in query]
+    assert updates == []
 
 
 def test_chunk_translation_items_respects_character_and_item_bounds():

@@ -1,9 +1,4 @@
-"""Bounded Azure Translator Text adapter for the live path.
-
-Only public English abstracts are sent to Azure. The adapter validates an
-allowlisted Azure HTTPS endpoint, limits the batch and character count, retries only approved
-transient failures once, and never logs credentials or provider payloads.
-"""
+"""Adapter Azure Translator Text terbatas untuk jalur live."""
 
 from __future__ import annotations
 
@@ -176,7 +171,9 @@ class AzureTranslatorAdapter(TranslationProviderPort):
                     raise
                 retry_count += 1
                 self._sleep(0.5 + self._jitter(0.0, 0.25))
-        assert last_error is not None
+        if last_error is None:
+            # Penjaga defensif: retry hanya berakhir lewat exception yang tercatat.
+            raise TranslationUpstreamError("translation retry loop exited without a captured error")
         raise last_error
 
     def _post_json(self, body: list[dict[str, str]]) -> Any:

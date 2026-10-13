@@ -1,9 +1,4 @@
-"""Typed presentation-translation models for the owner path.
-
-The English abstract remains immutable and canonical. Translation fields are
-presentation-only metadata and may degrade without blocking the paper flow.
-References: FR-TRN-001..008, IC-TRANS-001, and LLD-007.
-"""
+"""Model terjemahan presentasi bertipe untuk jalur owner."""
 
 from __future__ import annotations
 
@@ -18,6 +13,7 @@ from compute_worker.domain.arxiv import RawCandidate
 
 TranslationStatus = Literal[
     "azure_translate",
+    "llm_fallback",
     "translation_pending",
     "translation_unavailable",
 ]
@@ -103,9 +99,9 @@ class TranslationBatchResult(BaseModel):
 
     @property
     def translated_count(self) -> int:
-        """Return the number of items with a valid Indonesian translation."""
+        """Menghitung item yang memiliki terjemahan Indonesia valid dari Azure maupun fallback LLM."""
 
-        return sum(item.status == "azure_translate" for item in self.items)
+        return sum(item.status in {"azure_translate", "llm_fallback"} for item in self.items)
 
     @property
     def unavailable_count(self) -> int:

@@ -1,4 +1,4 @@
-"""Job handler for translation_batch jobs."""
+"""Handler job untuk job translation_batch."""
 from __future__ import annotations
 
 import hashlib
@@ -9,26 +9,42 @@ from uuid import UUID, uuid4
 
 from compute_worker.domain.job import Job, JobExecutionResult, JobOutcome
 from compute_worker.domain.router import JobContext, JobHandler
-from compute_worker.domain.translation import TranslationBatchItem, TranslationError
+from compute_worker.domain.translation import (
+    TranslationBatchItem,
+    TranslationBatchResult,
+    TranslationError,
+)
 from compute_worker.integration.azure_translator_adapter import adapter_from_environment
+from compute_worker.integration.llm_translation_fallback import llm_fallback_from_environment
+from compute_worker.repository.notification_writer import insert_notification
 from compute_worker.service.translation_batching import chunk_translation_items
 
 LOGGER = logging.getLogger(__name__)
 
 
 class TranslationJobHandler(JobHandler):
-    """Claims and translates untranslated paper abstracts via Azure Translator."""
+    """Claims and translates untranslated paper abstracts via Azure Translator.
+
+    Args:
+        pool_provider: Async callable yang mengembalikan pool database.
+        translator_factory: Factory adapter Azure utama opsional.
+        fallback_translator_factory: Factory fallback LLM opsional; default dari
+            konfigurasi environment Gemini.
+    """
 
     def __init__(
         self,
         pool_provider: Callable[[], Awaitable[object]],
         *,
         translator_factory: Callable[[], object] | None = None,
+        fallback_translator_factory: Callable[[], object] | None = None,
     ) -> None:
         self._pool_provider = pool_provider
         self._translator_factory = translator_factory
+        self._fallback_translator_factory = fallback_translator_factory or llm_fallback_from_environment
 
     async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
+        """Menangani job terjemahan abstrak paper."""
         pool_or_coro = self._pool_provider()
         pool: Any = await pool_or_coro if hasattr(pool_or_coro, "__await__") else pool_or_coro
         business_key = job.business_key or ""
@@ -118,6 +134,7 @@ class TranslationJobHandler(JobHandler):
                     await _send_daily_list_notification(conn, job, daily_list_id)
                 return JobOutcome.SUCCEEDED
 
+            current_chunk: list[TranslationBatchItem] = []
             try:
                 adapter = (self._translator_factory or adapter_from_environment)()
                 max_characters = int(adapter.max_characters)
@@ -131,7 +148,8 @@ class TranslationJobHandler(JobHandler):
                         translatable.append(item)
                 chunks = chunk_translation_items(translatable, max_characters=max_characters)
                 for chunk in chunks[:max_requests]:
-                    batch_result = await adapter.translate_batch(chunk)
+                    current_chunk = chunk
+                    batch_result = await self._translate_chunk_with_fallback(conn, job, adapter, chunk)
                     for item in batch_result.items:
                         await _persist_translation_state(conn, job, item, item.abstract_id, item.status)
                 if len(chunks) > max_requests:
@@ -144,13 +162,91 @@ class TranslationJobHandler(JobHandler):
                 LOGGER.warning("Translation batch failed: %s", exc)
                 if exc.retryable:
                     return JobOutcome.RETRYABLE
-                # Kegagalan terminal tetap mengirim notifikasi agar pengguna tidak kehilangan akses daftar.
+                # Kegagalan terminal ditandai degraded agar paper tidak tertahan selamanya di status pending.
+                if current_chunk:
+                    await _mark_translation_unavailable(conn, job, current_chunk)
                 if is_daily_list_job and daily_list_id is not None:
                     await _send_daily_list_notification(conn, job, daily_list_id)
                 return JobOutcome.FAILED
             except Exception as exc:
                 LOGGER.warning("Translation batch failed: %s", exc)
                 return JobOutcome.RETRYABLE
+
+    async def _translate_chunk_with_fallback(
+        self,
+        conn: Any,
+        job: Job,
+        adapter: Any,
+        chunk: list[TranslationBatchItem],
+    ) -> TranslationBatchResult:
+        """Menerjemahkan satu chunk; memakai fallback LLM harian saat adapter utama gagal."""
+
+        try:
+            return await adapter.translate_batch(chunk)
+        except Exception as exc:
+            LOGGER.warning("Translation batch failed: %s", exc)
+            fallback_result = await self._run_llm_fallback(conn, job, chunk)
+            if fallback_result is not None:
+                return fallback_result
+            raise
+
+    async def _run_llm_fallback(
+        self,
+        conn: Any,
+        job: Job,
+        chunk: list[TranslationBatchItem],
+    ) -> TranslationBatchResult | None:
+        """Menjalankan fallback LLM harian bila tersedia dan kuotanya belum terpakai."""
+
+        factory = self._fallback_translator_factory
+        if factory is None:
+            return None
+        try:
+            fallback = factory()
+            if fallback is None:
+                return None
+            if not await self._fallback_gate_allows(conn, job):
+                return None
+            result = await fallback.translate_batch(chunk)
+        except Exception as exc:
+            LOGGER.warning("Translation LLM fallback failed: %s", exc)
+            return None
+        if len(result.items) != len(chunk) or any(item.abstract_id is None for item in result.items):
+            LOGGER.warning("Translation LLM fallback returned incomplete items")
+            return None
+        await self._record_fallback_usage(conn, job)
+        return result
+
+    async def _fallback_gate_allows(self, conn: Any, job: Job) -> bool:
+        """Memeriksa kuota fallback LLM harian pada ledger kuota pengguna."""
+
+        used = await conn.fetchval(
+            """
+            SELECT count(*) FROM quota_usage_log
+            WHERE tenant_id = $1 AND user_id = $2
+              AND capability = 'translation-fallback-batch' AND period_start = CURRENT_DATE
+            """,
+            job.tenant_id, job.user_id,
+        )
+        return int(used or 0) < 1
+
+    async def _record_fallback_usage(self, conn: Any, job: Job) -> None:
+        """Mencatat pemakaian satu unit kuota fallback LLM pada ledger harian."""
+
+        await conn.execute(
+            """
+            INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units,correlation_id)
+            VALUES($1,$2,$3,'translation-fallback-batch','gemini',CURRENT_DATE,1,$4)
+            """,
+            uuid4(), job.tenant_id, job.user_id, job.correlation_id,
+        )
+
+
+async def _mark_translation_unavailable(conn: Any, job: Job, items: list[TranslationBatchItem]) -> None:
+    """Menandai item chunk yang gagal terminal tanpa menghapus abstrak Inggris."""
+
+    for item in items:
+        await _persist_translation_state(conn, job, item, None, "translation_unavailable")
 
 
 async def _persist_translation_state(
@@ -202,14 +298,15 @@ async def _send_daily_list_notification(conn: Any, job: Job, daily_list_id: UUID
     if already_sent:
         LOGGER.debug("daily_list_ready already sent for %s, skipping", local_date)
         return
-    await conn.execute(
-        """
-        INSERT INTO notifications(id,tenant_id,user_id,event_type,title,body,deep_link,correlation_id)
-        VALUES($1,$2,$3,'daily_list_ready','Daftar paper harian siap',$4,$5,$6)
-        """,
-        uuid4(), job.tenant_id, job.user_id,
-        f"{paper_count} paper siap ditinjau",
-        f"/daily-lists/{local_date.isoformat()}", job.correlation_id,
+    await insert_notification(
+        conn,
+        tenant_id=job.tenant_id,
+        user_id=job.user_id,
+        event_type="daily_list_ready",
+        title="Daftar paper harian siap",
+        body=f"{paper_count} paper siap ditinjau",
+        deep_link=f"/daily-lists/{local_date.isoformat()}",
+        correlation_id=job.correlation_id,
     )
     LOGGER.info(
         "daily_list_ready notification sent for daily_list=%s local_date=%s papers=%d",

@@ -7,12 +7,17 @@ import pytest
 
 from compute_worker.domain.translation import (
     TranslationBatchItem,
+    TranslationError,
     TranslationQuotaError,
     TranslationMalformedDataError,
 )
 from compute_worker.integration.azure_translator_adapter import (
     AzureTranslatorAdapter,
     is_allowlisted_azure_translator_endpoint,
+)
+from compute_worker.integration.llm_translation_fallback import (
+    LlmFallbackTranslator,
+    llm_fallback_from_environment,
 )
 
 
@@ -205,3 +210,83 @@ def test_allowlist_rejects_arbitrary_or_downgraded_endpoint(endpoint):
     assert not is_allowlisted_azure_translator_endpoint(endpoint)
     with pytest.raises(ValueError, match="allowlisted Azure HTTPS"):
         AzureTranslatorAdapter(endpoint=endpoint, api_key="synthetic-key")
+
+
+class RecordingTransport:
+    """Transport Gemini uji yang mencatat teks masukan dan mengembalikan terjemahan simulasi."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    async def __call__(self, texts: list[str]) -> list[str]:
+        self.calls.append(list(texts))
+        return [f"Terjemahan {index + 1} dari {text}" for index, text in enumerate(texts)]
+
+
+def test_llm_fallback_from_environment_returns_none_when_disabled(monkeypatch):
+    monkeypatch.setenv("TRANSLATION_FALLBACK_ENABLED", "false")
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
+    assert llm_fallback_from_environment() is None
+
+
+def test_llm_fallback_from_environment_requires_real_api_key(monkeypatch):
+    monkeypatch.setenv("TRANSLATION_FALLBACK_ENABLED", "true")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert llm_fallback_from_environment() is None
+    monkeypatch.setenv("GEMINI_API_KEY", "replace-with-gemini-api-key")
+    assert llm_fallback_from_environment() is None
+
+
+def test_llm_fallback_from_environment_builds_adapter(monkeypatch):
+    monkeypatch.setenv("TRANSLATION_FALLBACK_ENABLED", "true")
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    fallback = llm_fallback_from_environment()
+    assert isinstance(fallback, LlmFallbackTranslator)
+    assert fallback.max_characters > 0
+    assert fallback.max_requests >= 1
+
+
+@pytest.mark.asyncio
+async def test_llm_fallback_translates_batch_with_injected_transport():
+    transport = RecordingTransport()
+    fallback = LlmFallbackTranslator(transport=transport)
+
+    result = await fallback.translate_batch([item(1), item(2)])
+
+    assert result.translator_version == "gemini-fallback-v1"
+    assert [entry.status for entry in result.items] == ["llm_fallback", "llm_fallback"]
+    assert all(entry.abstract_id for entry in result.items)
+    assert result.items[0].abstract_en == "English abstract 1."
+    assert result.translated_count == 2
+    assert len(transport.calls) == 1
+    assert transport.calls[0] == ["English abstract 1.", "English abstract 2."]
+
+
+@pytest.mark.asyncio
+async def test_llm_fallback_rejects_mismatched_count_as_retryable():
+    class ShortTransport:
+        async def __call__(self, texts: list[str]) -> list[str]:
+            return ["hanya satu"]
+
+    fallback = LlmFallbackTranslator(transport=ShortTransport())
+
+    with pytest.raises(TranslationError) as error_info:
+        await fallback.translate_batch([item(1), item(2)])
+
+    assert error_info.value.retryable is True
+    assert error_info.value.category == "fallback_malformed_response"
+
+
+@pytest.mark.asyncio
+async def test_llm_fallback_rejects_empty_translation_as_retryable():
+    class EmptyTransport:
+        async def __call__(self, texts: list[str]) -> list[str]:
+            return ["", "Terjemahan"]
+
+    fallback = LlmFallbackTranslator(transport=EmptyTransport())
+
+    with pytest.raises(TranslationError) as error_info:
+        await fallback.translate_batch([item(1), item(2)])
+
+    assert error_info.value.retryable is True
