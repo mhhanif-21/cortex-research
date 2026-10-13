@@ -1,45 +1,67 @@
-// Purpose: render the release-only Core workflows without local fake state.
-// Boundary: every visual state is derived from a typed Core result; network
-// failure never turns into a fabricated successful workflow.
+// Purpose: merender alur Core khusus rilis tanpa state lokal palsu.
+// Setiap state visual diturunkan dari hasil Core bertipe; kegagalan jaringan tidak pernah menjadi alur sukses yang direkayasa.
 
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_routes.dart';
+import '../../core/navigation/primary_navigation.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/date_time.dart';
+import '../../core/widgets/primary_navigation_shell.dart';
 import '../../core/widgets/status_view.dart';
+import '../today/paper_status_labels.dart';
+import '../today/dashboard_models.dart';
+import '../today/today_dashboard_panel.dart';
 import '../notifications/notification_deeplink.dart';
 import '../notifications/notification_models.dart';
 import '../report_pipeline/report_pipeline_models.dart';
 import 'core_workflow_repository.dart';
 
 part 'core_workflow_screens_manual_arxiv.dart';
+part 'core_workflow_screens_manual_arxiv_sheets.dart';
 part 'core_workflow_screens_audit.dart';
+part 'core_workflow_screens_triage.dart';
 
 class CoreTodayWorkflowScreen extends StatefulWidget {
   const CoreTodayWorkflowScreen({
     super.key,
     required this.repository,
     required this.onTriageRequested,
+    this.startInSelectionMode = false,
     this.targetDate,
+    this.onExploreRequested,
+    this.onNotificationsRequested,
   });
 
   final CoreWorkflowRepository repository;
   final ValueChanged<String> onTriageRequested;
+  final bool startInSelectionMode;
   final String? targetDate;
+  final VoidCallback? onExploreRequested;
+  final VoidCallback? onNotificationsRequested;
 
   @override
-  State<CoreTodayWorkflowScreen> createState() => _CoreTodayWorkflowScreenState();
+  State<CoreTodayWorkflowScreen> createState() =>
+      _CoreTodayWorkflowScreenState();
 }
 
 class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
-  CoreWorkflowResult<List<WorkflowPaper>> _result =
-      CoreWorkflowResult<List<WorkflowPaper>>.empty();
+  CoreWorkflowResult<DailyListSnapshot> _result =
+      CoreWorkflowResult<DailyListSnapshot>.empty();
   bool _loading = true;
+  CoreWorkflowResult<DashboardSummary> _summary =
+      CoreWorkflowResult<DashboardSummary>.empty();
   String? _targetDate;
   bool _initializedArgs = false;
+  final Set<String> _selectedPaperIds = <String>{};
+  bool _generating = false;
+  bool _selectionMode = false;
+  String _actionMessage = '';
 
   @override
   void initState() {
     super.initState();
+    _selectionMode = widget.startInSelectionMode;
     _load();
   }
 
@@ -59,18 +81,95 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final target = widget.targetDate ?? _targetDate;
-    final result = await widget.repository.loadToday(targetDate: target);
-    if (mounted) setState(() { _result = result; _loading = false; });
+    final results = await Future.wait<Object>([
+      widget.repository.loadToday(targetDate: target),
+      widget.repository.loadDashboardSummary(),
+    ]);
+    final result = results[0] as CoreWorkflowResult<DailyListSnapshot>;
+    final summary = results[1] as CoreWorkflowResult<DashboardSummary>;
+    if (mounted) {
+      setState(() {
+        _result = result;
+        _summary = summary;
+        final availableIds =
+            result.value?.papers.map((paper) => paper.id).toSet() ??
+            const <String>{};
+        _selectedPaperIds.removeWhere((id) => !availableIds.contains(id));
+        _generating = false;
+        _loading = false;
+      });
+    }
+  }
+
+  /// Menambah atau menghapus paper dari pilihan generate batch maksimum 10.
+  void _toggleSelection(String paperId, bool selected) {
+    if (_generating) return;
+    setState(() {
+      _actionMessage = '';
+      if (selected) {
+        if (_selectedPaperIds.length >= 10) {
+          _actionMessage = 'Select up to 10 papers.';
+          return;
+        }
+        _selectedPaperIds.add(paperId);
+      } else {
+        _selectedPaperIds.remove(paperId);
+      }
+    });
+  }
+
+  Future<void> _generateSelected() async {
+    final snapshot = _result.value;
+    if (snapshot == null || _selectedPaperIds.isEmpty || _generating) return;
+    setState(() {
+      _generating = true;
+      _actionMessage = 'Mengirim generate...';
+    });
+    final result = await widget.repository.generateDailyReports(
+      localDate: snapshot.localDate,
+      paperIds: _selectedPaperIds.toList(growable: false),
+    );
+    if (!mounted) return;
+    if (result.isReady) {
+      final outcome = result.value!;
+      _selectedPaperIds.clear();
+      _actionMessage =
+          '${outcome.generatedCount} reports queued, '
+          '${outcome.skippedCount} skipped by AI.';
+      await _load();
+    } else {
+      setState(() {
+        _generating = false;
+        _actionMessage = result.message.isEmpty
+            ? 'Selected reports could not be queued.'
+            : result.message;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Today'),
+    appBar: PrimaryTopBar(
+      title: Text(_selectionMode ? 'Select offers' : 'Today'),
+      onExploreRequested: widget.onExploreRequested,
+      onNotificationsRequested: widget.onNotificationsRequested,
       actions: <Widget>[
+        if (_selectionMode)
+          IconButton(
+            key: const ValueKey('core-today-close-selection'),
+            tooltip: 'Back to Today',
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.close),
+          ),
+        IconButton(
+          key: const ValueKey('audit-entry'),
+          tooltip: 'Activity history',
+          onPressed: () => Navigator.of(context).pushNamed(AppRoutes.audit),
+          icon: const Icon(Icons.history),
+        ),
         IconButton(
           key: const ValueKey('core-today-refresh'),
-          tooltip: 'Perbarui',
+          tooltip: 'Refresh',
           onPressed: _loading ? null : _load,
           icon: const Icon(Icons.refresh),
         ),
@@ -78,360 +177,313 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
     ),
     body: _loading
         ? const Center(child: CircularProgressIndicator())
-        : _result.state == CoreWorkflowState.empty
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const StatusView(
-                        label: 'Today kosong',
-                        message: 'Belum ada paper untuk hari ini. Anda dapat memeriksa paper tertunda atau menjelajahi paper baru.',
-                        icon: Icons.inbox_outlined,
-                      ),
-                      const SizedBox(height: 20),
-                      FilledButton.icon(
-                        onPressed: () => Navigator.of(context).pushNamed(AppRoutes.pending),
-                        icon: const Icon(Icons.schedule),
-                        label: const Text('Buka Paper Tertunda'),
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context).pushNamed(AppRoutes.explore),
-                        icon: const Icon(Icons.explore_outlined),
-                        label: const Text('Jelajahi Paper Terbaru'),
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context).pushNamed(AppRoutes.library),
-                        icon: const Icon(Icons.menu_book_outlined),
-                        label: const Text('Pustaka Laporan'),
-                      ),
+        : Column(
+            children: <Widget>[
+              if (_selectionMode ||
+                  _selectedPaperIds.isNotEmpty ||
+                  _actionMessage.isNotEmpty)
+                _buildSelectionSurface(context),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    key: const ValueKey('today-dashboard-scroll-view'),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    children: <Widget>[
+                      if (!_selectionMode)
+                        TodayDashboardPanel(result: _summary, onRefresh: _load),
+                      const SizedBox(height: 12),
+                      _buildDailyOffers(context),
                     ],
                   ),
                 ),
-              )
-            : _CoreResultSurface<List<WorkflowPaper>>(
-                result: _result,
-                emptyLabel: 'Today kosong',
-                emptyMessage: 'Belum ada paper untuk hari ini.',
-            builder: (papers) => ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: <Widget>[
-                Row(
-                  children: [
-                    Icon(Icons.auto_stories_outlined, size: 18, color: Theme.of(context).colorScheme.primary),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${papers.length} paper tersedia',
-                      key: const ValueKey('core-today-progress'),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ...papers.map(
-                  (paper) => Card(
-                    key: ValueKey('core-today-card-${paper.id}'),
-                    margin: const EdgeInsets.only(bottom: 12),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => widget.onTriageRequested(paper.id),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              paper.title,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                height: 1.3,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Icon(Icons.people_outline, size: 15, color: Colors.grey.shade600),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    _paperSubtitle(paper),
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: Colors.grey.shade700,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                Text(
-                                  'Tinjau Paper',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: Theme.of(context).colorScheme.primary,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(
-                                  Icons.chevron_right,
-                                  size: 18,
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
   );
-}
 
-class CoreTriageWorkflowScreen extends StatefulWidget {
-  const CoreTriageWorkflowScreen({
-    super.key,
-    required this.repository,
-    required this.paperId,
-    required this.onReportRequested,
-  });
-
-  final CoreWorkflowRepository repository;
-  final String paperId;
-  final ValueChanged<String> onReportRequested;
-
-  @override
-  State<CoreTriageWorkflowScreen> createState() => _CoreTriageWorkflowScreenState();
-}
-
-class _CoreTriageWorkflowScreenState extends State<CoreTriageWorkflowScreen> {
-  final TextEditingController _score = TextEditingController();
-  CoreWorkflowResult<WorkflowPaper>? _result;
-  String _message = 'Memuat paper...';
-  String? _undoToken;
-  bool _useProxy = false;
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _score.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    final result = await widget.repository.loadPaper(widget.paperId);
-    if (mounted) setState(() { _result = result; _message = result.message; });
-  }
-
-  Future<void> _submit(String action) async {
-    final paper = _result?.value;
-    if (paper == null || _busy) return;
-    final score = _useProxy ? null : int.tryParse(_score.text.trim());
-    if (!_useProxy && (score == null || score < 1 || score > 10)) {
-      setState(() => _message = 'Masukkan skor minat 1-10, atau gunakan skor proxy.');
-      return;
-    }
-    setState(() { _busy = true; _message = 'Menyimpan keputusan...'; });
-    final result = await widget.repository.submitTriage(
-      paper: paper,
-      action: action,
-      interestScore: score,
-      useProxyScore: _useProxy,
-    );
-    if (!mounted) return;
-    setState(() { _busy = false; _undoToken = result.value?.undoToken; _message = _messageFor(result); });
-    if (result.isReady && action == 'accept') {
-      widget.onReportRequested(paper.id);
-    }
-  }
-
-  Future<void> _undo() async {
-    final token = _undoToken;
-    if (token == null || _busy) return;
-    setState(() { _busy = true; _message = 'Membatalkan keputusan...'; });
-    final result = await widget.repository.undoTriage(
-      paperId: widget.paperId,
-      undoToken: token,
-    );
-    if (mounted) {
-      setState(() {
-        _busy = false;
-        _undoToken = result.isReady ? null : token;
-        _message = result.isReady ? 'Keputusan dibatalkan.' : _messageFor(result);
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final result = _result;
-    if (result == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    return Scaffold(
-      appBar: AppBar(title: const Text('Tinjauan Paper')),
-      body: _CoreResultSurface<WorkflowPaper>(
-        result: result,
-        emptyLabel: 'Paper tidak ditemukan',
-        emptyMessage: 'Paper tidak tersedia di ruang kerja ini.',
-        builder: (paper) => ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: <Widget>[
-            Text(
-              paper.title,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.3,
-                height: 1.3,
-              ),
+  Widget _buildDailyOffers(BuildContext context) {
+    final snapshot = _result.value;
+    if (snapshot == null) {
+      final isEmpty = _result.state == CoreWorkflowState.empty;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          StatusView(
+            label: isEmpty ? 'No offers today' : 'Offers unavailable',
+            message: isEmpty
+                ? 'There are no daily offers for this date.'
+                : _result.message.isEmpty
+                ? 'Refresh when a connection is available.'
+                : _result.message,
+            icon: isEmpty ? Icons.inbox_outlined : Icons.cloud_off_outlined,
+          ),
+          if (isEmpty) ...<Widget>[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () =>
+                  Navigator.of(context).pushNamed(AppRoutes.pending),
+              icon: const Icon(Icons.schedule),
+              label: const Text('Open Activity'),
             ),
-            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => openExplore(context),
+              icon: const Icon(Icons.explore_outlined),
+              label: const Text('Explore new papers'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () =>
+                  Navigator.of(context).pushNamed(AppRoutes.library),
+              icon: const Icon(Icons.menu_book_outlined),
+              label: const Text('Open Library'),
+            ),
+          ],
+        ],
+      );
+    }
+    final offers = snapshot.papers.take(10).toList(growable: false);
+    if (_selectionMode) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            'Select today’s offers · ${snapshot.localDate}',
+            key: const ValueKey('core-today-selection-date'),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          ...offers.map((paper) => _buildPaperCard(context, paper)),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          'Today’s offers · ${snapshot.localDate}',
+          key: const ValueKey('core-today-progress'),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        if (offers.isEmpty)
+          const StatusView(
+            label: 'No offers today',
+            message: 'There are no daily offers for this date.',
+            icon: Icons.inbox_outlined,
+          )
+        else
+          ...offers.map((paper) => _buildPaperCard(context, paper)),
+      ],
+    );
+  }
+
+  /// Bilah aksi generate untuk paper terpilih beserta status prosesnya.
+  Widget _buildSelectionSurface(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      key: const ValueKey('core-today-selection-bar'),
+      color: theme.colorScheme.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
             Row(
-              children: [
-                Icon(Icons.people_outline, size: 16, color: Colors.grey.shade600),
-                const SizedBox(width: 6),
+              children: <Widget>[
                 Expanded(
                   child: Text(
-                    'Penulis: ${paper.authors.join(', ')}',
+                    '${_selectedPaperIds.length} selected',
                     style: TextStyle(
-                      fontSize: 14,
-                      color: Colors.grey.shade700,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onPrimaryContainer,
                     ),
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Card(
-              elevation: 0,
-              color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(40),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.description_outlined, size: 16, color: Theme.of(context).colorScheme.primary),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Abstrak Makalah',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      paper.abstractText,
-                      style: const TextStyle(fontSize: 14, height: 1.5),
-                    ),
-                  ],
+                TextButton(
+                  key: const ValueKey('core-today-clear-selection'),
+                  onPressed: _generating
+                      ? null
+                      : () => setState(_selectedPaperIds.clear),
+                  child: const Text('Clear'),
                 ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              elevation: 0,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SwitchListTile(
-                      key: const ValueKey('core-triage-proxy-toggle'),
-                      contentPadding: EdgeInsets.zero,
-                      value: _useProxy,
-                      onChanged: _busy ? null : (value) => setState(() => _useProxy = value),
-                      title: const Text('Gunakan skor minat proxy otomatis'),
-                      subtitle: const Text('Sistem memperkirakan relevansi paper berdasarkan profil riset Anda.'),
-                    ),
-                    if (!_useProxy) ...[
-                      const SizedBox(height: 8),
-                      TextField(
-                        key: const ValueKey('core-triage-score'),
-                        controller: _score,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Skor minat (1-10)',
-                          hintText: 'Masukkan angka 1 sampai 10',
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                _message,
-                key: const ValueKey('core-triage-status'),
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: <Widget>[
+                const SizedBox(width: 4),
                 FilledButton.icon(
-                  key: const ValueKey('core-triage-accept'),
-                  icon: const Icon(Icons.check_circle_outline, size: 18),
-                  onPressed: _busy ? null : () => _submit('accept'),
-                  label: const Text('Terima'),
-                ),
-                OutlinedButton.icon(
-                  key: const ValueKey('core-triage-defer'),
-                  icon: const Icon(Icons.pause_circle_outline, size: 18),
-                  onPressed: _busy ? null : () => _submit('defer'),
-                  label: const Text('Tunda'),
-                ),
-                OutlinedButton.icon(
-                  key: const ValueKey('core-triage-reject'),
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  onPressed: _busy ? null : () => _submit('reject'),
-                  label: const Text('Tolak'),
-                ),
-                if (_undoToken != null)
-                  TextButton.icon(
-                    key: const ValueKey('core-triage-undo'),
-                    icon: const Icon(Icons.undo, size: 18),
-                    onPressed: _busy ? null : _undo,
-                    label: const Text('Urungkan'),
+                  key: const ValueKey('core-today-generate'),
+                  onPressed: _generating || _selectedPaperIds.isEmpty
+                      ? null
+                      : _generateSelected,
+                  icon: _generating
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.auto_awesome, size: 18),
+                  label: Text(
+                    _generating ? 'Generating...' : 'Generate Selected',
                   ),
+                ),
               ],
             ),
+            if (_actionMessage.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  _actionMessage,
+                  key: const ValueKey('core-today-action-status'),
+                  style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildPaperCard(BuildContext context, WorkflowPaper paper) {
+    final translationNotice = translationStatusNotice(paper.translationStatus);
+    final statusLabel = _todayStatusLabel(paper.status);
+    return Card(
+      key: ValueKey('core-today-card-${paper.id}'),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: _selectionMode
+            ? () => _toggleSelection(
+                paper.id,
+                !_selectedPaperIds.contains(paper.id),
+              )
+            : () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => CoreTodayWorkflowScreen(
+                    repository: widget.repository,
+                    onTriageRequested: widget.onTriageRequested,
+                    targetDate: _result.value!.localDate,
+                    onExploreRequested: widget.onExploreRequested,
+                    onNotificationsRequested: widget.onNotificationsRequested,
+                    startInSelectionMode: true,
+                  ),
+                ),
+              ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (_selectionMode)
+                Checkbox(
+                  key: ValueKey('core-today-select-${paper.id}'),
+                  value: _selectedPaperIds.contains(paper.id),
+                  onChanged: _generating
+                      ? null
+                      : (value) => _toggleSelection(paper.id, value ?? false),
+                ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      paper.title,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        height: 1.3,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.people_outline,
+                          size: 15,
+                          color: AppColors.inkSoft,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _paperSubtitle(paper),
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (paper.category.isNotEmpty || paper.topic.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            if (paper.category.isNotEmpty)
+                              _metaChip(paper.category),
+                            if (paper.topic.isNotEmpty) _metaChip(paper.topic),
+                          ],
+                        ),
+                      ),
+                    if (statusLabel != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: _metaChip(statusLabel),
+                      ),
+                    if (translationNotice != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          translationNotice,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontStyle: FontStyle.italic,
+                            color: AppColors.inkSoft,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton.icon(
+                          key: ValueKey('core-today-review-${paper.id}'),
+                          onPressed: () => widget.onTriageRequested(paper.id),
+                          icon: const Icon(Icons.open_in_new, size: 16),
+                          label: const Text('Review paper'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _metaChip(String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(label, style: const TextStyle(fontSize: 11.5)),
+  );
+}
+
+/// Label status berbahasa Inggris untuk kartu Today; null bila belum ditriase.
+String? _todayStatusLabel(String status) {
+  return switch (status) {
+    'accepted' || 'report_ready' => 'Accepted',
+    'processing' => 'Processing',
+    'rejected' => 'Rejected',
+    'deferred' => 'Deferred',
+    'report_failed' => 'Failed',
+    _ => null,
+  };
 }

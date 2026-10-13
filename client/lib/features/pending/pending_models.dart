@@ -1,5 +1,5 @@
-// Purpose: define the typed Pending screen, local job, and fake repository contracts.
-// Boundary: this MVP models deterministic client state; report worker execution is out of scope.
+// Purpose: mendefinisikan kontrak layar Pending, job lokal, dan repositori fake bertipe.
+// MVP ini memodelkan state klien deterministik; eksekusi worker laporan berada di luar lingkup.
 
 import '../today/today_models.dart';
 
@@ -10,6 +10,7 @@ class PendingPaper {
     this.jobId,
     this.reportId,
     this.nextAttemptAt,
+    this.reportFailed = false,
   });
 
   final DailyPaper paper;
@@ -17,6 +18,7 @@ class PendingPaper {
   final String? jobId;
   final String? reportId;
   final DateTime? nextAttemptAt;
+  final bool reportFailed;
 }
 
 enum PendingSyncState { loading, ready, offline, failure, empty }
@@ -114,7 +116,7 @@ class ReportGenerationOutcome {
   }
 }
 
-enum PendingTab { deferred, processing, completed }
+enum PendingTab { deferred, processing, completed, failed }
 
 abstract interface class PendingRepository {
   Future<PendingLoadResult> loadPending();
@@ -123,61 +125,9 @@ abstract interface class PendingRepository {
 
   Future<PendingLoadResult> loadCompleted();
 
+  Future<PendingLoadResult> loadFailed();
+
   Future<ReportGenerationOutcome> generateReport({required String paperId});
-}
-
-typedef PendingGenerationHandler =
-    Future<ReportGenerationOutcome> Function(String paperId);
-
-/// Deterministic repository for the local mobile MVP and widget tests.
-class FakePendingRepository implements PendingRepository {
-  FakePendingRepository({
-    List<PendingPaper>? papers,
-    List<PendingPaper>? processingPapers,
-    List<PendingPaper>? completedPapers,
-    PendingLoadResult? loadResult,
-    this.generationHandler,
-  }) : papers = List<PendingPaper>.unmodifiable(
-         papers ?? PendingFixtures.papers(),
-       ),
-       _processingPapers = processingPapers != null
-           ? List<PendingPaper>.unmodifiable(processingPapers)
-           : const <PendingPaper>[],
-       _completedPapers = completedPapers != null
-           ? List<PendingPaper>.unmodifiable(completedPapers)
-           : const <PendingPaper>[],
-       loadResult = loadResult;
-
-  final List<PendingPaper> papers;
-  final List<PendingPaper> _processingPapers;
-  final List<PendingPaper> _completedPapers;
-  final PendingLoadResult? loadResult;
-  final PendingGenerationHandler? generationHandler;
-  final List<String> generatedPaperIds = <String>[];
-
-  @override
-  Future<PendingLoadResult> loadPending() async {
-    return loadResult ?? PendingLoadResult.success(papers);
-  }
-
-  @override
-  Future<PendingLoadResult> loadProcessing() async {
-    return PendingLoadResult.success(_processingPapers);
-  }
-
-  @override
-  Future<PendingLoadResult> loadCompleted() async {
-    return PendingLoadResult.success(_completedPapers);
-  }
-
-  @override
-  Future<ReportGenerationOutcome> generateReport({
-    required String paperId,
-  }) async {
-    generatedPaperIds.add(paperId);
-    if (generationHandler != null) return generationHandler!(paperId);
-    return ReportGenerationOutcome.ready();
-  }
 }
 
 class PendingViewState {
@@ -186,6 +136,7 @@ class PendingViewState {
     this.deferredPapers = const <PendingPaper>[],
     this.processingPapers = const <PendingPaper>[],
     this.completedPapers = const <PendingPaper>[],
+    this.failedPapers = const <PendingPaper>[],
     this.currentTab = PendingTab.deferred,
     this.syncState = PendingSyncState.loading,
     this.generationState = ReportGenerationState.idle,
@@ -199,6 +150,7 @@ class PendingViewState {
   final List<PendingPaper> deferredPapers;
   final List<PendingPaper> processingPapers;
   final List<PendingPaper> completedPapers;
+  final List<PendingPaper> failedPapers;
   final PendingTab currentTab;
   final PendingSyncState syncState;
   final ReportGenerationState generationState;
@@ -212,6 +164,7 @@ class PendingViewState {
     List<PendingPaper>? deferredPapers,
     List<PendingPaper>? processingPapers,
     List<PendingPaper>? completedPapers,
+    List<PendingPaper>? failedPapers,
     PendingTab? currentTab,
     PendingSyncState? syncState,
     ReportGenerationState? generationState,
@@ -226,16 +179,21 @@ class PendingViewState {
     final def = deferredPapers ?? this.deferredPapers;
     final proc = processingPapers ?? this.processingPapers;
     final comp = completedPapers ?? this.completedPapers;
-    final resolvedPapers = papers ?? switch (activeTab) {
-      PendingTab.deferred => def,
-      PendingTab.processing => proc,
-      PendingTab.completed => comp,
-    };
+    final failed = failedPapers ?? this.failedPapers;
+    final resolvedPapers =
+        papers ??
+        switch (activeTab) {
+          PendingTab.deferred => def,
+          PendingTab.processing => proc,
+          PendingTab.completed => comp,
+          PendingTab.failed => failed,
+        };
     return PendingViewState(
       papers: resolvedPapers,
       deferredPapers: def,
       processingPapers: proc,
       completedPapers: comp,
+      failedPapers: failed,
       currentTab: activeTab,
       syncState: syncState ?? this.syncState,
       generationState: generationState ?? this.generationState,
@@ -246,17 +204,5 @@ class PendingViewState {
       jobId: clearJobId ? null : (jobId ?? this.jobId),
       retryAllowed: retryAllowed ?? this.retryAllowed,
     );
-  }
-}
-
-class PendingFixtures {
-  static List<PendingPaper> papers() {
-    final fixtures = TodayFixtures.papers();
-    return <PendingPaper>[
-      PendingPaper(
-        paper: fixtures.first.copyWith(status: PaperStatus.deferred),
-        deferredAtUtc: DateTime.utc(2026, 8, 17, 2),
-      ),
-    ];
   }
 }

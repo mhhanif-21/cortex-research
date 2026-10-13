@@ -15,8 +15,17 @@ class CoreWorkflowRepository {
   final WorkflowMetadataFactory _metadataFactory;
   final DateTime Function() _nowUtc;
 
-  Future<CoreWorkflowResult<List<WorkflowPaper>>> loadToday({String? targetDate}) async {
-    final date = targetDate ?? _jakartaDate(_nowUtc());
+  Future<CoreWorkflowResult<DailyListSnapshot>> loadToday({
+    String? targetDate,
+  }) async {
+    final date = targetDate ?? jakartaDate(_nowUtc());
+    return _loadDailyList(date, allowYesterdayFallback: targetDate == null);
+  }
+
+  Future<CoreWorkflowResult<DailyListSnapshot>> _loadDailyList(
+    String date, {
+    required bool allowYesterdayFallback,
+  }) async {
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(
         path: '/v1/daily-lists/$date',
@@ -24,35 +33,109 @@ class CoreWorkflowRepository {
       ),
     );
     if (!result.isSuccess) {
-      if (result.error?.kind == ApiErrorKind.notFound && targetDate == null) {
-        final yesterday = _jakartaDate(_nowUtc().subtract(const Duration(days: 1)));
-        return loadToday(targetDate: yesterday);
+      if (result.error?.kind == ApiErrorKind.notFound &&
+          allowYesterdayFallback) {
+        return _loadDailyList(_yesterday(), allowYesterdayFallback: false);
       }
       return result.error?.kind == ApiErrorKind.notFound
-          ? CoreWorkflowResult<List<WorkflowPaper>>.empty()
+          ? CoreWorkflowResult<DailyListSnapshot>.empty()
           : CoreWorkflowResult.failure(result.error);
     }
     try {
-      final items = _objectMap(result.value)['items'];
+      final items = requireJsonObject(result.value)['items'];
       if (items is! List) throw const FormatException();
-      final papers = items.map((item) => _paper(_objectMap(item))).toList(growable: false);
-      if (papers.isEmpty && targetDate == null) {
-        final yesterday = _jakartaDate(_nowUtc().subtract(const Duration(days: 1)));
-        return loadToday(targetDate: yesterday);
+      final papers = items
+          .map((item) => _paper(requireJsonObject(item)))
+          .toList(growable: false);
+      if (papers.isEmpty && allowYesterdayFallback) {
+        return _loadDailyList(_yesterday(), allowYesterdayFallback: false);
       }
       return papers.isEmpty
-          ? CoreWorkflowResult<List<WorkflowPaper>>.empty()
-          : CoreWorkflowResult<List<WorkflowPaper>>.ready(papers);
+          ? CoreWorkflowResult<DailyListSnapshot>.empty()
+          : CoreWorkflowResult<DailyListSnapshot>.ready(
+              DailyListSnapshot(localDate: date, papers: papers),
+            );
     } on FormatException {
-      return CoreWorkflowResult<List<WorkflowPaper>>.failure(
+      return CoreWorkflowResult<DailyListSnapshot>.failure(
         ApiError.fromStatusCode(500),
       );
     }
   }
 
+  String _yesterday() =>
+      jakartaDate(_nowUtc().subtract(const Duration(days: 1)));
+
+  /// Mengirim generate batch 1-10 paper terpilih pada daftar harian.
+  Future<CoreWorkflowResult<DailyGenerationOutcome>> generateDailyReports({
+    required String localDate,
+    required List<String> paperIds,
+  }) async {
+    if (paperIds.isEmpty || paperIds.length > 10) {
+      return CoreWorkflowResult<DailyGenerationOutcome>.failure(
+        ApiError.fromStatusCode(
+          422,
+          serverMessage: 'Pilih 1 sampai 10 paper untuk generate laporan.',
+        ),
+      );
+    }
+    final result = await _client.send<Object?>(
+      ApiCommand<Object?>(
+        path: '/v1/daily-lists/$localDate/generate',
+        metadata: _metadataFactory(
+          idempotencyKey: newIdempotencyKey('daily-generate'),
+        ),
+        body: <String, Object?>{'paper_ids': paperIds},
+      ),
+    );
+    if (!result.isSuccess) {
+      return CoreWorkflowResult.failure(result.error);
+    }
+    try {
+      final value = requireJsonObject(result.value);
+      final generated = value['generated_count'];
+      final skipped = value['skipped_count'];
+      if (generated is! int ||
+          skipped is! int ||
+          generated < 0 ||
+          skipped < 0) {
+        throw const FormatException();
+      }
+      return CoreWorkflowResult.ready(
+        DailyGenerationOutcome(
+          generatedCount: generated,
+          skippedCount: skipped,
+        ),
+      );
+    } on FormatException {
+      return CoreWorkflowResult<DailyGenerationOutcome>.failure(
+        ApiError.fromStatusCode(500),
+      );
+    }
+  }
+
+  /// Membaca pengaturan training_help; default Core false bila belum diisi.
+  Future<CoreWorkflowResult<bool>> loadTrainingHelp() async {
+    final result = await _client.fetch<Object?>(
+      ApiQuery<Object?>(path: '/v1/settings', metadata: _metadataFactory()),
+    );
+    if (!result.isSuccess) return CoreWorkflowResult.failure(result.error);
+    try {
+      final value = requireJsonObject(result.value);
+      final personalization = readJsonObject(value['personalization_config']);
+      final trainingHelp = personalization['training_help'];
+      if (trainingHelp == null) return CoreWorkflowResult.ready(false);
+      if (trainingHelp is! bool) throw const FormatException();
+      return CoreWorkflowResult.ready(trainingHelp);
+    } on FormatException {
+      return CoreWorkflowResult<bool>.failure(ApiError.fromStatusCode(500));
+    }
+  }
+
   Future<CoreWorkflowResult<WorkflowPaper>> loadPaper(String paperId) async {
-    if (!_isUuid(paperId)) {
-      return CoreWorkflowResult<WorkflowPaper>.failure(ApiError.fromStatusCode(422));
+    if (!isUuidValue(paperId)) {
+      return CoreWorkflowResult<WorkflowPaper>.failure(
+        ApiError.fromStatusCode(422),
+      );
     }
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(
@@ -66,9 +149,11 @@ class CoreWorkflowRepository {
           : CoreWorkflowResult.failure(result.error);
     }
     try {
-      return CoreWorkflowResult.ready(_paper(_objectMap(result.value)));
+      return CoreWorkflowResult.ready(_paper(requireJsonObject(result.value)));
     } on FormatException {
-      return CoreWorkflowResult<WorkflowPaper>.failure(ApiError.fromStatusCode(500));
+      return CoreWorkflowResult<WorkflowPaper>.failure(
+        ApiError.fromStatusCode(500),
+      );
     }
   }
 
@@ -80,19 +165,21 @@ class CoreWorkflowRepository {
   }) async {
     if (!const <String>{'accept', 'reject', 'defer'}.contains(action) ||
         (interestScore != null && (interestScore < 1 || interestScore > 10))) {
-      return CoreWorkflowResult<WorkflowTriageResult>.failure(ApiError.fromStatusCode(422));
+      return CoreWorkflowResult<WorkflowTriageResult>.failure(
+        ApiError.fromStatusCode(422),
+      );
     }
     final idempotencyKey = newIdempotencyKey('triage');
     final result = await _client.send<Object?>(
       ApiCommand<Object?>(
         path: '/v1/papers/${paper.id}/triage',
-        metadata: _metadataFactory(idempotencyKey: idempotencyKey).copyWith(
-          idempotencyHeaderName: 'Idempotency-Key',
-        ),
+        metadata: _metadataFactory(
+          idempotencyKey: idempotencyKey,
+        ).copyWith(idempotencyHeaderName: 'Idempotency-Key'),
         body: <String, Object?>{
           'action': action,
           if (interestScore != null) 'interest_score': interestScore,
-          'score_source': useProxyScore ? 'proxy' : 'manual',
+          'score_source': useProxyScore ? 'llm_proxy' : 'manual',
           'client_mutation_id': idempotencyKey,
           'base_version': paper.version,
         },
@@ -100,19 +187,21 @@ class CoreWorkflowRepository {
     );
     if (!result.isSuccess) return CoreWorkflowResult.failure(result.error);
     try {
-      final value = _objectMap(result.value);
+      final value = requireJsonObject(result.value);
       final version = value['version'];
       if (version is! int || version < 1) throw const FormatException();
       return CoreWorkflowResult.ready(
         WorkflowTriageResult(
-          paperId: _requiredUuid(value, 'paper_id'),
-          action: _requiredString(value, 'action'),
+          paperId: requireJsonUuid(value, 'paper_id'),
+          action: requireJsonString(value, 'action'),
           version: version,
-          undoToken: _optionalString(value, 'undo_token'),
+          undoToken: requireJsonStringOrNull(value, 'undo_token'),
         ),
       );
     } on FormatException {
-      return CoreWorkflowResult<WorkflowTriageResult>.failure(ApiError.fromStatusCode(500));
+      return CoreWorkflowResult<WorkflowTriageResult>.failure(
+        ApiError.fromStatusCode(500),
+      );
     }
   }
 
@@ -123,7 +212,9 @@ class CoreWorkflowRepository {
     final result = await _client.send<Object?>(
       ApiCommand<Object?>(
         path: '/v1/papers/$paperId/triage/undo',
-        metadata: _metadataFactory(idempotencyKey: newIdempotencyKey('triage-undo')),
+        metadata: _metadataFactory(
+          idempotencyKey: newIdempotencyKey('triage-undo'),
+        ),
         body: <String, Object?>{'undo_token': undoToken},
       ),
     );
@@ -160,31 +251,37 @@ class CoreWorkflowRepository {
       return CoreWorkflowResult<ManualArxivPreview>.failure(result.error);
     }
     try {
-      final value = _objectMap(result.value);
-      final authorsList = value['authors'] is List
-          ? (value['authors'] as List).map((e) => e.toString()).toList(growable: false)
-          : const <String>[];
-      final publishedAt = DateTime.tryParse(_requiredString(value, 'published_at')) ?? DateTime.now();
+      final value = requireJsonObject(result.value);
+      final publishedAt = requireJsonDateTimeUtc(value, 'published_at');
       return CoreWorkflowResult.ready(
         ManualArxivPreview(
-          identifier: _requiredString(value, 'identifier'),
-          revision: _requiredString(value, 'revision'),
-          title: _requiredString(value, 'title'),
-          authors: authorsList,
-          abstractEn: _requiredString(value, 'abstract_en'),
+          identifier: requireJsonString(value, 'identifier'),
+          revision: requireJsonString(value, 'revision'),
+          title: requireJsonString(value, 'title'),
+          authors: jsonStringList(value['authors']),
+          abstractEn: requireJsonString(value, 'abstract_en'),
+          abstractId: requireJsonStringOrNull(value, 'abstract_id'),
+          translationStatus: requireJsonStringOrNull(
+            value,
+            'translation_status',
+          ),
+          versionOptions: _versionOptionsFromJson(value['version_options']),
           publishedAt: publishedAt,
           withdrawn: value['withdrawn'] == true,
           hasHtmlSource: value['has_html_source'] == true,
-          sourceMode: _optionalString(value, 'source_mode'),
-          existingStatus: _optionalString(value, 'existing_status') ?? 'none',
-          reportId: _optionalUuid(value, 'report_id'),
-          paperId: _optionalUuid(value, 'paper_id'),
-          jobId: _optionalUuid(value, 'job_id'),
-          message: _optionalString(value, 'message'),
+          sourceMode: requireJsonStringOrNull(value, 'source_mode'),
+          existingStatus:
+              requireJsonStringOrNull(value, 'existing_status') ?? 'none',
+          reportId: requireJsonUuidOrNull(value, 'report_id'),
+          paperId: requireJsonUuidOrNull(value, 'paper_id'),
+          jobId: requireJsonUuidOrNull(value, 'job_id'),
+          message: requireJsonStringOrNull(value, 'message'),
         ),
       );
     } on FormatException {
-      return CoreWorkflowResult<ManualArxivPreview>.failure(ApiError.fromStatusCode(500));
+      return CoreWorkflowResult<ManualArxivPreview>.failure(
+        ApiError.fromStatusCode(500),
+      );
     }
   }
 
@@ -228,21 +325,23 @@ class CoreWorkflowRepository {
           : CoreWorkflowResult.failure(result.error);
     }
     try {
-      final value = _objectMap(result.value);
-      final outcome = _requiredString(value, 'outcome');
+      final value = requireJsonObject(result.value);
+      final outcome = requireJsonString(value, 'outcome');
       if (!const <String>{'queued', 'redirect', 'deferred'}.contains(outcome)) {
         throw const FormatException();
       }
       return CoreWorkflowResult.ready(
         ManualArxivOutcome(
           outcome: outcome,
-          paperId: _optionalUuid(value, 'paper_id'),
-          jobId: _optionalUuid(value, 'job_id'),
-          reportId: _optionalUuid(value, 'report_id'),
+          paperId: requireJsonUuidOrNull(value, 'paper_id'),
+          jobId: requireJsonUuidOrNull(value, 'job_id'),
+          reportId: requireJsonUuidOrNull(value, 'report_id'),
         ),
       );
     } on FormatException {
-      return CoreWorkflowResult<ManualArxivOutcome>.failure(ApiError.fromStatusCode(500));
+      return CoreWorkflowResult<ManualArxivOutcome>.failure(
+        ApiError.fromStatusCode(500),
+      );
     }
   }
 
@@ -258,101 +357,19 @@ class CoreWorkflowRepository {
     );
     if (!result.isSuccess) return CoreWorkflowResult.failure(result.error);
     try {
-      final items = _objectMap(result.value)['items'];
+      final items = requireJsonObject(result.value)['items'];
       if (items is! List) throw const FormatException();
-      final papers = items.map((item) => _paper(_objectMap(item))).toList(growable: false);
+      final papers = items
+          .map((item) => _paper(requireJsonObject(item)))
+          .toList(growable: false);
       return papers.isEmpty
           ? CoreWorkflowResult<List<WorkflowPaper>>.empty()
           : CoreWorkflowResult<List<WorkflowPaper>>.ready(papers);
     } on FormatException {
-      return CoreWorkflowResult<List<WorkflowPaper>>.failure(ApiError.fromStatusCode(500));
+      return CoreWorkflowResult<List<WorkflowPaper>>.failure(
+        ApiError.fromStatusCode(500),
+      );
     }
-  }
-
-  Future<CoreWorkflowResult<List<NotificationEvent>>> loadNotifications() async {
-    final result = await _client.fetch<Object?>(
-      ApiQuery<Object?>(path: '/v1/notifications', metadata: _metadataFactory()),
-    );
-    if (!result.isSuccess) return CoreWorkflowResult.failure(result.error);
-    try {
-      final items = _objectMap(result.value)['items'];
-      if (items is! List) throw const FormatException();
-      final notifications = <NotificationEvent>[];
-      for (final raw in items) {
-        final item = _objectMap(raw);
-        final payload = <String, Object?>{};
-        for (final key in const <String>[
-          'notification_id', 'event_type', 'title', 'body', 'deep_link',
-          'correlation_id', 'created_at', 'resource_id',
-        ]) {
-          if (item.containsKey(key)) payload[key] = item[key];
-        }
-        final parsed = NotificationEvent.tryParse(payload);
-        if (parsed.isValid) {
-          notifications.add(parsed.event!.copyWith(isRead: item['read_at'] != null));
-        }
-      }
-      return notifications.isEmpty
-          ? CoreWorkflowResult<List<NotificationEvent>>.empty()
-          : CoreWorkflowResult<List<NotificationEvent>>.ready(notifications);
-    } on FormatException {
-      return CoreWorkflowResult<List<NotificationEvent>>.failure(ApiError.fromStatusCode(500));
-    }
-  }
-
-  Future<CoreWorkflowResult<void>> markNotificationRead(String notificationId) async {
-    if (!_isUuid(notificationId)) {
-      return CoreWorkflowResult<void>.failure(ApiError.fromStatusCode(422));
-    }
-    final result = await _client.send<Object?>(
-      ApiCommand<Object?>(
-        method: 'PATCH',
-        path: '/v1/notifications/$notificationId',
-        metadata: _metadataFactory(idempotencyKey: newIdempotencyKey('notification-read')),
-      ),
-    );
-    return result.isSuccess
-        ? CoreWorkflowResult<void>.ready(null)
-        : CoreWorkflowResult<void>.failure(result.error);
-  }
-
-  Future<CoreWorkflowResult<List<AuditRecord>>> _loadAuditEndpoint(String path) async {
-    final result = await _client.fetch<Object?>(
-      ApiQuery<Object?>(path: path, metadata: _metadataFactory()),
-    );
-    if (!result.isSuccess) return CoreWorkflowResult.failure(result.error);
-    try {
-      if (result.value is! List) throw const FormatException();
-      final values = (result.value! as List).map((raw) {
-        final item = _objectMap(raw);
-        return AuditRecord(
-          id: _requiredUuid(item, 'id'),
-          eventType: _requiredString(item, 'event_type'),
-          entityId: _optionalUuid(item, 'entity_id'),
-          reason: _optionalString(item, 'reason'),
-          createdAt: _timestamp(item, 'created_at'),
-        );
-      }).toList(growable: false);
-      return values.isEmpty
-          ? CoreWorkflowResult<List<AuditRecord>>.empty()
-          : CoreWorkflowResult<List<AuditRecord>>.ready(values);
-    } on FormatException {
-      return CoreWorkflowResult<List<AuditRecord>>.failure(ApiError.fromStatusCode(500));
-    }
-  }
-
-  static WorkflowPaper _paper(Map<String, Object?> value) {
-    final arxivId = _requiredString(value, 'arxiv_id');
-    return WorkflowPaper(
-      id: _requiredUuid(value, 'id'),
-      title: _requiredString(value, 'title'),
-      authors: _stringList(value['authors']),
-      abstractText: _optionalString(value, 'abstract_id') ?? _requiredString(value, 'abstract_en'),
-      sourceUrl: arxivId.startsWith('http') ? arxivId : 'https://arxiv.org/abs/$arxivId',
-      status: _requiredString(value, 'status').toLowerCase(),
-      version: _requiredInt(value, 'version'),
-      updatedAt: _timestamp(value, 'updated_at'),
-    );
   }
 
   static CoreWorkflowState _stateForError(ApiError? error) {
@@ -373,114 +390,67 @@ class CoreWorkflowRepository {
         return CoreWorkflowState.offline;
     }
   }
+}
 
-  static Map<String, Object?> _objectMap(Object? value) {
-    if (value is! Map) throw const FormatException();
-    final mapped = <String, Object?>{};
-    for (final entry in value.entries) {
-      if (entry.key is! String) throw const FormatException();
-      mapped[entry.key as String] = entry.value;
-    }
-    return mapped;
+WorkflowPaper _paper(Map<String, Object?> value) {
+  final arxivId = requireJsonString(value, 'arxiv_id');
+  final abstractEnglish = requireJsonString(value, 'abstract_en');
+  final translationStatus = readJsonString(value, 'translation_status');
+  // Terjemahan tidak tersedia wajib menampilkan abstrak Inggris kanonik.
+  final translationUnavailable = translationStatus == 'translation_unavailable';
+  return WorkflowPaper(
+    id: requireJsonUuid(value, 'id'),
+    title: requireJsonString(value, 'title'),
+    authors: requireJsonStringList(value['authors']),
+    abstractText: translationUnavailable
+        ? abstractEnglish
+        : (requireJsonStringOrNull(value, 'abstract_id') ?? abstractEnglish),
+    sourceUrl: arxivId.startsWith('http')
+        ? arxivId
+        : 'https://arxiv.org/abs/$arxivId',
+    status: requireJsonString(value, 'status').toLowerCase(),
+    version: _positiveVersion(value, 'version'),
+    updatedAt: _timestamp(value, 'updated_at'),
+    topic: readJsonString(value, 'topic') ?? '',
+    category: readJsonString(value, 'category') ?? '',
+    translationStatus: translationStatus,
+  );
+}
+
+int _positiveVersion(Map<String, Object?> value, String key) {
+  final item = requireJsonInt(value, key);
+  if (item < 1) throw const FormatException();
+  return item;
+}
+
+DateTime _timestamp(Map<String, Object?> value, String key) =>
+    requireJsonDateTimeUtc(value, key);
+
+List<ManualArxivVersionOption> _versionOptionsFromJson(Object? value) {
+  if (value is! List) return const <ManualArxivVersionOption>[];
+  return value
+      .map((item) {
+        final option = requireJsonObject(item);
+        return ManualArxivVersionOption(
+          revision: requireJsonString(option, 'revision'),
+          isResolved: option['is_resolved'] == true,
+        );
+      })
+      .toList(growable: false);
+}
+
+bool _isArxivReference(String value) {
+  var normalized = value.trim();
+  if (normalized.contains('?')) {
+    normalized = normalized.split('?').first;
   }
-
-  static String _requiredString(Map<String, Object?> value, String key) {
-    final item = value[key];
-    if (item is! String || item.trim().isEmpty) throw const FormatException();
-    return item.trim();
+  if (normalized.contains('#')) {
+    normalized = normalized.split('#').first;
   }
-
-  static String? _optionalString(Map<String, Object?> value, String key) {
-    if (value[key] == null) return null;
-    return _requiredString(value, key);
+  while (normalized.endsWith('/')) {
+    normalized = normalized.substring(0, normalized.length - 1);
   }
-
-  static String _requiredUuid(Map<String, Object?> value, String key) {
-    final candidate = _requiredString(value, key);
-    if (!_isUuid(candidate)) throw const FormatException();
-    return candidate;
-  }
-
-  static String? _optionalUuid(Map<String, Object?> value, String key) {
-    if (value[key] == null) return null;
-    return _requiredUuid(value, key);
-  }
-
-  static int _requiredInt(Map<String, Object?> value, String key) {
-    final item = value[key];
-    if (item is! int || item < 1) throw const FormatException();
-    return item;
-  }
-
-  static DateTime _timestamp(Map<String, Object?> value, String key) {
-    final raw = value[key];
-    if (raw == null) return DateTime.now().toUtc();
-    final result = DateTime.tryParse(raw is String ? raw : '');
-    if (result == null) throw const FormatException();
-    return result.toUtc();
-  }
-
-  static List<String> _stringList(Object? value) {
-    if (value is String) {
-      final trimmed = value.trim();
-      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-        try {
-          final decoded = jsonDecode(trimmed);
-          if (decoded is List) {
-            return List<String>.unmodifiable(
-              decoded
-                  .map((item) => item?.toString().trim() ?? '')
-                  .where((item) => item.isNotEmpty),
-            );
-          }
-        } catch (_) {}
-      }
-      return trimmed.isNotEmpty ? List<String>.unmodifiable([trimmed]) : const <String>[];
-    }
-    if (value is! List) {
-      throw const FormatException();
-    }
-    final items = value
-        .map((item) => item?.toString().trim() ?? '')
-        .where((item) => item.isNotEmpty)
-        .toList();
-    if (items.length > 3 && items.first == '[' && (items.contains('"') || items.contains("'"))) {
-      try {
-        final decoded = jsonDecode(items.join(''));
-        if (decoded is List) {
-          return List<String>.unmodifiable(
-            decoded
-                .map((item) => item?.toString().trim() ?? '')
-                .where((item) => item.isNotEmpty),
-          );
-        }
-      } catch (_) {}
-    }
-    return List<String>.unmodifiable(items);
-  }
-
-  static String _jakartaDate(DateTime utc) {
-    final jakarta = utc.toUtc().add(const Duration(hours: 7));
-    final month = jakarta.month.toString().padLeft(2, '0');
-    final day = jakarta.day.toString().padLeft(2, '0');
-    return '${jakarta.year}-$month-$day';
-  }
-
-  static bool _isUuid(String value) => RegExp(
-    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
-  ).hasMatch(value);
-
-  static bool _isArxivReference(String value) {
-    var normalized = value.trim();
-    if (normalized.contains('?')) {
-      normalized = normalized.split('?').first;
-    }
-    if (normalized.contains('#')) {
-      normalized = normalized.split('#').first;
-    }
-    while (normalized.endsWith('/')) {
-      normalized = normalized.substring(0, normalized.length - 1);
-    }
-    return RegExp(r'(?:\d{4}\.\d{4,5}(?:v\d+)?|arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5})').hasMatch(normalized);
-  }
+  return RegExp(
+    r'(?:\d{4}\.\d{4,5}(?:v\d+)?|arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5})',
+  ).hasMatch(normalized);
 }

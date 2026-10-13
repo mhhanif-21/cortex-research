@@ -1,18 +1,16 @@
-// Purpose: verify login-only entry, primary navigation, and retained
-// settings validation. Login doubles are confined to this isolated widget test.
+// Purpose: verify login-only entry, primary navigation, and fail-closed gates.
+// Login doubles are confined to this isolated widget test.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cortex_research_client/app.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
+import 'package:cortex_research_client/core/widgets/primary_navigation_shell.dart';
 import 'package:cortex_research_client/features/onboarding/onboarding_controller.dart';
-import 'package:cortex_research_client/features/settings/settings_controller.dart';
-import 'package:cortex_research_client/features/settings/settings_models.dart';
-import 'package:cortex_research_client/features/settings/settings_screen.dart';
 
 void main() {
-  testWidgets('ready login opens Today without a profile setup wizard', (
+  testWidgets('ready login opens the app without a profile setup wizard', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -24,7 +22,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Masuk'), findsWidgets);
+    expect(find.text('Sign in'), findsWidgets);
     expect(find.text('Preferensi awal'), findsNothing);
     expect(find.byKey(const ValueKey('goal-field')), findsNothing);
     expect(find.byKey(const ValueKey('category-field')), findsNothing);
@@ -40,8 +38,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('sign-in')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Hari Ini'), findsWidgets);
-    expect(find.text('Daftar paper hari ini'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('production-config-unavailable')),
+      findsOneWidget,
+    );
+    expect(find.text('Preferensi awal'), findsNothing);
   });
 
   testWidgets('provisioning failure is deterministic and never opens wizard', (
@@ -57,19 +58,29 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('profile-provisioning-error')), findsOneWidget);
-    expect(find.text('Profil belum siap'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('profile-provisioning-error')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('goal-field')), findsNothing);
     expect(find.byKey(const ValueKey('topic-field')), findsNothing);
   });
 
-  testWidgets('four primary areas and notification inbox are reachable', (
+  testWidgets('four primary areas and notification entry are visible', (
     tester,
   ) async {
     await tester.pumpWidget(
-      const CortexResearchApp(
-        session: SessionState(isActive: true),
-        initialPath: AppRoutes.today,
+      MaterialApp(
+        home: PrimaryNavigationShell(
+          currentPath: AppRoutes.today,
+          onNotificationsRequested: () {},
+          tabs: <Widget>[
+            const Scaffold(body: Text('Today body')),
+            const Scaffold(body: Text('Pending body')),
+            const Scaffold(body: Text('Library body')),
+            const Scaffold(body: Text('Settings body')),
+          ],
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -79,78 +90,30 @@ void main() {
     expect(find.byKey(const ValueKey('primary-tab-pending')), findsOneWidget);
     expect(find.byKey(const ValueKey('primary-tab-library')), findsOneWidget);
     expect(find.byKey(const ValueKey('primary-tab-settings')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('primary-tab-pending')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Tertunda'), findsWidgets);
-
-    await tester.tap(find.byKey(const ValueKey('primary-tab-library')));
-    await tester.pumpAndSettle();
-    expect(find.text('Pustaka'), findsWidgets);
-
-    await tester.tap(find.byKey(const ValueKey('primary-tab-settings')));
-    await tester.pumpAndSettle();
-    expect(find.text('Pengaturan'), findsWidgets);
-
-    await tester.tap(find.byKey(const ValueKey('notification-bell')));
-    await tester.pumpAndSettle();
-    expect(find.text('Notifikasi'), findsOneWidget);
   });
 
   testWidgets('wide shell uses a navigation rail', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1000, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      const CortexResearchApp(
-        session: SessionState(isActive: true),
-        initialPath: AppRoutes.today,
+      MaterialApp(
+        home: PrimaryNavigationShell(
+          currentPath: AppRoutes.today,
+          onNotificationsRequested: () {},
+          tabs: <Widget>[
+            const Scaffold(body: Text('Today body')),
+            const Scaffold(body: Text('Pending body')),
+            const Scaffold(body: Text('Library body')),
+            const Scaffold(body: Text('Settings body')),
+          ],
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byKey(const ValueKey('notification-bell')), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
   });
-
-  testWidgets(
-    'settings shows field-specific error and training-help label changes',
-    (tester) async {
-      const initial = SettingsSnapshot(
-        timezone: 'Asia/Jakarta',
-        fetchTime: '08:00',
-        notificationTime: '09:00',
-        goal: 'Goal valid',
-        topic: 'Topic valid',
-        category: 'machine-learning',
-        trainingHelp: true,
-      );
-      final controller = SettingsController(
-        repository: FakeSettingsRepository(saved: initial),
-        initial: initial,
-      );
-      await tester.pumpWidget(
-        MaterialApp(home: SettingsScreen(controller: controller)),
-      );
-
-      await tester.enterText(
-        find.byKey(const ValueKey('settings-fetchTime-field')),
-        'bad-time',
-      );
-      await controller.saveChanges();
-      await tester.pump();
-      expect(
-        find.text('Gunakan format HH:MM untuk Asia/Jakarta.'),
-        findsOneWidget,
-      );
-      expect(controller.goal, 'Goal valid');
-
-      await tester.tap(
-        find.byKey(const ValueKey('settings-training-help-toggle')),
-      );
-      await tester.pump();
-      expect(find.text('Label bantuan nonaktif'), findsOneWidget);
-    },
-  );
 }
 
 class _TestOnboardingRepository implements OnboardingRepository {

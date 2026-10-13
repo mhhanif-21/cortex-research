@@ -1,7 +1,5 @@
-// Purpose: hold the owner login state without exposing credentials, tokens, or
-// profile-setup controls to the presentation layer.
-// Boundary: a successful Supabase session is usable only after Core confirms
-// the owner profile/settings provisioned by.
+// Purpose: menahan state login pemilik tanpa mengekspos kredensial, token, atau kontrol penyiapan profil ke lapisan presentasi.
+// Sesi Supabase yang sukses hanya dapat dipakai setelah Core mengonfirmasi profil/pengaturan pemilik yang disediakan.
 
 import 'package:flutter/foundation.dart';
 
@@ -89,8 +87,7 @@ class OnboardingController extends ChangeNotifier {
     final result = await repository.signIn(email: email, password: password);
     authStatus = switch (result.kind) {
       LoginResultKind.ready => AuthStatus.signedIn,
-      LoginResultKind.profileNotProvisioned =>
-        AuthStatus.profileNotProvisioned,
+      LoginResultKind.profileNotProvisioned => AuthStatus.profileNotProvisioned,
       _ => AuthStatus.error,
     };
     authError = result.isReady ? null : result.safeMessage;

@@ -1,23 +1,36 @@
-// Purpose: map authenticated Core workflow endpoints to presentation-safe data.
-// Boundary: all tenant and user scope is derived by Core from the access token;
-// no client request contains tenant IDs, credentials, or provider payloads.
-
-import 'dart:convert';
+// Purpose: memetakan endpoint alur Core terautentikasi ke data aman presentasi.
+// Seluruh cakupan tenant dan pengguna diturunkan Core dari token akses; tidak ada permintaan klien yang memuat ID tenant, kredensial, atau muatan penyedia.
 
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
+import '../../core/api/json_codec.dart';
 import '../../core/api/request_ids.dart';
+import '../../core/utils/date_time.dart';
 import '../notifications/notification_models.dart';
+import '../today/dashboard_models.dart';
 part 'core_workflow_repository_part.dart';
+part 'core_workflow_repository_notifications_part.dart';
+part 'core_workflow_repository_summary_part.dart';
 
-typedef WorkflowMetadataFactory = ApiRequestMetadata Function({
-  String? idempotencyKey,
-});
+typedef WorkflowMetadataFactory =
+    ApiRequestMetadata Function({String? idempotencyKey});
 
-enum CoreWorkflowState { ready, empty, offline, failure, unauthorized, validation, conflict }
+enum CoreWorkflowState {
+  ready,
+  empty,
+  offline,
+  failure,
+  unauthorized,
+  validation,
+  conflict,
+}
 
 class CoreWorkflowResult<T> {
-  const CoreWorkflowResult._({required this.state, this.value, this.message = ''});
+  const CoreWorkflowResult._({
+    required this.state,
+    this.value,
+    this.message = '',
+  });
 
   final CoreWorkflowState state;
   final T? value;
@@ -28,14 +41,14 @@ class CoreWorkflowResult<T> {
   factory CoreWorkflowResult.ready(T value) =>
       CoreWorkflowResult<T>._(state: CoreWorkflowState.ready, value: value);
 
-  factory CoreWorkflowResult.empty() => CoreWorkflowResult<T>._(
-    state: CoreWorkflowState.empty,
-  );
+  factory CoreWorkflowResult.empty() =>
+      CoreWorkflowResult<T>._(state: CoreWorkflowState.empty);
 
-  factory CoreWorkflowResult.failure(ApiError? error) => CoreWorkflowResult<T>._(
-    state: _stateForError(error),
-    message: error?.message ?? 'Layanan Core belum tersedia.',
-  );
+  factory CoreWorkflowResult.failure(ApiError? error) =>
+      CoreWorkflowResult<T>._(
+        state: _stateForError(error),
+        message: error?.message ?? 'Layanan Core belum tersedia.',
+      );
 }
 
 class WorkflowPaper {
@@ -48,6 +61,9 @@ class WorkflowPaper {
     required this.status,
     required this.version,
     required this.updatedAt,
+    this.topic = '',
+    this.category = '',
+    this.translationStatus,
   });
 
   final String id;
@@ -58,6 +74,28 @@ class WorkflowPaper {
   final String status;
   final int version;
   final DateTime updatedAt;
+  final String topic;
+  final String category;
+  final String? translationStatus;
+}
+
+/// Hasil muat daftar harian beserta tanggal lokal yang berhasil dimuat.
+class DailyListSnapshot {
+  const DailyListSnapshot({required this.localDate, required this.papers});
+
+  final String localDate;
+  final List<WorkflowPaper> papers;
+}
+
+/// Ringkasan hasil generate batch laporan daftar harian.
+class DailyGenerationOutcome {
+  const DailyGenerationOutcome({
+    required this.generatedCount,
+    required this.skippedCount,
+  });
+
+  final int generatedCount;
+  final int skippedCount;
 }
 
 class WorkflowTriageResult {
@@ -88,6 +126,16 @@ class ManualArxivOutcome {
   final String? reportId;
 }
 
+class ManualArxivVersionOption {
+  const ManualArxivVersionOption({
+    required this.revision,
+    required this.isResolved,
+  });
+
+  final String revision;
+  final bool isResolved;
+}
+
 class ManualArxivPreview {
   const ManualArxivPreview({
     required this.identifier,
@@ -99,6 +147,9 @@ class ManualArxivPreview {
     required this.withdrawn,
     required this.hasHtmlSource,
     required this.existingStatus,
+    this.abstractId,
+    this.translationStatus,
+    this.versionOptions = const <ManualArxivVersionOption>[],
     this.sourceMode,
     this.reportId,
     this.paperId,
@@ -111,6 +162,9 @@ class ManualArxivPreview {
   final String title;
   final List<String> authors;
   final String abstractEn;
+  final String? abstractId;
+  final String? translationStatus;
+  final List<ManualArxivVersionOption> versionOptions;
   final DateTime publishedAt;
   final bool withdrawn;
   final bool hasHtmlSource;

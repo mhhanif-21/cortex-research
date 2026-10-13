@@ -3,11 +3,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:cortex_research_client/app.dart';
+import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
+import 'package:cortex_research_client/core/widgets/primary_navigation_shell.dart';
+import 'package:cortex_research_client/features/pending/core_pending_repository.dart';
 import 'package:cortex_research_client/features/pending/pending_models.dart';
+import 'support/fake_core_api_client.dart';
+import 'support/fake_repositories.dart';
+import 'support/fixtures.dart';
 import 'package:cortex_research_client/features/pending/pending_screen.dart';
 import 'package:cortex_research_client/features/pending/pending_view_model.dart';
+import 'package:cortex_research_client/features/report_pipeline/report_pipeline_api.dart';
 import 'package:cortex_research_client/features/today/today_models.dart';
 
 void main() {
@@ -124,6 +130,72 @@ void main() {
     viewModel.dispose();
   });
 
+  test(
+    'Core Pending maps report_failed papers from the failed endpoint',
+    () async {
+      final client = FakeCoreApiClient()
+        ..respondWith<Object?>(
+          '/v1/papers?status=report_failed&page_size=100',
+          ApiResult<Object?>.success(<String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{
+                'id': 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+                'arxiv_id': '2501.00002',
+                'title': 'Failed report paper',
+                'authors': <String>['Author'],
+                'abstract_en': 'Abstract',
+                'status': 'REPORT_FAILED',
+                'updated_at': '2026-09-08T00:00:00Z',
+              },
+            ],
+            'next_cursor': null,
+          }),
+        );
+      final repository = CorePendingRepository(
+        client: client,
+        reportApi: CoreReportPipelineApi(client: client),
+        metadataFactory: ({String? idempotencyKey}) =>
+            const ApiRequestMetadata(correlationId: 'corr-pending'),
+      );
+
+      final result = await repository.loadFailed();
+
+      expect(result.syncState.name, 'ready');
+      expect(result.papers.single.reportFailed, isTrue);
+      expect(
+        client.requests.single.path,
+        '/v1/papers?status=report_failed&page_size=100',
+      );
+    },
+  );
+
+  test('failed papers surface on the failed tab', () async {
+    final failed = PendingPaper(
+      paper: DailyPaper(
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        title: 'Failed report paper',
+        authors: 'Author',
+        topic: '',
+        abstractSnippet: 'Abstract',
+        category: '',
+        sourceUrl: 'https://arxiv.org/abs/2501.00002',
+        status: PaperStatus.rejected,
+      ),
+      deferredAtUtc: DateTime.utc(2026, 9, 8),
+      reportFailed: true,
+    );
+    final viewModel = PendingViewModel(
+      repository: FakePendingRepository(failedPapers: <PendingPaper>[failed]),
+    );
+
+    await viewModel.load();
+    viewModel.setTab(PendingTab.failed);
+
+    expect(viewModel.state.failedPapers, hasLength(1));
+    expect(viewModel.state.papers.single.reportFailed, isTrue);
+    viewModel.dispose();
+  });
+
   testWidgets('empty pending state provides guidance', (tester) async {
     final viewModel = PendingViewModel(
       repository: FakePendingRepository(papers: const <PendingPaper>[]),
@@ -134,7 +206,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('pending-empty')), findsOneWidget);
-    expect(find.textContaining('Belum ada paper tertunda'), findsOneWidget);
+    expect(find.textContaining('No deferred papers yet'), findsOneWidget);
     viewModel.dispose();
   });
 
@@ -171,83 +243,179 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('pending-job-banner')), findsOneWidget);
-    expect(find.text('Coba lagi'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
     expect(
-      find.bySemanticsLabel('Pembuatan laporan gagal: Upstream belum tersedia.'),
+      find.bySemanticsLabel(
+        'Report generation failed: Upstream belum tersedia.',
+      ),
       findsOneWidget,
     );
     viewModel.dispose();
   });
 
-  testWidgets('pending route renders through the guarded app shell', (
+  testWidgets('pending screen renders through the primary shell', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const CortexResearchApp(
-        session: SessionState(isActive: true),
-        initialPath: AppRoutes.pending,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('Tertunda ('), findsWidgets);
-    expect(
-      find.text('Reliable Retrieval for Small Research Teams'),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('pending screen processing tab calls onReportGenerationRequested with jobId', (
-    tester,
-  ) async {
-    final pending = PendingPaper(
-      paper: DailyPaper(
-        id: '99999999-9999-9999-9999-999999999999',
-        title: 'Processing Paper A',
-        authors: 'Author Test',
-        topic: 'NLP',
-        abstractSnippet: 'Abstract test',
-        category: 'cs.CL',
-        sourceUrl: 'https://arxiv.org/abs/2501.99999',
-        status: PaperStatus.accepted,
-      ),
-      deferredAtUtc: DateTime.utc(2026, 9, 8),
-      jobId: 'job-processing-123',
-    );
-    String? capturedPaperId;
-    String? capturedJobId;
-
-    final viewModel = PendingViewModel(
-      repository: FakePendingRepository(processingPapers: <PendingPaper>[pending]),
-    );
-
+    final viewModel = PendingViewModel(repository: FakePendingRepository());
     await tester.pumpWidget(
       MaterialApp(
-        home: PendingScreen(
-          viewModel: viewModel,
-          onReportGenerationRequested: (paperId, jobId) {
-            capturedPaperId = paperId;
-            capturedJobId = jobId;
-          },
+        home: PrimaryNavigationShell(
+          currentPath: AppRoutes.pending,
+          onNotificationsRequested: () {},
+          tabs: <Widget>[
+            const SizedBox.shrink(),
+            PendingScreen(viewModel: viewModel),
+            const SizedBox.shrink(),
+            const SizedBox.shrink(),
+          ],
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    // Switch to processing tab
-    await tester.tap(find.textContaining('Sedang Diproses'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-
-    expect(find.text('Sedang Dianalisis'), findsOneWidget);
-    expect(find.text('Lihat Progres'), findsOneWidget);
-
-    await tester.tap(find.text('Lihat Progres'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-
-    expect(capturedPaperId, '99999999-9999-9999-9999-999999999999');
-    expect(capturedJobId, 'job-processing-123');
+    expect(find.textContaining('Deferred ('), findsWidgets);
+    expect(
+      find.text('Reliable Retrieval for Small Research Teams'),
+      findsOneWidget,
+    );
     viewModel.dispose();
   });
+
+  testWidgets(
+    'pending screen processing tab calls onReportGenerationRequested with jobId',
+    (tester) async {
+      final pending = PendingPaper(
+        paper: DailyPaper(
+          id: '99999999-9999-9999-9999-999999999999',
+          title: 'Processing Paper A',
+          authors: 'Author Test',
+          topic: 'NLP',
+          abstractSnippet: 'Abstract test',
+          category: 'cs.CL',
+          sourceUrl: 'https://arxiv.org/abs/2501.99999',
+          status: PaperStatus.accepted,
+        ),
+        deferredAtUtc: DateTime.utc(2026, 9, 8),
+        jobId: 'job-processing-123',
+      );
+      String? capturedPaperId;
+      String? capturedJobId;
+
+      final viewModel = PendingViewModel(
+        repository: FakePendingRepository(
+          processingPapers: <PendingPaper>[pending],
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PendingScreen(
+            viewModel: viewModel,
+            onReportGenerationRequested: (paperId, jobId) {
+              capturedPaperId = paperId;
+              capturedJobId = jobId;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to processing tab
+      await tester.tap(find.textContaining('Processing ('));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.textContaining('Processing ('), findsOneWidget);
+      expect(find.text('View progress'), findsOneWidget);
+
+      await tester.tap(find.text('View progress'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(capturedPaperId, '99999999-9999-9999-9999-999999999999');
+      expect(capturedJobId, 'job-processing-123');
+      viewModel.dispose();
+    },
+  );
+
+  testWidgets('pending failed tab shows the failed badge and retry action', (
+    tester,
+  ) async {
+    final failed = PendingPaper(
+      paper: DailyPaper(
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        title: 'Failed report paper',
+        authors: 'Author',
+        topic: '',
+        abstractSnippet: 'Abstract',
+        category: '',
+        sourceUrl: 'https://arxiv.org/abs/2501.00002',
+        status: PaperStatus.rejected,
+      ),
+      deferredAtUtc: DateTime.utc(2026, 9, 8),
+      reportFailed: true,
+    );
+    final repository = FakePendingRepository(
+      failedPapers: <PendingPaper>[failed],
+      generationHandler: (_) async =>
+          ReportGenerationOutcome.ready(jobId: 'job-retry'),
+    );
+    final viewModel = PendingViewModel(repository: repository);
+    await tester.pumpWidget(
+      MaterialApp(home: PendingScreen(viewModel: viewModel)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Failed ('));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(
+      find.byKey(ValueKey('pending-card-${failed.paper.id}')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('pending-failed-badge')), findsOneWidget);
+    expect(find.text('Report failed'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('pending-retry-${failed.paper.id}')));
+    await tester.pumpAndSettle();
+
+    expect(repository.generatedPaperIds, <String>[failed.paper.id]);
+    expect(viewModel.state.papers, isEmpty);
+    viewModel.dispose();
+  });
+
+  testWidgets(
+    'Activity shortcuts route to Explore and manual arXiv when loading fails',
+    (tester) async {
+      final viewModel = PendingViewModel(
+        repository: FakePendingRepository(
+          loadResult: PendingLoadResult.failure('Connection unavailable.'),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PendingScreen(viewModel: viewModel),
+          routes: <String, WidgetBuilder>{
+            AppRoutes.explore: (_) =>
+                const Scaffold(body: Text('Explore destination')),
+            AppRoutes.manualArxiv: (_) =>
+                const Scaffold(body: Text('Manual arXiv destination')),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Activity could not be loaded'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('activity-custom-research')));
+      await tester.pumpAndSettle();
+      expect(find.text('Explore destination'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('activity-manual-arxiv')));
+      await tester.pumpAndSettle();
+      expect(find.text('Manual arXiv destination'), findsOneWidget);
+      viewModel.dispose();
+    },
+  );
 }

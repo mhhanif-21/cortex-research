@@ -1,12 +1,65 @@
 // Bagian dari pending_screen.dart: widget kontrol dan status layar.
 part of 'pending_screen.dart';
 
+class _ActivityShortcuts extends StatelessWidget {
+  const _ActivityShortcuts({
+    required this.onCustomResearch,
+    required this.onManualArxiv,
+  });
+
+  final VoidCallback onCustomResearch;
+  final VoidCallback onManualArxiv;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: AppColors.surface,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Start a research task',
+              style: GoogleFonts.sourceSerif4(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                FilledButton.tonalIcon(
+                  key: const ValueKey('activity-custom-research'),
+                  onPressed: onCustomResearch,
+                  icon: const Icon(Icons.travel_explore),
+                  label: const Text('Create custom research'),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('activity-manual-arxiv'),
+                  onPressed: onManualArxiv,
+                  icon: const Icon(Icons.link),
+                  label: const Text('Use an arXiv link or ID'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _SegmentedControl extends StatelessWidget {
   const _SegmentedControl({
     required this.selected,
     required this.deferredCount,
     required this.processingCount,
     required this.completedCount,
+    required this.failedCount,
     required this.onChanged,
   });
 
@@ -14,6 +67,7 @@ class _SegmentedControl extends StatelessWidget {
   final int deferredCount;
   final int processingCount;
   final int completedCount;
+  final int failedCount;
   final ValueChanged<PendingTab?> onChanged;
 
   @override
@@ -29,18 +83,23 @@ class _SegmentedControl extends StatelessWidget {
         segments: <ButtonSegment<PendingTab>>[
           ButtonSegment<PendingTab>(
             value: PendingTab.deferred,
-            label: Text('Tertunda ($deferredCount)'),
+            label: Text('Deferred ($deferredCount)'),
             icon: const Icon(Icons.pause_circle_outline, size: 15),
           ),
           ButtonSegment<PendingTab>(
             value: PendingTab.processing,
-            label: Text('Sedang Diproses ($processingCount)'),
+            label: Text('Processing ($processingCount)'),
             icon: const Icon(Icons.sync, size: 15),
           ),
           ButtonSegment<PendingTab>(
             value: PendingTab.completed,
-            label: Text('Selesai ($completedCount)'),
+            label: Text('Completed ($completedCount)'),
             icon: const Icon(Icons.check_circle_outline, size: 15),
+          ),
+          ButtonSegment<PendingTab>(
+            value: PendingTab.failed,
+            label: Text('Failed ($failedCount)'),
+            icon: const Icon(Icons.error_outline, size: 15),
           ),
         ],
         selected: <PendingTab>{selected},
@@ -50,7 +109,7 @@ class _SegmentedControl extends StatelessWidget {
             if (states.contains(WidgetState.selected)) {
               return AppColors.steel;
             }
-            return Colors.transparent;
+            return AppColors.transparent;
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
@@ -58,8 +117,7 @@ class _SegmentedControl extends StatelessWidget {
             }
             return AppColors.inkSoft;
           }),
-          overlayColor:
-              WidgetStateProperty.all(AppColors.steel.withAlpha(20)),
+          overlayColor: WidgetStateProperty.all(AppColors.steel.withAlpha(20)),
           side: WidgetStateProperty.all(BorderSide.none),
           shape: WidgetStateProperty.all(
             const RoundedRectangleBorder(
@@ -91,7 +149,8 @@ class _StepIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isScheduled = pending.nextAttemptAt != null &&
+    final isScheduled =
+        pending.nextAttemptAt != null &&
         pending.nextAttemptAt!.isAfter(DateTime.now());
 
     // 0=Queued, 1=Running, 2=Done
@@ -156,11 +215,7 @@ class _StepDot extends StatelessWidget {
     } else if (isCurrent) {
       dotColor = AppColors.copper;
       shadows = const [
-        BoxShadow(
-          color: AppColors.copperTint,
-          blurRadius: 6,
-          spreadRadius: 1,
-        ),
+        BoxShadow(color: AppColors.copperTint, blurRadius: 6, spreadRadius: 1),
       ];
     } else {
       dotColor = AppColors.border;
@@ -191,8 +246,8 @@ class _StepDot extends StatelessWidget {
             color: isCurrent
                 ? AppColors.copper
                 : isDone
-                    ? AppColors.sage
-                    : AppColors.inkFaint,
+                ? AppColors.sage
+                : AppColors.inkFaint,
           ),
         ),
       ],
@@ -221,7 +276,7 @@ class _StatusBadge extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.copperTint,
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: AppColors.copper.withOpacity(0.3)),
+          border: Border.all(color: AppColors.copper.withValues(alpha: 0.3)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -229,7 +284,7 @@ class _StatusBadge extends StatelessWidget {
             const Icon(Icons.schedule, size: 13, color: AppColors.copper),
             const SizedBox(width: 5),
             Text(
-              'Antrean (${formatTimeOnly(pending.nextAttemptAt!)})',
+              'Queued for ${formatTimeOnly(pending.nextAttemptAt!)}',
               style: GoogleFonts.ibmPlexMono(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
@@ -247,7 +302,7 @@ class _StatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.steelTint,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.steel.withOpacity(0.3)),
+        border: Border.all(color: AppColors.steel.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -262,11 +317,49 @@ class _StatusBadge extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Text(
-            'Sedang Dianalisis',
+            'Analyzing',
             style: GoogleFonts.ibmPlexSans(
               fontSize: 12,
               fontWeight: FontWeight.w600,
               color: AppColors.steel,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Lencana kegagalan laporan pada tab Failed.
+
+class _FailedBadge extends StatelessWidget {
+  const _FailedBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('pending-failed-badge'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.terracottaTint,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: AppColors.terracotta.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const Icon(
+            Icons.error_outline,
+            size: 13,
+            color: AppColors.terracotta,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            'Report failed',
+            style: GoogleFonts.ibmPlexSans(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.terracotta,
             ),
           ),
         ],

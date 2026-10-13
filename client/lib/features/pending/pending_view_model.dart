@@ -1,5 +1,5 @@
-// Purpose: orchestrate Pending loading, newest-first ordering, and report job state.
-// Boundary: provider/worker execution is represented by the injected typed repository.
+// Purpose: mengoordinasikan pemuatan Pending, urutan terbaru lebih dulu, dan state job laporan.
+// Eksekusi penyedia/worker diwakili repositori bertipe yang disuntikkan.
 
 import 'package:flutter/foundation.dart';
 
@@ -23,30 +23,34 @@ class PendingViewModel extends ChangeNotifier {
       repository.loadPending(),
       repository.loadProcessing(),
       repository.loadCompleted(),
+      repository.loadFailed(),
     ]);
 
     final deferredResult = results[0];
     final processingResult = results[1];
     final completedResult = results[2];
+    final failedResult = results[3];
 
-    final deferred = List<PendingPaper>.from(deferredResult.papers)
-      ..sort((left, right) => right.deferredAtUtc.compareTo(left.deferredAtUtc));
-
-    final processing = List<PendingPaper>.from(processingResult.papers)
-      ..sort((left, right) => right.deferredAtUtc.compareTo(left.deferredAtUtc));
-
-    final completed = List<PendingPaper>.from(completedResult.papers)
-      ..sort((left, right) => right.deferredAtUtc.compareTo(left.deferredAtUtc));
+    final deferred = _newestFirst(deferredResult.papers);
+    final processing = _newestFirst(processingResult.papers);
+    final completed = _newestFirst(completedResult.papers);
+    final failed = _newestFirst(failedResult.papers);
 
     state = state.copyWith(
       deferredPapers: deferred,
       processingPapers: processing,
       completedPapers: completed,
+      failedPapers: failed,
       syncState: deferredResult.syncState,
       message: deferredResult.message,
     );
     notifyListeners();
   }
+
+  static List<PendingPaper> _newestFirst(List<PendingPaper> papers) =>
+      List<PendingPaper>.from(papers)..sort(
+        (left, right) => right.deferredAtUtc.compareTo(left.deferredAtUtc),
+      );
 
   void setTab(PendingTab tab) {
     if (state.currentTab == tab) return;

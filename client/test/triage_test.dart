@@ -1,220 +1,202 @@
-// Purpose: verify S6-T04 local triage, score, offline, and undo behavior.
+// Purpose: verify triage honors training_help modes and translation fallback.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:cortex_research_client/features/today/today_models.dart';
-import 'package:cortex_research_client/features/triage/triage_models.dart';
-import 'package:cortex_research_client/features/triage/triage_screen.dart';
-import 'package:cortex_research_client/features/triage/triage_view_model.dart';
+import 'package:cortex_research_client/core/api/api_models.dart';
+import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
+import 'package:cortex_research_client/features/core_workflows/core_workflow_screens.dart';
+import 'support/fake_core_api_client.dart';
 
 void main() {
-  final paper = TodayFixtures.papers().first;
+  const paperId = '11111111-1111-1111-1111-111111111111';
 
-  TriageViewModel createViewModel({
-    DailyPaper? triagePaper,
-    bool trainingHelpEnabled = true,
-    bool isOffline = false,
-    TriagePolicy policy = const TriagePolicy(
-      undoWindow: Duration(milliseconds: 20),
-    ),
-    FakeTriageOutbox? outbox,
-  }) {
-    return TriageViewModel(
-      paper: triagePaper ?? paper,
-      outbox: outbox ?? FakeTriageOutbox(),
-      trainingHelpEnabled: trainingHelpEnabled,
-      isOffline: isOffline,
-      policy: policy,
-      mutationIdFactory: () => 'mutation-001',
-    );
-  }
-
-  test('reject undo cancels staged mutation before expiry', () async {
-    final outbox = FakeTriageOutbox();
-    final viewModel = createViewModel(outbox: outbox);
-
-    await viewModel.submit(TriageAction.reject, scoreText: '7');
-    expect(outbox.stagedMutations, hasLength(1));
-    expect(outbox.pendingSyncMutations, isEmpty);
-
-    await viewModel.undo();
-
-    expect(outbox.pendingSyncMutations, isEmpty);
-    expect(outbox.cancelledMutations, hasLength(1));
-    expect(viewModel.state.paper.status, PaperStatus.newPaper);
-    viewModel.dispose();
-  });
-
-  test('defer releases mutation after undo window', () async {
-    final outbox = FakeTriageOutbox();
-    final viewModel = createViewModel(outbox: outbox);
-
-    await viewModel.submit(TriageAction.defer, scoreText: '6');
-    expect(outbox.pendingSyncMutations, isEmpty);
-    await Future<void>.delayed(const Duration(milliseconds: 40));
-
-    expect(outbox.pendingSyncMutations.single.action, TriageAction.defer);
-    expect(viewModel.state.showUndo, isFalse);
-    viewModel.dispose();
-  });
-
-  test(
-    'offline triage remains pending locally and does not call a provider',
-    () async {
-      final outbox = FakeTriageOutbox();
-      final viewModel = createViewModel(isOffline: true, outbox: outbox);
-
-      await viewModel.submit(TriageAction.accept, scoreText: '8');
-
-      expect(outbox.pendingSyncMutations, hasLength(1));
-      expect(viewModel.state.statusMessage, contains('Offline'));
-      viewModel.dispose();
-    },
+  ApiRequestMetadata metadata({String? idempotencyKey}) => ApiRequestMetadata(
+    correlationId: '22222222-2222-2222-2222-222222222222',
+    idempotencyKey: idempotencyKey,
   );
 
-  test('invalid score blocks mutation when training help is enabled', () async {
-    final outbox = FakeTriageOutbox();
-    final viewModel = createViewModel(outbox: outbox);
+  Map<String, Object?> paperPayload({String? translationStatus}) =>
+      <String, Object?>{
+        'id': paperId,
+        'arxiv_id': '2401.12345',
+        'title': 'Reliable Retrieval for Small Research Teams',
+        'authors': <String>['A. Rahman', 'B. Lee'],
+        'abstract_en': 'A practical study of retrieval quality.',
+        'abstract_id': translationStatus == null
+            ? 'Studi praktis kualitas retrieval.'
+            : null,
+        if (translationStatus != null) 'translation_status': translationStatus,
+        'status': 'PENDING_TRIAGE',
+        'version': 7,
+        'updated_at': '2026-08-31T00:00:00Z',
+      };
 
-    await viewModel.submit(TriageAction.accept, scoreText: '11');
-
-    expect(outbox.stagedMutations, isEmpty);
-    expect(viewModel.state.validationError, 'Masukkan skor minat 1-10.');
-    viewModel.dispose();
-  });
-
-  test(
-    'training help disabled uses proxy score without blocking action',
-    () async {
-      final outbox = FakeTriageOutbox();
-      final viewModel = createViewModel(
-        trainingHelpEnabled: false,
-        outbox: outbox,
+  Future<FakeCoreApiClient> pumpTriage(
+    WidgetTester tester, {
+    required ValueChanged<String> onReportRequested,
+    bool trainingHelp = true,
+    String? translationStatus,
+  }) async {
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/papers/$paperId',
+        ApiResult<Object?>.success(
+          paperPayload(translationStatus: translationStatus),
+        ),
+      )
+      ..respondWith<Object?>(
+        '/v1/settings',
+        ApiResult<Object?>.success(<String, Object?>{
+          'personalization_config': <String, Object?>{
+            'training_help': trainingHelp,
+          },
+        }),
       );
-
-      await viewModel.submit(TriageAction.accept);
-
-      expect(outbox.pendingSyncMutations.single.scoreSource, 'proxy');
-      expect(outbox.pendingSyncMutations.single.interestScore, isNull);
-      viewModel.dispose();
-    },
-  );
-
-  test('accept with unavailable quota becomes deferred', () async {
-    final outbox = FakeTriageOutbox();
-    final viewModel = createViewModel(
-      outbox: outbox,
-      policy: const TriagePolicy(
-        undoWindow: Duration(milliseconds: 20),
-        acceptQuotaAvailable: false,
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: metadata,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoreTriageWorkflowScreen(
+          repository: repository,
+          paperId: paperId,
+          onReportRequested: onReportRequested,
+        ),
       ),
     );
+    await tester.pumpAndSettle();
+    return client;
+  }
 
-    await viewModel.submit(TriageAction.accept, scoreText: '9');
-
-    expect(viewModel.state.paper.status, PaperStatus.deferred);
-    expect(viewModel.state.showUndo, isTrue);
-    expect(outbox.stagedMutations.single.action, TriageAction.defer);
-    viewModel.dispose();
-  });
-
-  test('final papers never stage a new mutation', () async {
-    for (final status in <PaperStatus>[
-      PaperStatus.accepted,
-      PaperStatus.rejected,
-      PaperStatus.deferred,
-    ]) {
-      final outbox = FakeTriageOutbox();
-      final viewModel = createViewModel(
-        triagePaper: paper.copyWith(status: status),
-        outbox: outbox,
-      );
-
-      await viewModel.submit(TriageAction.accept, scoreText: '8');
-      await viewModel.submit(TriageAction.reject, scoreText: '8');
-      await viewModel.submit(TriageAction.defer, scoreText: '8');
-
-      expect(outbox.stagedMutations, isEmpty);
-      expect(outbox.pendingSyncMutations, isEmpty);
-      expect(viewModel.state.statusMessage, contains('aksi triase dikunci'));
-      viewModel.dispose();
-    }
-  });
-
-  test('new paper can stage all three triage actions', () async {
-    for (final action in TriageAction.values) {
-      final outbox = FakeTriageOutbox();
-      final viewModel = createViewModel(outbox: outbox);
-
-      await viewModel.submit(action, scoreText: '8');
-
-      expect(
-        outbox.stagedMutations.length + outbox.pendingSyncMutations.length,
-        1,
-      );
-      viewModel.dispose();
-    }
-  });
-
-  testWidgets('final paper action bar is disabled and accessible', (
-    tester,
-  ) async {
-    final viewModel = createViewModel(
-      triagePaper: paper.copyWith(status: PaperStatus.accepted),
-    );
-    await tester.pumpWidget(
-      MaterialApp(home: TriageScreen(viewModel: viewModel)),
-    );
-    await tester.pump();
-
-    expect(find.textContaining('aksi triase dikunci'), findsOneWidget);
-    expect(
-      find.bySemanticsLabel('Paper final; aksi triase dikunci'),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const ValueKey('triage-accept')))
-          .onPressed,
-      isNull,
-    );
-    expect(
-      tester
-          .widget<OutlinedButton>(find.byKey(const ValueKey('triage-reject')))
-          .onPressed,
-      isNull,
-    );
-    expect(
-      tester
-          .widget<OutlinedButton>(find.byKey(const ValueKey('triage-defer')))
-          .onPressed,
-      isNull,
-    );
-    viewModel.dispose();
-  });
-
-  testWidgets('triage screen exposes accessible actions and score field', (
-    tester,
-  ) async {
-    final viewModel = createViewModel();
-    await tester.pumpWidget(
-      MaterialApp(home: TriageScreen(viewModel: viewModel)),
-    );
-    await tester.pump();
+  testWidgets('triage manual mode rejects an invalid score', (tester) async {
+    await pumpTriage(tester, onReportRequested: (_) {});
 
     expect(
       find.text('Reliable Retrieval for Small Research Teams'),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('triage-score-field')), findsOneWidget);
-    expect(find.byKey(const ValueKey('triage-accept')), findsOneWidget);
-    expect(find.byKey(const ValueKey('triage-reject')), findsOneWidget);
-    expect(find.byKey(const ValueKey('triage-defer')), findsOneWidget);
+    expect(find.text('Studi praktis kualitas retrieval.'), findsOneWidget);
+    expect(find.text('Manual scoring mode'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('core-triage-score')),
+      '11',
+    );
+    await tester.tap(find.byKey(const ValueKey('core-triage-accept')));
+    await tester.pumpAndSettle();
+
     expect(
-      find.bySemanticsLabel('Aksi triase: Terima, Tolak, atau Tunda'),
+      find.text('Enter an interest score from 1 to 10.'),
+      findsNWidgets(2),
+    );
+  });
+
+  testWidgets('triage manual mode submits the score and requests a report', (
+    tester,
+  ) async {
+    String? requestedPaperId;
+    final client = await pumpTriage(
+      tester,
+      onReportRequested: (value) => requestedPaperId = value,
+    );
+    client.respondWith<Object?>(
+      '/v1/papers/$paperId/triage',
+      ApiResult<Object?>.success(<String, Object?>{
+        'paper_id': paperId,
+        'action': 'accept',
+        'version': 8,
+      }),
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('core-triage-score')),
+      '8',
+    );
+    await tester.tap(find.byKey(const ValueKey('core-triage-accept')));
+    await tester.pumpAndSettle();
+
+    expect(requestedPaperId, paperId);
+    final request = client.requests.last;
+    expect(request.path, '/v1/papers/$paperId/triage');
+    expect(request.headers['Idempotency-Key'], isNotEmpty);
+    expect(request.body, containsPair('interest_score', 8));
+    expect(request.body, containsPair('score_source', 'manual'));
+  });
+
+  testWidgets('triage proxy mode omits the score when training_help is off', (
+    tester,
+  ) async {
+    final client = await pumpTriage(
+      tester,
+      onReportRequested: (_) {},
+      trainingHelp: false,
+    );
+    client.respondWith<Object?>(
+      '/v1/papers/$paperId/triage',
+      ApiResult<Object?>.success(<String, Object?>{
+        'paper_id': paperId,
+        'action': 'defer',
+        'version': 8,
+      }),
+    );
+
+    expect(find.text('Automatic scoring mode'), findsOneWidget);
+    expect(find.byKey(const ValueKey('core-triage-score')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('core-triage-defer')));
+    await tester.pumpAndSettle();
+
+    final request = client.requests.last;
+    expect(request.body, isNot(contains('interest_score')));
+    expect(request.body, containsPair('score_source', 'llm_proxy'));
+  });
+
+  testWidgets('triage shows translation fallback and server undo token', (
+    tester,
+  ) async {
+    final client = await pumpTriage(
+      tester,
+      onReportRequested: (_) {},
+      translationStatus: 'translation_unavailable',
+    );
+    client.respondWith<Object?>(
+      '/v1/papers/$paperId/triage',
+      ApiResult<Object?>.success(<String, Object?>{
+        'paper_id': paperId,
+        'action': 'defer',
+        'version': 8,
+        'undo_token': 'server-signed-undo-token',
+      }),
+    );
+    client.respondWith<Object?>(
+      '/v1/papers/$paperId/triage/undo',
+      ApiResult<Object?>.success(<String, Object?>{'ok': true}),
+    );
+
+    expect(
+      find.text('A practical study of retrieval quality.'),
       findsOneWidget,
     );
-    viewModel.dispose();
+    expect(
+      find.text('Translation unavailable, showing English abstract'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('core-triage-score')),
+      '6',
+    );
+    await tester.tap(find.byKey(const ValueKey('core-triage-defer')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('core-triage-undo')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('core-triage-undo')));
+    await tester.pumpAndSettle();
+
+    expect(client.requests.last.path, '/v1/papers/$paperId/triage/undo');
+    expect(find.text('Decision undone.'), findsOneWidget);
   });
 }

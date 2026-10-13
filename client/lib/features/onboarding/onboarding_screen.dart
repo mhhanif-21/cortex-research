@@ -1,6 +1,5 @@
-// Purpose: render the owner-only Supabase email/password entry screen.
-// Boundary: profile/category/topic creation is intentionally absent because
-// provisions the owner profile before the owner opens this client.
+// Purpose: merender layar entri email/kata sandi Supabase khusus pemilik.
+// Pembuatan profil, kategori, dan topik sengaja tidak ada karena penyediaan profil pemilik dilakukan sebelum pemilik membuka klien ini.
 
 import 'package:flutter/material.dart';
 
@@ -57,7 +56,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Masuk')),
+      appBar: AppBar(title: const Text('Sign in')),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: <Widget>[
@@ -66,7 +65,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          const Text('Masuk dengan akun Supabase Anda.'),
+          const Text('Sign in with your Supabase account.'),
           const SizedBox(height: 24),
           TextField(
             key: const ValueKey('email-field'),
@@ -83,7 +82,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             obscureText: true,
             autocorrect: false,
             enableSuggestions: false,
-            decoration: const InputDecoration(labelText: 'Kata sandi'),
+            decoration: const InputDecoration(labelText: 'Password'),
           ),
           const SizedBox(height: 16),
           FilledButton(
@@ -97,7 +96,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     width: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('Masuk'),
+                : const Text('Sign in'),
           ),
           if (controller.authError != null) _errorText(controller.authError!),
         ],
@@ -111,7 +110,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       key: const ValueKey('login-error'),
       liveRegion: true,
       label: message,
-      child: Text(message, style: const TextStyle(color: Colors.red)),
+      child: Text(
+        message,
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
     ),
   );
 }

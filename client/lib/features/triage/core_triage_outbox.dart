@@ -1,7 +1,5 @@
-// Purpose: stage triage locally and submit the mutation to the authenticated
-// Core command endpoint when the undo window releases it.
-// Boundary: this is a small production bridge for T03. Durable encrypted
-// outbox replay and conflict UI remain the S7 synchronization boundary.
+// Purpose: menyiapkan triase secara lokal dan mengirim mutasi ke endpoint perintah Core terautentikasi saat jendela undo berakhir.
+// Ini jembatan produksi kecil untuk T03; replay outbox terenkripsi durable dan UI konflik tetap batas sinkronisasi S7.
 
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';

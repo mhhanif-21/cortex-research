@@ -1,6 +1,5 @@
-// Purpose: connect owner login to Supabase Auth and the profile gate.
-// Boundary: the client only verifies the provisioned profile through Core; it
-// never creates goals, categories, topics, memberships, or settings at login.
+// Purpose: menghubungkan login pemilik ke Supabase Auth dan gerbang profil.
+// Klien hanya memverifikasi profil yang telah disediakan melalui Core; tidak pernah membuat goal, kategori, topik, keanggotaan, atau pengaturan saat login.
 
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
