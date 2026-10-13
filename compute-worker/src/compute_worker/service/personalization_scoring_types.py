@@ -7,7 +7,6 @@ tanpa mengubah perilaku scoring maupun tanda tangan fungsi publik.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, Mapping, Protocol, Sequence
 from uuid import UUID
 
@@ -57,6 +56,7 @@ class PersonalizationScoringOutcome:
 
     @property
     def scored(self) -> bool:
+        """Menentukan apakah skoring menghasilkan skor tanpa abstain."""
         return bool(self.scores) and self.abstained_reason is None
 
 
@@ -96,6 +96,7 @@ class ActivePersonalizationModel:
 
     @property
     def version_label(self) -> str:
+        """Menyusun label versi model dari id artefak dan versinya."""
         return f"{self.artifact_id}:{self.artifact_version}"
 
 

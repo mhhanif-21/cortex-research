@@ -1,4 +1,4 @@
-"""Adapters that apply the one personalization scorer to its two approved routes."""
+"""Adapter yang menerapkan satu skorer personalisasi pada dua rutenya yang disetujui."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ class PersonalizedDailyRanker:
     async def rank(
         self, *, job: Job, research_goal: str, candidates: Sequence[DiscoveryCandidate]
     ) -> tuple[str, ...]:
+        """Memeringkat kandidat harian dengan menggabungkan skor personalisasi."""
         outcome = await self._scorer.score(
             job=job,
             consumer="daily_ranking",
@@ -73,6 +74,7 @@ class PersonalizedInactivitySelector:
         min_reports: int,
         max_reports: int,
     ) -> InactivitySelectionOutput | InactivitySelectionExecution:
+        """Memilih paper inactivity dengan mempertimbangkan skor personalisasi."""
         outcome = await self._scorer.score(
             job=job,
             consumer="inactivity_pre_ranking",

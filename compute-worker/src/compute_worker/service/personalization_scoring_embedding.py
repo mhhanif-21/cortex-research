@@ -31,6 +31,7 @@ class SelfHostedEnglishAbstractEmbedding:
     dimension = SELF_HOSTED_EMBEDDING_DIMENSION
 
     def embed(self, abstract_en: str) -> tuple[float, ...]:
+        """Menghasilkan vektor embedding dari abstrak berbahasa Inggris."""
         tokens = _TOKEN_PATTERN.findall(abstract_en.casefold())
         if not tokens:
             raise PersonalizationScoringError("original English abstract has no usable tokens")
@@ -61,6 +62,7 @@ class AsyncpgEnglishEmbeddingCache:
         embedding_model_version: str,
         expected_dimension: int,
     ) -> tuple[float, ...] | None:
+        """Mengambil atau menghitung vektor embedding untuk kandidat tertentu."""
         if (
             embedding_model_version != self._embedder.version
             or expected_dimension != self._embedder.dimension

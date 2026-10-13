@@ -53,6 +53,7 @@ class BoundedOnnxModelLoader:
         self._models: OrderedDict[str, _LoadedOnnxModel] = OrderedDict()
 
     async def load(self, *, model: ActivePersonalizationModel, contract: ModelFeatureContract) -> _LoadedOnnxModel:
+        """Memuat model ONNX dengan cache berbatas dan validasi kontrak fitur."""
         cache_key = f"{model.assignment_id}:{model.artifact_hash}"
         cached = self._models.get(cache_key)
         if cached is not None:
