@@ -1,4 +1,4 @@
-"""Gemini route adapter for the bounded inactivity final-selection call."""
+"""Adapter rute Gemini untuk pemanggilan seleksi akhir inactivity yang terbatas."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ class GeminiInactivitySelector:
         min_reports: int,
         max_reports: int,
     ) -> InactivitySelectionOutput:
+        """Memilih paper inactivity menggunakan penalaran model Gemini."""
         result = await self._router.invoke(
             stage="inactivity_final_selection",
             request_payload={

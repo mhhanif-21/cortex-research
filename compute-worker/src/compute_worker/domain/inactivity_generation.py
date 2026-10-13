@@ -1,4 +1,4 @@
-"""Validated boundary types for one-day inactivity autonomous generation."""
+"""Tipe batas tervalidasi untuk generasi otonom inactivity satu hari."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ class InactivitySelectionDecision(BaseModel):
     @field_validator("rationale")
     @classmethod
     def require_single_line_rationale(cls, value: str) -> str:
+        """Menormalkan dan memvalidasi alasan keputusan menjadi satu baris tidak kosong."""
         normalized = " ".join(value.split())
         if not normalized:
             raise ValueError("rationale must not be blank")
@@ -51,6 +52,7 @@ class InactivitySelectionOutput(BaseModel):
     def require_unique_papers(
         cls, value: tuple[InactivitySelectionDecision, ...]
     ) -> tuple[InactivitySelectionDecision, ...]:
+        """Memvalidasi tidak ada id paper duplikat pada keputusan pemilihan."""
         identifiers = [item.paper_id for item in value]
         if len(identifiers) != len(set(identifiers)):
             raise ValueError("decisions must not contain duplicate paper IDs")
@@ -67,6 +69,7 @@ class InactivitySelectionExecution:
 
 
 class InactivityRunResult(BaseModel):
+    """Hasil eksekusi generasi inactivity beserta tanggal lokal dan jumlah terpilih."""
     model_config = ConfigDict(frozen=True)
 
     local_date: date

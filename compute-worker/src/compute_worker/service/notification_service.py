@@ -1,4 +1,5 @@
-from uuid import UUID
+"""Layanan pembuatan dan pengiriman notifikasi pengguna."""
+
 import logging
 
 from compute_worker.domain.notification import (
@@ -11,6 +12,7 @@ from compute_worker.domain.notification import (
 logger = logging.getLogger(__name__)
 
 class NotificationService:
+    """Layanan pengiriman notifikasi beserta kebijakan percobaan ulang."""
     def __init__(self, repository: NotificationRepository, push_port: PushDeliveryPort):
         self.repository = repository
         self.push_port = push_port

@@ -89,8 +89,8 @@ async def test_zero_triage_triggers_autonomous_selection_and_summary(harness):
 
 
 @pytest.mark.asyncio
-async def test_any_triage_on_offer_date_skips_autonomous_run(harness):
-    """Satu keputusan triase pada hari tawaran membatalkan seluruh run otonom."""
+async def test_triage_on_offer_date_skips_only_that_paper(harness):
+    """Keputusan triase hanya mengecualikan paper terkait, paper lain tetap dievaluasi."""
 
     tenant_id, user_id = seed.new_scope()
     offer_date = _today()
@@ -106,8 +106,8 @@ async def test_any_triage_on_offer_date_skips_autonomous_run(harness):
     await harness.drain()
 
     async with harness.pool.acquire() as conn:
-        items = await conn.fetchval(
-            "SELECT count(*) FROM inactivity_generation_items WHERE tenant_id=$1 AND user_id=$2",
+        items = await conn.fetch(
+            "SELECT paper_id FROM inactivity_generation_items WHERE tenant_id=$1 AND user_id=$2",
             tenant_id,
             user_id,
         )
@@ -115,9 +115,9 @@ async def test_any_triage_on_offer_date_skips_autonomous_run(harness):
             "SELECT count(*) FROM reports WHERE tenant_id=$1 AND user_id=$2", tenant_id, user_id
         )
 
-    assert await _run_status(harness, tenant_id, user_id, offer_date) == "skipped"
-    assert items == 0
-    assert reports == 0
+    assert [row["paper_id"] for row in items] == [papers[1][0]]
+    assert reports == 1
+    assert await _run_status(harness, tenant_id, user_id, offer_date) == "notified"
 
 
 @pytest.mark.asyncio

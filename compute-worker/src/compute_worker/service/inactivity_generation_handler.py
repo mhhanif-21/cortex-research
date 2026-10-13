@@ -1,18 +1,20 @@
-"""Production handler for inactivity selection and deferred summary delivery."""
+"""Handler produksi untuk pemilihan inactivity dan pengiriman ringkasan tertunda."""
 
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta, timezone
-from uuid import uuid4
 from zoneinfo import ZoneInfo
 import os
 from collections.abc import Awaitable, Callable
 
 from compute_worker.domain.job import Job, JobOutcome
 from compute_worker.domain.router import JobContext, JobHandler
-from compute_worker.integration.gemini_stage_transport import configured_gemini_stage_transport
-from compute_worker.service.gemini_route_router import AsyncpgLlmRouteLedger, AsyncpgModelRouteResolver, GeminiRouteRouter
-from compute_worker.service.gemini_stage_fallback import DEFAULT_PROVIDER_REQUEST_CAP, ProviderRequestBudget
+from compute_worker.repository.job_enqueue import enqueue_job
+from compute_worker.service.gemini_route_router import (
+    GeminiRouteRouter,
+    build_gemini_route_router,
+    gemini_provider_mode_selected,
+)
 from compute_worker.service.inactivity_generation import AsyncpgInactivityRepository, InactivityGenerationService, InactivityGenerationStateError
 from compute_worker.service.inactivity_selection import GeminiInactivitySelector
 from compute_worker.service.personalization_reranking import PersonalizedInactivitySelector
@@ -20,6 +22,7 @@ from compute_worker.service.personalization_scoring import PersonalizationScorin
 
 
 class InactivityGenerationJobHandler(JobHandler):
+    """Handler job untuk alur generasi inactivity."""
     def __init__(
         self,
         pool_provider: Callable[[], Awaitable[object]],
@@ -37,6 +40,7 @@ class InactivityGenerationJobHandler(JobHandler):
         self._router: GeminiRouteRouter | None = None
 
     async def handle(self, job: Job, context: JobContext) -> JobOutcome:
+        """Menangani job generasi inactivity untuk pemilihan dan ringkasan."""
         try:
             repository, service, router = await self._components()
             if job.type == "inactivity_summary":
@@ -73,45 +77,28 @@ class InactivityGenerationJobHandler(JobHandler):
             tomorrow_date = local_now.date() + timedelta(days=1)
             tomorrow_fetch_dt = datetime.combine(tomorrow_date, fetch_time, tzinfo=tz)
             tomorrow_inactivity_utc = (tomorrow_fetch_dt - timedelta(minutes=15)).astimezone(timezone.utc)
-            await conn.execute(
-                """
-                INSERT INTO job_queue (
-                    job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
-                    payload_ref, contract_version, status, priority, next_attempt_at,
-                    correlation_id, created_at, updated_at, version
-                ) VALUES (
-                    $1, $2, $3, 'inactivity_autonomous_generation', $4, 'v1',
-                    $5, 'core.v1', 'queued', 0, $6,
-                    $7, now(), now(), 1
-                )
-                ON CONFLICT (user_id, job_type, business_key, idempotency_key)
-                DO UPDATE SET
-                    next_attempt_at = EXCLUDED.next_attempt_at,
-                    updated_at = now(),
-                    version = job_queue.version + 1
-                WHERE job_queue.status = 'queued'
-                """,
-                uuid4(),
-                job.tenant_id,
-                job.user_id,
-                f"inactivity_autonomous_generation:{tomorrow_date.isoformat()}",
-                f"postgres://inactivity_autonomous_generation/{tomorrow_date.isoformat()}",
-                tomorrow_inactivity_utc,
-                job.correlation_id,
+            await enqueue_job(
+                conn,
+                tenant_id=job.tenant_id,
+                user_id=job.user_id,
+                job_type="inactivity_autonomous_generation",
+                business_key=f"inactivity_autonomous_generation:{tomorrow_date.isoformat()}",
+                payload_ref=f"postgres://inactivity_autonomous_generation/{tomorrow_date.isoformat()}",
+                next_attempt_at=tomorrow_inactivity_utc,
+                correlation_id=job.correlation_id,
+                conflict="reschedule",
             )
 
     async def _components(self) -> tuple[AsyncpgInactivityRepository, InactivityGenerationService, GeminiRouteRouter]:
         if self._service is None or self._repository is None or self._router is None:
             pool = await self._pool_provider()
-            router = GeminiRouteRouter(
-                resolver=AsyncpgModelRouteResolver(pool), ledger=AsyncpgLlmRouteLedger(pool),
-                transport=(self._transport_factory or configured_gemini_stage_transport)(),
-                api_key=os.getenv("GEMINI_API_KEY", ""),
+            router = build_gemini_route_router(
+                pool,
+                transport_factory=self._transport_factory,
                 live_approved=(
-                    os.getenv("PROVIDER_MODE", "").strip().casefold() == "gemini"
+                    gemini_provider_mode_selected()
                     and os.getenv("GEMINI_INACTIVITY_SELECTION_ENABLED", "").strip().casefold() == "true"
                 ),
-                budget=ProviderRequestBudget(_read_positive_int("LLM_MAX_CALLS_PER_RUN", DEFAULT_PROVIDER_REQUEST_CAP)),
             )
             repository = AsyncpgInactivityRepository(pool)
             scorer = (self._scorer_factory or PersonalizationScoringService.production)(pool)
@@ -127,16 +114,6 @@ class InactivityGenerationJobHandler(JobHandler):
             self._router = router
             self._service = InactivityGenerationService(repository=repository, selector=selector)
         return self._repository, self._service, self._router
-
-
-def _read_positive_int(name: str, default: int) -> int:
-    try:
-        value = int(os.getenv(name, str(default)))
-    except ValueError as exc:
-        raise ValueError(f"{name} must be an integer") from exc
-    if value <= 0:
-        raise ValueError(f"{name} must be positive")
-    return value
 
 
 __all__ = ["InactivityGenerationJobHandler"]

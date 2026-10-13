@@ -1,5 +1,7 @@
+"""Model domain notifikasi pengguna."""
+
 from datetime import datetime, timezone
-from typing import Optional, List
+from typing import Optional
 from uuid import UUID, uuid4
 from pydantic import BaseModel, Field, ConfigDict
 from abc import ABC, abstractmethod
@@ -43,14 +45,17 @@ class NotificationRepository(ABC):
     
     @abstractmethod
     async def save_notification(self, notification: Notification) -> None:
+        """Menyimpan notifikasi baru ke penyimpanan."""
         pass
 
     @abstractmethod
     async def get_delivery_attempt_count(self, notification_id: UUID) -> int:
+        """Mengambil jumlah percobaan pengiriman notifikasi yang sudah tercatat."""
         pass
 
     @abstractmethod
     async def save_delivery_attempt(self, delivery: NotificationDelivery) -> None:
+        """Menyimpan satu percobaan pengiriman notifikasi ke penyimpanan."""
         pass
 
 class PushDeliveryPort(ABC):
@@ -65,4 +70,3 @@ class PushDeliveryPort(ABC):
         Raises an exception or returns False on failure.
         Returns True on success.
         """
-        pass

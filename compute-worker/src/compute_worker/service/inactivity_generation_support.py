@@ -22,6 +22,9 @@ JAKARTA = ZoneInfo("Asia/Jakarta")
 RUNNING = "running"
 FINAL_RUN_STATUSES = frozenset({"skipped", "empty", "selected", "notified"})
 DEFAULT_RESEARCH_GOAL = "Memantau perkembangan Artificial Intelligence, Machine Learning, dan implementasinya."
+HARD_MAX_SELECTED_PAPERS = 4
+MAX_RATIONALE_LENGTH = 280
+DEFAULT_RUN_STALE_AFTER = timedelta(minutes=30)
 
 
 class InactivityGenerationStateError(RuntimeError):
@@ -29,6 +32,7 @@ class InactivityGenerationStateError(RuntimeError):
 
 
 class InactivitySelector(Protocol):
+    """Antarmuka pemilihan paper untuk ringkasan inactivity."""
     async def select(
         self,
         *,
@@ -38,7 +42,9 @@ class InactivitySelector(Protocol):
         candidates: Sequence[InactivityCandidate],
         min_reports: int,
         max_reports: int,
-    ) -> InactivitySelectionOutput | InactivitySelectionExecution: ...
+    ) -> InactivitySelectionOutput | InactivitySelectionExecution:
+        """Memilih himpunan paper untuk ringkasan inactivity berdasarkan sinyal."""
+        ...
 
 
 def _local_day_bounds(local_date: date) -> tuple[datetime, datetime]:
@@ -59,7 +65,11 @@ def _validated_quota(raw: Any) -> tuple[int, int]:
     maximum = value.get("max_reports", 4)
     if isinstance(minimum, bool) or isinstance(maximum, bool):
         raise InactivityGenerationStateError("generation quota must use integers")
-    if not isinstance(minimum, int) or not isinstance(maximum, int) or not 1 <= minimum <= maximum <= 4:
+    if (
+        not isinstance(minimum, int)
+        or not isinstance(maximum, int)
+        or not 1 <= minimum <= maximum <= HARD_MAX_SELECTED_PAPERS
+    ):
         raise InactivityGenerationStateError("generation quota must be within 1..4")
     return minimum, maximum
 
@@ -82,7 +92,13 @@ def _validated_decisions(
     decisions = output.decisions
     if {item.paper_id for item in decisions} != by_id or len(decisions) != len(candidates):
         raise InactivityGenerationStateError("Gemini must decide each untouched candidate exactly once")
+    # Rationale wajib dibatasi sebelum insert agar tidak memicu retry tanpa akhir.
+    for item in decisions:
+        if not 1 <= len(item.rationale) <= MAX_RATIONALE_LENGTH:
+            raise InactivityGenerationStateError("rationale must be between 1 and 280 characters")
     selected = sum(item.selected for item in decisions)
+    if selected > HARD_MAX_SELECTED_PAPERS:
+        raise InactivityGenerationStateError("inactivity selection exceeds the hard limit of four papers")
     lower_bound = min(minimum, len(candidates))
     if not lower_bound <= selected <= maximum:
         raise InactivityGenerationStateError("Gemini selection is outside the configured quota")

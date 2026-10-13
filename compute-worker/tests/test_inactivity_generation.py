@@ -16,12 +16,23 @@ from compute_worker.integration.gemini_stage_transport import response_schema_fo
 from compute_worker.domain.inactivity_generation import InactivitySelectionDecision, InactivitySelectionOutput
 from compute_worker.domain.job import Job, JobStatus
 from compute_worker.job_runner import validate_worker_runtime_configuration
-from compute_worker.service.inactivity_generation import AsyncpgInactivityRepository, InactivityGenerationService
+from compute_worker.service.inactivity_generation import (
+    AsyncpgInactivityRepository,
+    InactivityGenerationService,
+    InactivityGenerationStateError,
+)
 from compute_worker.service.inactivity_generation_handler import InactivityGenerationJobHandler
 from compute_worker.service.gemini_route_router import INACTIVITY_STAGE_ROUTE_KEYS
 
 
 FIXED_NOW = datetime(2026, 9, 1, 1, tzinfo=timezone.utc)  # 08:00 Asia/Jakarta
+
+
+@pytest.fixture(autouse=True)
+def _apply_migrations(run_migrations):
+    """Menjamin skema PostgreSQL sudah termigrasi sebelum pengujian ketahanan inactivity."""
+
+    return run_migrations
 
 
 class RecordingSelector:
@@ -42,6 +53,21 @@ class RecordingSelector:
                     rationale="cocok dengan tujuan riset" if index in self.selected_indexes else "dikembalikan ke antrean review",
                 )
                 for index, candidate in enumerate(candidates)
+            )
+        )
+
+
+class OverlongRationaleSelector:
+    """Pemilih uji yang menghasilkan rationale melebihi batas 280 karakter."""
+
+    async def select(self, *, signals, candidates, **_kwargs):
+        del signals
+        return InactivitySelectionOutput(
+            decisions=tuple(
+                InactivitySelectionDecision(
+                    paper_id=candidate.paper_id, selected=False, rationale="r" * 281
+                )
+                for candidate in candidates
             )
         )
 
@@ -162,7 +188,7 @@ async def test_autonomous_report_uses_user_default_format():
 
 
 @pytest.mark.asyncio
-async def test_any_prior_day_triage_skips_and_app_open_columns_are_irrelevant():
+async def test_prior_day_triage_skips_only_that_paper_and_untouched_papers_are_evaluated():
     pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
@@ -178,10 +204,13 @@ async def test_any_prior_day_triage_skips_and_app_open_columns_are_irrelevant():
         result = await InactivityGenerationService(
             repository=AsyncpgInactivityRepository(pool), selector=selector
         ).generate(job, now=FIXED_NOW)
-        assert result.selected_count == 0
-        assert selector.calls == 0
-        assert await pool.fetchval("SELECT status FROM inactivity_generation_runs") == "skipped"
-        assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'") == 0
+        # Plan Langkah 5: skip-all diganti evaluasi per paper untouched.
+        assert selector.calls == 1
+        assert result.selected_count == 1
+        assert await pool.fetchval("SELECT status FROM inactivity_generation_runs") == "selected"
+        items = await pool.fetch("SELECT paper_id FROM inactivity_generation_items")
+        assert {row["paper_id"] for row in items} == {papers[1]}
+        assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'") == 1
     finally:
         await pool.close()
 
@@ -237,6 +266,75 @@ async def test_provider_quota_violation_publishes_no_jobs_or_audit():
         assert await pool.fetchval("SELECT count(*) FROM job_queue") == 0
         assert await pool.fetchval("SELECT count(*) FROM audit_log") == 0
         assert await pool.fetchval("SELECT count(*) FROM inactivity_generation_runs") == 0
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_overlong_rationale_abandons_run_without_jobs_or_notifications():
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await _clean(pool)
+        job = _job()
+        await _seed(pool, job)
+        with pytest.raises(InactivityGenerationStateError, match="inactivity selection payload is invalid"):
+            await InactivityGenerationService(
+                repository=AsyncpgInactivityRepository(pool), selector=OverlongRationaleSelector()
+            ).generate(job, now=FIXED_NOW)
+        assert await pool.fetchval("SELECT count(*) FROM inactivity_generation_runs") == 0
+        assert await pool.fetchval("SELECT count(*) FROM inactivity_generation_items") == 0
+        assert await pool.fetchval("SELECT count(*) FROM job_queue") == 0
+        assert await pool.fetchval("SELECT count(*) FROM notifications") == 0
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_selector_over_hard_limit_is_rejected_and_run_is_abandoned():
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await _clean(pool)
+        job = _job()
+        await _seed(pool, job, candidates=5)
+        with pytest.raises(InactivityGenerationStateError, match="hard limit of four"):
+            await InactivityGenerationService(
+                repository=AsyncpgInactivityRepository(pool), selector=RecordingSelector(selected_count=5)
+            ).generate(job, now=FIXED_NOW)
+        assert await pool.fetchval("SELECT count(*) FROM inactivity_generation_runs") == 0
+        assert await pool.fetchval("SELECT count(*) FROM job_queue") == 0
+        assert await pool.fetchval("SELECT count(*) FROM notifications") == 0
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_stale_running_run_is_taken_over_but_fresh_run_is_not():
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await _clean(pool)
+        job = _job()
+        target_date = FIXED_NOW.date() - timedelta(days=1)
+        takeover_repo = AsyncpgInactivityRepository(pool, stale_after=timedelta(seconds=0))
+        run_id, status, owns_run = await takeover_repo.begin(job, target_date)
+        assert (status, owns_run) == ("running", True)
+
+        # Simulasikan pemilik run yang berhenti; run basi boleh diambil alih instance lain.
+        # stale_after=0 jatuh ke ambang default 30 menit, jadi run dibiarkan lebih tua dari itu.
+        await pool.execute(
+            "UPDATE inactivity_generation_runs SET updated_at = now() - interval '2 hours' WHERE id=$1",
+            run_id,
+        )
+        taken_id, taken_status, taken_owns = await takeover_repo.begin(job, target_date)
+        assert (taken_id, taken_status, taken_owns) == (run_id, "running", True)
+        assert await pool.fetchval(
+            "SELECT correlation_id FROM inactivity_generation_runs WHERE id=$1", run_id
+        ) == job.correlation_id
+
+        fresh_date = target_date - timedelta(days=1)
+        fresh_id, _, fresh_owns = await AsyncpgInactivityRepository(pool).begin(job, fresh_date)
+        assert fresh_owns is True
+        again_id, again_status, again_owns = await AsyncpgInactivityRepository(pool).begin(job, fresh_date)
+        assert (again_id, again_status, again_owns) == (fresh_id, "running", False)
     finally:
         await pool.close()
 

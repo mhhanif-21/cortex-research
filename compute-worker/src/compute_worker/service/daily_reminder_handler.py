@@ -1,23 +1,19 @@
-"""Queue handler for the daily_reminder job (UC-009).
-
-Evaluates whether untriaged papers remain on the user's Today list at the
-configured reminder_time. If untriaged papers exist, emits a daily_reminder
-in-app notification. If all papers are triaged, cleanly cancels the notification
-per UC-009 Alternative Flow A1. Always schedules tomorrow's reminder occurrence.
-"""
+"""Handler antrean untuk job daily_reminder."""
 
 from __future__ import annotations
 
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from compute_worker.domain.job import Job, JobOutcome
 from compute_worker.domain.router import JobContext, JobHandler
+from compute_worker.repository.job_enqueue import enqueue_job
+from compute_worker.repository.notification_writer import insert_notification
 
 LOGGER = logging.getLogger(__name__)
 
@@ -41,6 +37,7 @@ class DailyReminderJobHandler(JobHandler):
         self._pool_provider = pool_provider
 
     async def handle(self, job: Job, context: JobContext) -> JobOutcome:
+        """Menangani job pengingat harian berdasarkan jadwal pengguna."""
         pool = await self._pool_provider()
         async with pool.acquire() as conn:
             # 1. Resolve user's timezone and reminder schedule
@@ -94,26 +91,18 @@ class DailyReminderJobHandler(JobHandler):
                 # 3. Decision: Send notification or Cancel (UC-009 A1)
                 now_utc = datetime.now(timezone.utc)
                 if untriaged_count > 0:
-                    notif_id = uuid4()
                     body_text = f"Masih ada {untriaged_count} paper harian yang belum Anda tinjau hari ini."
                     deep_link = f"/daily-lists/{local_date.isoformat()}"
-                    await conn.execute(
-                        """
-                        INSERT INTO notifications (
-                            id, tenant_id, user_id, event_type, title, body,
-                            deep_link, correlation_id, created_at, updated_at, version
-                        ) VALUES (
-                            $1, $2, $3, 'daily_reminder', 'Pengingat Triase Paper', $4,
-                            $5, $6, $7, $7, 1
-                        )
-                        """,
-                        notif_id,
-                        job.tenant_id,
-                        job.user_id,
-                        body_text,
-                        deep_link,
-                        job.correlation_id,
-                        now_utc,
+                    notif_id = await insert_notification(
+                        conn,
+                        tenant_id=job.tenant_id,
+                        user_id=job.user_id,
+                        event_type="daily_reminder",
+                        title="Pengingat Triase Paper",
+                        body=body_text,
+                        deep_link=deep_link,
+                        correlation_id=job.correlation_id,
+                        created_at=now_utc,
                     )
                     await conn.execute(
                         """
@@ -166,31 +155,16 @@ class DailyReminderJobHandler(JobHandler):
                 tomorrow_local_dt = datetime.combine(tomorrow_date, reminder_time, tzinfo=tz)
                 tomorrow_utc_dt = tomorrow_local_dt.astimezone(timezone.utc)
 
-                await conn.execute(
-                    """
-                    INSERT INTO job_queue (
-                        job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
-                        payload_ref, contract_version, status, priority, next_attempt_at,
-                        correlation_id, created_at, updated_at, version
-                    ) VALUES (
-                        $1, $2, $3, 'daily_reminder', $4, 'v1',
-                        $5, 'core.v1', 'queued', 0, $6,
-                        $7, now(), now(), 1
-                    )
-                    ON CONFLICT (user_id, job_type, business_key, idempotency_key)
-                    DO UPDATE SET
-                        next_attempt_at = EXCLUDED.next_attempt_at,
-                        updated_at = now(),
-                        version = job_queue.version + 1
-                    WHERE job_queue.status = 'queued'
-                    """,
-                    uuid4(),
-                    job.tenant_id,
-                    job.user_id,
-                    f"daily_reminder:{tomorrow_date.isoformat()}",
-                    f"postgres://daily_reminder/{tomorrow_date.isoformat()}",
-                    tomorrow_utc_dt,
-                    job.correlation_id,
+                await enqueue_job(
+                    conn,
+                    tenant_id=job.tenant_id,
+                    user_id=job.user_id,
+                    job_type="daily_reminder",
+                    business_key=f"daily_reminder:{tomorrow_date.isoformat()}",
+                    payload_ref=f"postgres://daily_reminder/{tomorrow_date.isoformat()}",
+                    next_attempt_at=tomorrow_utc_dt,
+                    correlation_id=job.correlation_id,
+                    conflict="reschedule",
                 )
 
         return JobOutcome.SUCCEEDED

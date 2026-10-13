@@ -13,12 +13,15 @@ from compute_worker.domain.inactivity_generation import (
     InactivitySelectionOutput,
 )
 from compute_worker.domain.job import Job
+from compute_worker.repository.job_enqueue import enqueue_job
+from compute_worker.repository.notification_writer import insert_notification
 from compute_worker.service.inactivity_report_jobs import (
     enqueue_report_job,
     resolve_default_pipeline_version,
 )
 from compute_worker.service.inactivity_generation_support import (
     DEFAULT_RESEARCH_GOAL,
+    DEFAULT_RUN_STALE_AFTER,
     FINAL_RUN_STATUSES,
     RUNNING,
     InactivityGenerationStateError,
@@ -33,32 +36,12 @@ from compute_worker.service.inactivity_generation_support import (
 class AsyncpgInactivityRepository:
     """Tenant-scoped PostgreSQL state. No app-open or last-seen field is read."""
 
-    def __init__(self, pool: Any) -> None:
+    def __init__(self, pool: Any, stale_after: timedelta | None = None) -> None:
         self._pool = pool
-
-    async def triage_count(self, job: Job, local_date: date) -> int:
-        start, end = _local_day_bounds(local_date)
-        value = await self._pool.fetchval(
-            """SELECT count(*) FROM triage_decisions
-               WHERE tenant_id=$1 AND user_id=$2
-                 AND created_at >= $3 AND created_at < $4
-                 AND action IN ('accept','reject','defer')""",
-            job.tenant_id, job.user_id, start, end,
-        )
-        return int(value or 0)
-
-    async def ensure_skipped(self, job: Job, local_date: date) -> InactivityRunResult:
-        async with self._pool.acquire() as connection:
-            await connection.execute(
-                """INSERT INTO inactivity_generation_runs(
-                       id,tenant_id,user_id,local_date,status,correlation_id
-                   ) VALUES($1,$2,$3,$4,'skipped',$5)
-                   ON CONFLICT(tenant_id,user_id,local_date) DO NOTHING""",
-                uuid4(), job.tenant_id, job.user_id, local_date, job.correlation_id,
-            )
-        return InactivityRunResult(local_date=local_date, selected_count=0)
+        self._stale_after = stale_after if stale_after is not None else DEFAULT_RUN_STALE_AFTER
 
     async def begin(self, job: Job, local_date: date) -> tuple[UUID, str, bool]:
+        """Ambil-alih run yang belum final; run basi pemilik gagal boleh diambil instance lain."""
         async with self._pool.acquire() as connection:
             async with connection.transaction():
                 run_id = uuid4()
@@ -79,11 +62,23 @@ class AsyncpgInactivityRepository:
                 )
                 if row is None:
                     raise InactivityGenerationStateError("inactivity run was not persisted")
-                return UUID(str(row["id"])), str(row["status"]), False
+                current_id = UUID(str(row["id"]))
+                if str(row["status"]) != RUNNING:
+                    return current_id, str(row["status"]), False
+                # Run kosong yang usang menandakan pemiliknya gagal di tengah jalan.
+                takeover = await connection.fetchrow(
+                    """UPDATE inactivity_generation_runs
+                       SET correlation_id=$2, updated_at=now(), version=version+1
+                       WHERE id=$1 AND status=$3 AND updated_at < now() - $4::interval
+                       RETURNING id""",
+                    current_id, job.correlation_id, RUNNING, self._stale_after,
+                )
+                return current_id, RUNNING, takeover is not None
 
     async def load_context(
         self, job: Job, local_date: date
     ) -> tuple[str, list[Mapping[str, Any]], list[InactivityCandidate], int, int]:
+        """Memuat konteks goal, sinyal, dan kandidat untuk generasi inactivity."""
         day_start, day_end = _local_day_bounds(local_date)
         goal = await self._pool.fetchval(
             """SELECT goal_text FROM research_goals
@@ -170,6 +165,7 @@ class AsyncpgInactivityRepository:
         )
 
     async def mark_empty(self, run_id: UUID, job: Job) -> None:
+        """Menandai run inactivity selesai dengan status kosong."""
         await self._pool.execute(
             """UPDATE inactivity_generation_runs SET status='empty',updated_at=now(),version=version+1
                WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND status=$4""",
@@ -197,6 +193,7 @@ class AsyncpgInactivityRepository:
         final_selector_candidate_ids: frozenset[UUID] | None = None,
         personalization_model_version: str | None = None,
     ) -> InactivityRunResult:
+        """Menerbitkan hasil pemilihan inactivity ke pustaka pengguna."""
         decisions = _validated_decisions(candidates, output, minimum, maximum)
         selected = [item for item in decisions if item.selected]
         async with self._pool.acquire() as connection:
@@ -253,13 +250,16 @@ class AsyncpgInactivityRepository:
                             raise InactivityGenerationStateError("selected paper is no longer eligible")
                         await enqueue_report_job(connection, job, job_id=report_job_id,
                             paper_id=decision.paper_id, pipeline_version=default_pipeline_version, run_id=run_id)
-                await connection.execute(
-                    """INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,
-                                                  payload_ref,contract_version,status,priority,correlation_id)
-                       VALUES($1,$2,$3,'inactivity_summary',$4,'v1',$5,'core.v1','queued',-100,$6)
-                       ON CONFLICT(user_id,job_type,business_key,idempotency_key) DO NOTHING""",
-                    uuid4(), job.tenant_id, job.user_id, f"inactivity-summary:{run_id}",
-                    f"postgres://inactivity-generation/{run_id}", job.correlation_id,
+                await enqueue_job(
+                    connection,
+                    tenant_id=job.tenant_id,
+                    user_id=job.user_id,
+                    job_type="inactivity_summary",
+                    business_key=f"inactivity-summary:{run_id}",
+                    payload_ref=f"postgres://inactivity-generation/{run_id}",
+                    priority=-100,
+                    correlation_id=job.correlation_id,
+                    conflict="nothing",
                 )
                 # Notify user immediately so they know which papers the LLM selected
                 # before the full report is generated (Bug #4 transparency fix).
@@ -276,12 +276,11 @@ class AsyncpgInactivityRepository:
                         first = titles[0][:50]
                         notif_title = f"LLM memilih {len(titles)} paper untuk Anda"
                         notif_body = f"Termasuk '{first}' dan {len(titles) - 1} paper lainnya dari daftar {local_date.isoformat()}."
-                    await connection.execute(
-                        """INSERT INTO notifications(id,tenant_id,user_id,event_type,title,body,deep_link,correlation_id)
-                           VALUES($1,$2,$3,'inactivity_papers_selected',$4,$5,$6,$7)""",
-                        uuid4(), job.tenant_id, job.user_id,
-                        notif_title, notif_body,
-                        f"/daily-lists/{local_date.isoformat()}", job.correlation_id,
+                    await insert_notification(
+                        connection, tenant_id=job.tenant_id, user_id=job.user_id,
+                        event_type="inactivity_papers_selected", title=notif_title,
+                        body=notif_body, deep_link=f"/daily-lists/{local_date.isoformat()}",
+                        correlation_id=job.correlation_id,
                     )
                 await connection.execute(
                     """UPDATE inactivity_generation_runs SET status='selected',updated_at=now(),version=version+1
@@ -290,6 +289,7 @@ class AsyncpgInactivityRepository:
         return InactivityRunResult(local_date=local_date, selected_count=len(selected))
 
     async def persist_summary(self, job: Job) -> bool | None:
+        """Menyimpan ringkasan inactivity yang telah selesai diproses."""
         run_id = _run_id_from_payload(job.payload_ref)
         async with self._pool.acquire() as connection:
             async with connection.transaction():
@@ -335,11 +335,10 @@ class AsyncpgInactivityRepository:
                         title = f"{len(succeeded)} Autonomous Summaries Ready"
                         body = f"Generated {len(succeeded)} reports starting with '{paper_title}'."
 
-                    await connection.execute(
-                        """INSERT INTO notifications(id,tenant_id,user_id,event_type,title,body,deep_link,correlation_id)
-                           VALUES($1,$2,$3,'autonomous_summary_ready',$4,$5,$6,$7)""",
-                        uuid4(), job.tenant_id, job.user_id,
-                        title, body, deep_link, job.correlation_id,
+                    await insert_notification(
+                        connection, tenant_id=job.tenant_id, user_id=job.user_id,
+                        event_type="autonomous_summary_ready", title=title,
+                        body=body, deep_link=deep_link, correlation_id=job.correlation_id,
                     )
                 await connection.execute(
                     """UPDATE inactivity_generation_runs SET status='notified',updated_at=now(),version=version+1

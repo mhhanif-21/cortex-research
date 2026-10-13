@@ -89,8 +89,9 @@ async def test_daily_reminder_sent_when_untriaged_papers_exist():
     # 1. Notification sent
     assert len(fake_conn.notifications) == 1
     notif = fake_conn.notifications[0]
-    # args: id, tenant_id, user_id, body_text, deep_link, correlation_id, now_utc
-    assert "3 paper harian yang belum Anda tinjau" in notif[3]
+    # args: id, tenant_id, user_id, event_type, title, body, deep_link, read_at,
+    # correlation_id, created_at
+    assert "3 paper harian yang belum Anda tinjau" in notif[5]
 
     # 2. Audit log sent
     assert len(fake_conn.audit_logs) == 1
@@ -98,7 +99,7 @@ async def test_daily_reminder_sent_when_untriaged_papers_exist():
 
     # 3. Tomorrow's daily_reminder queued
     assert len(fake_conn.job_queue_inserts) == 1
-    assert "daily_reminder" in fake_conn.job_queue_inserts[0][0]
+    assert fake_conn.job_queue_inserts[0][1][3] == "daily_reminder"
 
 
 @pytest.mark.asyncio
@@ -136,4 +137,4 @@ async def test_daily_reminder_cancelled_when_all_papers_triaged():
 
     # 3. Tomorrow's daily_reminder is still queued
     assert len(fake_conn.job_queue_inserts) == 1
-    assert "daily_reminder" in fake_conn.job_queue_inserts[0][0]
+    assert fake_conn.job_queue_inserts[0][1][3] == "daily_reminder"

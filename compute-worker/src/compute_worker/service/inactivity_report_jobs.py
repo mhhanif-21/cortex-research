@@ -10,6 +10,7 @@ from contracts.report_formats import (
     SUPPORTED_PIPELINE_VERSIONS,
 )
 from compute_worker.domain.job import Job
+from compute_worker.repository.job_enqueue import enqueue_job
 
 
 async def resolve_default_pipeline_version(connection: Any, job: Job) -> str:
@@ -37,14 +38,18 @@ async def enqueue_report_job(
 ) -> None:
     """Menyisipkan satu job report idempoten untuk paper yang dipilih."""
 
-    await connection.execute(
-        """INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,
-                                  payload_ref,contract_version,status,priority,correlation_id)
-           VALUES($1,$2,$3,'report_generation_v2',$4,$5,$6,'core.v1','queued',10,$7)
-           ON CONFLICT(user_id,job_type,business_key,idempotency_key) DO NOTHING""",
-        job_id, job.tenant_id, job.user_id,
-        f"report:{pipeline_version}:{paper_id}", f"inactivity:{run_id}",
-        f"postgres://inactivity-generation/{run_id}", job.correlation_id,
+    await enqueue_job(
+        connection,
+        tenant_id=job.tenant_id,
+        user_id=job.user_id,
+        job_type="report_generation_v2",
+        business_key=f"report:{pipeline_version}:{paper_id}",
+        idempotency_key=f"inactivity:{run_id}",
+        payload_ref=f"postgres://inactivity-generation/{run_id}",
+        priority=10,
+        correlation_id=job.correlation_id,
+        job_id=job_id,
+        conflict="nothing",
     )
 
 
