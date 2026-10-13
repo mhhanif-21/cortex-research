@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from contracts.api.v1.custom_search import (
     CustomSearchCandidate,
+    CustomSearchCategory,
     CustomSearchGenerateResponse,
     CustomSearchResponse,
 )
@@ -22,6 +23,7 @@ from core_service.api.dependencies import (
 from core_service.infrastructure.custom_search_runtime import (
     ALLOWED_CATEGORIES,
     CustomSearchError,
+    CustomSearchQuotaError,
     InvalidCategoryError,
     NoResultsError,
 )
@@ -57,7 +59,8 @@ class _FakeCustomSearchService:
     async def search(self, **kwargs) -> CustomSearchResponse:
         self.search_args = kwargs
         cat = kwargs.get("category_key")
-        if cat not in ALLOWED_CATEGORIES:
+        keys = [part.strip() for part in (cat or "").split(",") if part.strip()]
+        if not keys or any(key not in ALLOWED_CATEGORIES for key in keys):
             raise InvalidCategoryError(f"Kategori '{cat}' tidak dikenali.")
 
         candidate = CustomSearchCandidate(
@@ -73,8 +76,12 @@ class _FakeCustomSearchService:
         )
         return CustomSearchResponse(
             session_id=uuid4(),
-            category_key=cat,
-            category_name=ALLOWED_CATEGORIES[cat][0],
+            category_key=", ".join(keys),
+            category_name=", ".join(ALLOWED_CATEGORIES[key][0] for key in keys),
+            categories=[
+                CustomSearchCategory(category_key=key, category_name=ALLOWED_CATEGORIES[key][0])
+                for key in keys
+            ],
             candidates=[candidate],
             total_found=10,
             total_excluded=2,
@@ -165,3 +172,40 @@ def test_custom_search_generate_endpoint_success() -> None:
     assert service.generate_args is not None
     assert service.generate_args["session_id"] == session_id
     assert service.generate_args["selected_candidate_ids"] == [candidate_id]
+
+
+class _QuotaFakeCustomSearchService(_FakeCustomSearchService):
+    async def generate(self, **kwargs) -> CustomSearchGenerateResponse:
+        self.generate_args = kwargs
+        raise CustomSearchQuotaError("Kuota generate custom search harian habis.")
+
+
+def test_custom_search_endpoint_accepts_multiple_categories() -> None:
+    service = _FakeCustomSearchService()
+    client = _client(service)
+    response = client.post(
+        "/v1/custom-search",
+        headers={"Authorization": "Bearer valid"},
+        json={"category_key": "ai,machine-learning", "max_results": 5},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["category_key"] == "ai, machine-learning"
+    assert [item["category_key"] for item in data["categories"]] == ["ai", "machine-learning"]
+    assert service.search_args is not None
+    assert service.search_args["category_key"] == "ai,machine-learning"
+
+
+def test_custom_search_generate_quota_exhausted_returns_429() -> None:
+    service = _QuotaFakeCustomSearchService()
+    client = _client(service)
+    response = client.post(
+        f"/v1/custom-search/{uuid4()}/generate",
+        headers={
+            "Authorization": "Bearer valid",
+            "X-Idempotency-Key": "quota-exhausted-key-0001",
+        },
+        json={"selected_candidate_ids": [str(uuid4())]},
+    )
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "quota_exhausted"

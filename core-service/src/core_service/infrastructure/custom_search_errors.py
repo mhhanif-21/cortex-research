@@ -1,15 +1,27 @@
-"""Domain errors for the on-demand custom search capability."""
+"""Error domain untuk kapabilitas pencarian kustom sesuai permintaan."""
 
 from __future__ import annotations
 
 
 class CustomSearchError(ValueError):
-    """Base error for an invalid or unavailable custom search operation."""
+    """Error dasar untuk operasi pencarian kustom yang tidak valid atau tidak tersedia."""
 
 
 class InvalidCategoryError(CustomSearchError):
-    """Raised when the requested category is not in the allowed catalog."""
+    """Dibangkitkan ketika kategori yang diminta tidak ada pada katalog yang diizinkan."""
 
 
 class NoResultsError(CustomSearchError):
-    """Raised when no candidate survives filtering for the requested category."""
+    """Dibangkitkan ketika tidak ada kandidat yang lolos penyaringan pencarian."""
+
+
+class UnknownCandidateError(CustomSearchError):
+    """Dibangkitkan ketika ID kandidat terpilih bukan bagian dari sesi pencarian."""
+
+
+class ExpiredSessionError(CustomSearchError):
+    """Dibangkitkan ketika sesi pencarian kustom melewati masa berlakunya."""
+
+
+class CustomSearchQuotaError(CustomSearchError):
+    """Dibangkitkan ketika kuota harian generate custom search tidak mencukupi."""

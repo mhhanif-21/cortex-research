@@ -1,4 +1,4 @@
-"""Production custom search runtime, on-demand Arxiv discovery by category."""
+"""Runtime pencarian kustom produksi: penemuan arXiv sesuai permintaan per kategori."""
 from __future__ import annotations
 
 import asyncio
@@ -7,20 +7,38 @@ from uuid import UUID, uuid4
 
 from contracts.api.v1.custom_search import (
     CustomSearchCandidate,
+    CustomSearchCategory,
     CustomSearchGenerateResponse,
     CustomSearchResponse,
 )
 from contracts.arxiv import ALLOWED_CATEGORIES, ArxivLiveMetadataAdapter
 from core_service.infrastructure.custom_search_errors import (
     CustomSearchError,
+    CustomSearchQuotaError,
     InvalidCategoryError,
     NoResultsError,
 )
 from core_service.infrastructure.custom_search_repository import AsyncpgCustomSearchRepository
 
 
+def resolve_search_categories(category_key: str) -> list[tuple[str, str, str]]:
+    """Mengurai dan memvalidasi kategori dipisah koma menjadi key, nama, dan kode arxiv."""
+
+    entries: list[tuple[str, str, str]] = []
+    for part in category_key.split(","):
+        key = part.strip()
+        if not key:
+            raise InvalidCategoryError("category_key tidak boleh memuat segmen kosong.")
+        if key not in ALLOWED_CATEGORIES:
+            raise InvalidCategoryError(f"Kategori '{key}' tidak dikenali.")
+        if all(existing[0] != key for existing in entries):
+            name, arxiv_category = ALLOWED_CATEGORIES[key]
+            entries.append((key, name, arxiv_category))
+    return entries
+
+
 class CustomSearchService:
-    """Orchestrate category discovery, exclusion filtering, and report enqueueing."""
+    """Orkestrasi penemuan kategori, penyaringan exclusion, dan enqueue laporan."""
 
     def __init__(self, repository: AsyncpgCustomSearchRepository, adapter: ArxivLiveMetadataAdapter) -> None:
         self._repository = repository
@@ -29,14 +47,20 @@ class CustomSearchService:
     async def search(
         self, *, tenant_id: str, user_id: str, category_key: str, max_results: int,
     ) -> CustomSearchResponse:
-        """Discover candidates for one category and persist the session scope."""
-        if category_key not in ALLOWED_CATEGORIES:
-            raise InvalidCategoryError(f"Kategori '{category_key}' tidak dikenali.")
+        """Menemukan kandidat untuk satu atau beberapa kategori dan menyimpan sesi."""
 
-        category_name, arxiv_cat = ALLOWED_CATEGORIES[category_key]
+        categories = resolve_search_categories(category_key)
+        await self._repository.expire_stale_sessions(tenant_id, user_id)
 
-        # Ambil 3x kebutuhan untuk mengompensasi penyaringan kandidat.
-        metadata_list = await self._adapter.search_by_category(arxiv_cat, max_results=30)
+        # Gabungkan hasil lintas kategori secara stabil lalu deduplikasi arxiv_id.
+        metadata_list: list[Any] = []
+        seen_ids: set[str] = set()
+        for _key, _name, arxiv_category in categories:
+            fetched = await self._adapter.search_by_category(arxiv_category, max_results=30)
+            for metadata in fetched:
+                if metadata.identifier not in seen_ids:
+                    seen_ids.add(metadata.identifier)
+                    metadata_list.append(metadata)
 
         arxiv_ids = [m.identifier for m in metadata_list]
         excluded_ids = await self._repository.filter_candidates(tenant_id, user_id, arxiv_ids)
@@ -89,14 +113,16 @@ class CustomSearchService:
         for c, t in zip(candidate_dicts, translated_abstracts):
             c["abstract_id"] = t
 
+        # Sesi kosong tetap dipersist agar session_id nyata dan dapat dipakai generate.
         session_id = uuid4()
-        if candidate_dicts:
-            await self._repository.save_session_and_candidates(
-                tenant_id=tenant_id, user_id=user_id,
-                session_id=session_id, category_key=category_key,
-                category_name=category_name, max_results=max_results,
-                candidates=candidate_dicts,
-            )
+        joined_key = ", ".join(key for key, _name, _cat in categories)
+        joined_name = ", ".join(name for _key, name, _cat in categories)
+        await self._repository.save_session_and_candidates(
+            tenant_id=tenant_id, user_id=user_id,
+            session_id=session_id, category_key=joined_key,
+            category_name=joined_name, max_results=max_results,
+            candidates=candidate_dicts,
+        )
 
         contract_candidates = [
             CustomSearchCandidate(
@@ -116,8 +142,12 @@ class CustomSearchService:
 
         return CustomSearchResponse(
             session_id=session_id,
-            category_key=category_key,
-            category_name=category_name,
+            category_key=joined_key,
+            category_name=joined_name,
+            categories=[
+                CustomSearchCategory(category_key=key, category_name=name)
+                for key, name, _cat in categories
+            ],
             candidates=contract_candidates,
             total_found=total_found,
             total_excluded=total_excluded,
@@ -135,7 +165,8 @@ class CustomSearchService:
         correlation_id: UUID,
         idempotency_key: str,
     ) -> CustomSearchGenerateResponse:
-        """Generate report jobs for the selected candidates of one session."""
+        """Membuat job laporan untuk kandidat terpilih dari satu sesi pencarian."""
+
         gen, skip, papers = await self._repository.generate_reports(
             tenant_id=tenant_id, user_id=user_id,
             session_id=session_id, selected_candidate_ids=selected_candidate_ids,
@@ -150,9 +181,12 @@ class CustomSearchService:
 
 
 __all__ = [
+    "ALLOWED_CATEGORIES",
     "AsyncpgCustomSearchRepository",
     "CustomSearchError",
+    "CustomSearchQuotaError",
     "CustomSearchService",
     "InvalidCategoryError",
     "NoResultsError",
+    "resolve_search_categories",
 ]

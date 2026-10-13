@@ -9,12 +9,14 @@ from contracts.api.v1.custom_search import (
     CustomSearchRequest,
     CustomSearchResponse,
 )
-from core_service.api.dependencies import get_request_context, RequestContext
-from core_service.api.reports import get_tenant_id
+from contracts.auth import TenantScope
+from contracts.errors import ErrorCode
+from core_service.api.dependencies import get_request_context, require_active_tenant, RequestContext
 from core_service.middleware.errors import ApplicationError
 from ..infrastructure.custom_search_runtime import (
     CustomSearchService,
     CustomSearchError,
+    CustomSearchQuotaError,
     InvalidCategoryError,
 )
 
@@ -23,9 +25,10 @@ _service: CustomSearchService | None = None
 
 
 def get_custom_search_service() -> CustomSearchService:
+    """Mengambil layanan pencarian kustom, gagal bila belum dikonfigurasi."""
     if _service is None:
         raise ApplicationError(
-            code="unavailable",
+            code=ErrorCode.UNAVAILABLE,
             message="Custom search is not configured",
             status_code=503,
         )
@@ -33,6 +36,7 @@ def get_custom_search_service() -> CustomSearchService:
 
 
 def set_custom_search_service(service: CustomSearchService | None) -> None:
+    """Menetapkan layanan pencarian kustom yang aktif."""
     global _service
     _service = service
 
@@ -41,20 +45,21 @@ def set_custom_search_service(service: CustomSearchService | None) -> None:
 async def perform_custom_search(
     request: CustomSearchRequest,
     context: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
 ):
+    """Menjalankan pencarian kustom berdasarkan permintaan klien."""
     service = get_custom_search_service()
     try:
-        tenant_id = get_tenant_id(context)
         return await service.search(
-            tenant_id=tenant_id,
+            tenant_id=scope.tenant_id,
             user_id=context.principal.user_id,
             category_key=request.category_key,
             max_results=request.max_results,
         )
     except InvalidCategoryError as exc:
-        raise ApplicationError(code="validation", message=str(exc), status_code=400) from exc
+        raise ApplicationError(code=ErrorCode.BAD_REQUEST, message=str(exc), status_code=400) from exc
     except CustomSearchError as exc:
-        raise ApplicationError(code="internal", message=str(exc), status_code=500) from exc
+        raise ApplicationError(code=ErrorCode.INTERNAL_ERROR, message=str(exc), status_code=500) from exc
 
 
 @router.post("/{session_id}/generate", response_model=CustomSearchGenerateResponse)
@@ -62,14 +67,15 @@ async def generate_from_custom_search(
     session_id: UUID,
     request: CustomSearchGenerateRequest,
     context: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
     x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
 ):
+    """Membuat laporan dari hasil pencarian kustom untuk sesi tertentu."""
     service = get_custom_search_service()
     idempotency_key = x_idempotency_key.strip() if x_idempotency_key else str(uuid4())
     try:
-        tenant_id = get_tenant_id(context)
         return await service.generate(
-            tenant_id=tenant_id,
+            tenant_id=scope.tenant_id,
             user_id=context.principal.user_id,
             session_id=session_id,
             selected_candidate_ids=request.selected_candidate_ids,
@@ -77,5 +83,7 @@ async def generate_from_custom_search(
             correlation_id=context.correlation_id,
             idempotency_key=idempotency_key,
         )
+    except CustomSearchQuotaError as exc:
+        raise ApplicationError(code=ErrorCode.QUOTA_EXHAUSTED, message=str(exc), status_code=429) from exc
     except CustomSearchError as exc:
-        raise ApplicationError(code="validation", message=str(exc), status_code=400) from exc
+        raise ApplicationError(code=ErrorCode.BAD_REQUEST, message=str(exc), status_code=400) from exc

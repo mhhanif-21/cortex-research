@@ -10,6 +10,10 @@ from core_service.infrastructure.custom_search_runtime import (
     CustomSearchService,
     InvalidCategoryError,
 )
+from core_service.infrastructure.custom_search_errors import CustomSearchQuotaError, NoResultsError
+from core_service.infrastructure.custom_search_repository import (
+    _configured_custom_search_daily_quota,
+)
 from core_service.infrastructure.manual_arxiv_runtime import ArxivMetadata
 
 
@@ -17,12 +21,19 @@ NOW = datetime(2026, 9, 8, tzinfo=timezone.utc)
 
 
 class MockCustomSearchAdapter:
-    def __init__(self, candidates: list[ArxivMetadata], html_avail: dict[str, bool]):
+    def __init__(
+        self,
+        candidates: list[ArxivMetadata],
+        html_avail: dict[str, bool],
+        by_category: dict[str, list[ArxivMetadata]] | None = None,
+    ):
         self._candidates = candidates
         self._html_avail = html_avail
+        self._by_category = by_category or {}
 
     async def search_by_category(self, category: str, max_results: int = 30) -> list[ArxivMetadata]:
-        return self._candidates[:max_results]
+        candidates = self._by_category.get(category, self._candidates)
+        return candidates[:max_results]
 
     async def check_html_availability(self, identifier: str, revision: str | None = None) -> tuple[bool, str | None]:
         has_html = self._html_avail.get(identifier, True)
@@ -119,3 +130,174 @@ async def test_custom_search_end_to_end():
         assert resp2.total_no_html == 1
     finally:
         await pool.close()
+
+
+def _metadata(identifier: str, title: str) -> ArxivMetadata:
+    return ArxivMetadata(identifier, "v1", title, f"Abstract {identifier}", ["Author"], NOW, False)
+
+
+@pytest.mark.asyncio
+async def test_custom_search_multi_category_merges_dedupes_and_orders_stably():
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await clean(pool)
+        tenant_id, user_id = str(uuid4()), str(uuid4())
+        shared = _metadata("2609.20002", "Shared across categories")
+        by_category = {
+            "cs.AI": [_metadata("2609.20001", "AI one"), shared],
+            "cs.LG": [shared, _metadata("2609.20003", "ML one")],
+        }
+        adapter = MockCustomSearchAdapter([], {}, by_category=by_category)
+        service = CustomSearchService(AsyncpgCustomSearchRepository(pool), adapter)
+
+        resp = await service.search(
+            tenant_id=tenant_id, user_id=user_id,
+            category_key="ai, machine-learning", max_results=10,
+        )
+
+        assert resp.category_key == "ai, machine-learning"
+        assert resp.category_name == "Artificial Intelligence, Machine Learning"
+        assert [category.category_key for category in resp.categories] == ["ai", "machine-learning"]
+        assert [c.arxiv_id for c in resp.candidates] == ["2609.20001", "2609.20002", "2609.20003"]
+        assert [c.search_rank for c in resp.candidates] == [1, 2, 3]
+        assert resp.total_found == 3
+        assert resp.total_excluded == 0
+        assert resp.total_no_html == 0
+
+        session = await pool.fetchrow(
+            "SELECT category_key, category_name, status FROM custom_search_sessions WHERE id=$1",
+            resp.session_id,
+        )
+        assert session["category_key"] == "ai, machine-learning"
+        assert session["category_name"] == "Artificial Intelligence, Machine Learning"
+        assert session["status"] == "active"
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_custom_search_rejects_invalid_segment_in_multi_category():
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await clean(pool)
+        tenant_id, user_id = str(uuid4()), str(uuid4())
+        service = CustomSearchService(AsyncpgCustomSearchRepository(pool), MockCustomSearchAdapter([], {}))
+        with pytest.raises(InvalidCategoryError):
+            await service.search(tenant_id=tenant_id, user_id=user_id, category_key="ai,unknown-cat", max_results=5)
+        with pytest.raises(InvalidCategoryError):
+            await service.search(tenant_id=tenant_id, user_id=user_id, category_key="ai,,nlp", max_results=5)
+        assert await pool.fetchval("SELECT count(*) FROM custom_search_sessions") == 0
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_custom_search_persists_empty_session_and_raises_no_results():
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await clean(pool)
+        tenant_id, user_id = str(uuid4()), str(uuid4())
+        no_html = _metadata("2609.30001", "No HTML")
+        adapter = MockCustomSearchAdapter([no_html], {"2609.30001": False})
+        service = CustomSearchService(AsyncpgCustomSearchRepository(pool), adapter)
+
+        resp = await service.search(tenant_id=tenant_id, user_id=user_id, category_key="ai", max_results=5)
+        assert resp.candidates == []
+        assert resp.total_found == 1
+        assert resp.total_no_html == 1
+
+        session = await pool.fetchrow("SELECT status FROM custom_search_sessions WHERE id=$1", resp.session_id)
+        assert session is not None and session["status"] == "active"
+        assert await pool.fetchval(
+            "SELECT count(*) FROM custom_search_candidates WHERE session_id=$1", resp.session_id
+        ) == 0
+
+        with pytest.raises(NoResultsError):
+            await service.generate(
+                tenant_id=tenant_id, user_id=user_id, session_id=resp.session_id,
+                selected_candidate_ids=[uuid4()], pipeline_version=None,
+                correlation_id=uuid4(), idempotency_key="empty-session-key",
+            )
+        assert await pool.fetchval("SELECT count(*) FROM job_queue") == 0
+        assert await pool.fetchval("SELECT count(*) FROM quota_usage_log") == 0
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_custom_search_quota_rejects_whole_request_before_writes(monkeypatch):
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await clean(pool)
+        monkeypatch.setenv("CUSTOM_SEARCH_REPORT_DAILY_QUOTA", "1")
+        tenant_id, user_id = str(uuid4()), str(uuid4())
+        candidates = [_metadata("2609.40001", "One"), _metadata("2609.40002", "Two")]
+        adapter = MockCustomSearchAdapter(candidates, {})
+        service = CustomSearchService(AsyncpgCustomSearchRepository(pool), adapter)
+
+        resp = await service.search(tenant_id=tenant_id, user_id=user_id, category_key="ai", max_results=2)
+        assert len(resp.candidates) == 2
+
+        with pytest.raises(CustomSearchQuotaError):
+            await service.generate(
+                tenant_id=tenant_id, user_id=user_id, session_id=resp.session_id,
+                selected_candidate_ids=[c.candidate_id for c in resp.candidates],
+                pipeline_version=None, correlation_id=uuid4(), idempotency_key="quota-block-key",
+            )
+        assert await pool.fetchval("SELECT count(*) FROM job_queue") == 0
+        assert await pool.fetchval("SELECT count(*) FROM quota_usage_log") == 0
+        assert await pool.fetchval("SELECT count(*) FROM papers") == 0
+        assert await pool.fetchval(
+            "SELECT status FROM custom_search_sessions WHERE id=$1", resp.session_id
+        ) == "active"
+
+        allowed = await service.generate(
+            tenant_id=tenant_id, user_id=user_id, session_id=resp.session_id,
+            selected_candidate_ids=[resp.candidates[0].candidate_id],
+            pipeline_version=None, correlation_id=uuid4(), idempotency_key="quota-fit-key",
+        )
+        assert allowed.generated_count == 1
+        quota_units = await pool.fetchval(
+            "SELECT COALESCE(sum(units),0) FROM quota_usage_log"
+            " WHERE capability='custom-search-report-generation'"
+        )
+        assert quota_units == 1
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_custom_search_marks_stale_sessions_expired():
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await clean(pool)
+        tenant_id, user_id = str(uuid4()), str(uuid4())
+        tenant_uuid, user_uuid = UUID(tenant_id), UUID(user_id)
+        stale_id = uuid4()
+        await pool.execute(
+            """INSERT INTO custom_search_sessions
+               (id, tenant_id, user_id, category_key, category_name, max_results, status, created_at, updated_at)
+               VALUES ($1,$2,$3,'ai','Artificial Intelligence',5,'active',
+                       now() - interval '25 hours', now() - interval '25 hours')""",
+            stale_id, tenant_uuid, user_uuid,
+        )
+        service = CustomSearchService(AsyncpgCustomSearchRepository(pool), MockCustomSearchAdapter([], {}))
+        await service.search(tenant_id=tenant_id, user_id=user_id, category_key="ai", max_results=5)
+        assert await pool.fetchval(
+            "SELECT status FROM custom_search_sessions WHERE id=$1", stale_id
+        ) == "expired"
+    finally:
+        await pool.close()
+
+
+def test_configured_custom_search_daily_quota_environment(monkeypatch):
+    monkeypatch.delenv("CUSTOM_SEARCH_REPORT_DAILY_QUOTA", raising=False)
+    assert _configured_custom_search_daily_quota() == 50
+    monkeypatch.setenv("CUSTOM_SEARCH_REPORT_DAILY_QUOTA", "7")
+    assert _configured_custom_search_daily_quota() == 7
+    monkeypatch.setenv("CUSTOM_SEARCH_REPORT_DAILY_QUOTA", "not-a-number")
+    with pytest.raises(ValueError):
+        _configured_custom_search_daily_quota()
+    monkeypatch.setenv("CUSTOM_SEARCH_REPORT_DAILY_QUOTA", "0")
+    with pytest.raises(ValueError):
+        _configured_custom_search_daily_quota()
