@@ -1,6 +1,7 @@
-// Purpose: turn the constrained server-rendered v2 document into native,
-// safe reader data. The client never mounts arbitrary report HTML in a WebView.
+// Purpose: mengubah dokumen v2 server-rendered terbatas menjadi data pembaca native yang aman.
+// Klien tidak pernah memasang HTML laporan arbitrer di WebView.
 
+import '../../core/api/request_ids.dart';
 import '../report_pipeline/report_pipeline_models.dart';
 import 'reader_models.dart';
 
@@ -19,13 +20,17 @@ class V2ReportPresentation {
     );
     return ReaderReport(
       id: artifact.reportId,
+      paperId: artifact.paperId,
       title: title,
       authors:
-          '${artifact.formatLabel ?? reportFormatLabels[artifact.pipelineVersion] ?? artifact.pipelineVersion}',
+          artifact.formatLabel ??
+          reportFormatLabels[artifact.pipelineVersion] ??
+          artifact.pipelineVersion,
       markdown: artifact.markdownContent,
       sourceUri: '',
       pdfUri: '',
       figures: figures,
+      rating: artifact.rating,
       pipelineVersion: artifact.pipelineVersion,
       htmlContent: artifact.htmlContent,
       renderedHtmlHash: artifact.renderedHtmlHash,
@@ -38,10 +43,6 @@ class V2ReportPresentation {
     );
   }
 
-  static final RegExp _visualMarker = RegExp(
-    r'^\s*<!--\s*cortex-visual:[A-Za-z0-9._:-]+\s*-->\s*$',
-    multiLine: true,
-  );
   static final RegExp _heading = RegExp(r'^#\s+(.+)$', multiLine: true);
   static final RegExp _figure = RegExp(
     r'<figure\b[^>]*\bdata-visual-id="([A-Za-z0-9._:-]+)"[^>]*>([\s\S]*?)</figure>',
@@ -80,7 +81,8 @@ class V2ReportPresentation {
       final caption = _plainText(_caption.firstMatch(body)?.group(1) ?? '');
       final imagePath = _image.firstMatch(body)?.group(1);
       final rows = _tableRows(body);
-      final assetPath = imagePath != null &&
+      final assetPath =
+          imagePath != null &&
               _isApprovedAssetPath(imagePath, reportId: reportId)
           ? imagePath
           : null;
@@ -109,12 +111,9 @@ class V2ReportPresentation {
     return List<List<String>>.unmodifiable(rows);
   }
 
-  static bool _isApprovedAssetPath(
-    String value, {
-    required String reportId,
-  }) =>
+  static bool _isApprovedAssetPath(String value, {required String reportId}) =>
       RegExp(
-        '^/v1/reports/${RegExp.escape(reportId)}/assets/[0-9a-fA-F-]{36}\$',
+        '^/v1/reports/${RegExp.escape(reportId)}/assets/$uuidPattern\$',
       ).hasMatch(value) &&
       !value.contains('..') &&
       !value.contains('\\');

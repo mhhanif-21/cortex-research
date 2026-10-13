@@ -1,6 +1,5 @@
-// Purpose: define the shared reader preference and persistence seam for T09.
-// Boundary: this MVP uses a deterministic fake repository; encrypted local
-// storage and remote synchronization remain outside the S6 client baseline.
+// Purpose: mendefinisikan seam preferensi dan persistensi pembaca bersama untuk T09.
+// MVP ini memakai repositori fake deterministik; penyimpanan lokal terenkripsi dan sinkronisasi jarak jauh di luar baseline klien S6.
 
 import 'package:flutter/material.dart';
 
@@ -10,24 +9,28 @@ class ReaderPreferences {
   const ReaderPreferences({
     this.theme = ReaderTheme.light,
     this.fontScale = 1.0,
+    this.fontFamily = 'System',
     this.lineHeight = ReaderLineHeight.comfortable,
     this.contentWidth = ReaderContentWidth.standard,
   });
 
   final ReaderTheme theme;
   final double fontScale;
+  final String fontFamily;
   final ReaderLineHeight lineHeight;
   final ReaderContentWidth contentWidth;
 
   ReaderPreferences copyWith({
     ReaderTheme? theme,
     double? fontScale,
+    String? fontFamily,
     ReaderLineHeight? lineHeight,
     ReaderContentWidth? contentWidth,
   }) {
     return ReaderPreferences(
       theme: theme ?? this.theme,
       fontScale: ReaderPreferences.clampFontScale(fontScale ?? this.fontScale),
+      fontFamily: fontFamily ?? this.fontFamily,
       lineHeight: lineHeight ?? this.lineHeight,
       contentWidth: contentWidth ?? this.contentWidth,
     );
@@ -36,6 +39,9 @@ class ReaderPreferences {
   static double clampFontScale(double value) {
     return value.clamp(0.85, 2.0).toDouble();
   }
+
+  static ReaderTheme normalizeTheme(ReaderTheme theme) =>
+      theme == ReaderTheme.dark ? ReaderTheme.dark : ReaderTheme.light;
 }
 
 abstract interface class ReaderPreferencesRepository {
@@ -44,27 +50,11 @@ abstract interface class ReaderPreferencesRepository {
   Future<ReaderPreferences> save(ReaderPreferences preferences);
 }
 
-class FakeReaderPreferencesRepository implements ReaderPreferencesRepository {
-  FakeReaderPreferencesRepository({ReaderPreferences? saved})
-    : saved = saved ?? const ReaderPreferences();
-
-  ReaderPreferences saved;
-
-  @override
-  Future<ReaderPreferences> load() async => saved;
-
-  @override
-  Future<ReaderPreferences> save(ReaderPreferences preferences) async {
-    saved = preferences;
-    return saved;
-  }
-}
-
 class ReaderPreferencesStore extends ChangeNotifier {
   ReaderPreferencesStore({
     required this.repository,
     ReaderPreferences initial = const ReaderPreferences(),
-  }) : _preferences = initial;
+  }) : _preferences = _normalize(initial);
 
   final ReaderPreferencesRepository repository;
   ReaderPreferences _preferences;
@@ -73,9 +63,14 @@ class ReaderPreferencesStore extends ChangeNotifier {
   ReaderPreferences get preferences => _preferences;
   String? get syncError => _syncError;
 
+  static ReaderPreferences _normalize(ReaderPreferences preferences) =>
+      preferences.copyWith(
+        theme: ReaderPreferences.normalizeTheme(preferences.theme),
+      );
+
   Future<void> restore() async {
     try {
-      _preferences = await repository.load();
+      _preferences = _normalize(await repository.load());
       _syncError = null;
     } on Object {
       _syncError = 'Preferensi reader belum dapat dimuat dari Core.';
@@ -84,13 +79,24 @@ class ReaderPreferencesStore extends ChangeNotifier {
   }
 
   Future<void> setTheme(ReaderTheme theme) async {
-    _preferences = _preferences.copyWith(theme: theme);
+    _preferences = _preferences.copyWith(
+      theme: ReaderPreferences.normalizeTheme(theme),
+    );
     notifyListeners();
     await _persist();
   }
 
   Future<void> setFontScale(double scale) async {
     _preferences = _preferences.copyWith(fontScale: scale);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setFontFamily(String family) async {
+    if (!const <String>{'System', 'Serif', 'Sans Serif'}.contains(family)) {
+      return;
+    }
+    _preferences = _preferences.copyWith(fontFamily: family);
     notifyListeners();
     await _persist();
   }
@@ -109,7 +115,7 @@ class ReaderPreferencesStore extends ChangeNotifier {
 
   Future<void> _persist() async {
     try {
-      _preferences = await repository.save(_preferences);
+      _preferences = _normalize(await repository.save(_preferences));
       _syncError = null;
     } on Object {
       // Reader controls remain usable, but production never claims that a
@@ -129,9 +135,9 @@ class ReaderThemeTokens {
     Color? textSoft,
     Color? border,
     Color? accent,
-  })  : textSoft = textSoft ?? text,
-        border = border ?? surface,
-        accent = accent ?? primary;
+  }) : textSoft = textSoft ?? text,
+       border = border ?? surface,
+       accent = accent ?? primary;
 
   final Color background;
   final Color surface;

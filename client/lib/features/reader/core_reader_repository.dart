@@ -1,15 +1,12 @@
-// Purpose: load committed reports from Core for the production reader and
-// expose safe delete behavior without a local fixture fallback.
-// Boundary: the reader receives only the validated ReportArtifactRead DTO;
-// raw HTML is parsed by the existing safe presentation pipeline, never mounted
-// in a WebView.
+// Purpose: memuat laporan yang telah dikomit dari Core untuk pembaca produksi dan mengekspos perilaku penilaian/hapus aman tanpa fallback fixture lokal.
+// Penilaian memakai endpoint penilaian laporan kanonik; pembaca hanya menerima DTO ReportArtifactRead tervalidasi tanpa HTML mentah.
 
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
 import '../../core/api/request_ids.dart';
 import '../report_pipeline/report_pipeline_api.dart';
 import 'reader_models.dart';
-import 'v2_report_presentation.dart';
+import 'remote_reader_loader.dart';
 
 class CoreReaderRepository implements ReaderRepository, RemoteReaderRepository {
   CoreReaderRepository({
@@ -19,42 +16,33 @@ class CoreReaderRepository implements ReaderRepository, RemoteReaderRepository {
     this.assetBaseUri,
   }) : _api = api,
        _client = client,
-       _metadataFactory = metadataFactory;
+       _metadataFactory = metadataFactory,
+       _libraryApi = _resolveLibraryApi(api);
 
   final ReportPipelineApi _api;
+  final ReportLibraryApi? _libraryApi;
   final CoreApiClient _client;
   final ReportRequestMetadataFactory _metadataFactory;
   final Uri? assetBaseUri;
+
+  /// Memakai permukaan API pipeline yang sama untuk endpoint rating laporan.
+  static ReportLibraryApi? _resolveLibraryApi(ReportPipelineApi api) {
+    if (api is ReportLibraryApi) return api as ReportLibraryApi;
+    return null;
+  }
 
   @override
   Future<ReaderReport?> loadCached(String reportId) async => null;
 
   @override
   Future<ReaderRemoteLoadResult> loadRemote(String reportId) async {
-    final metadata = _metadataFactory();
-    final result = await _api.getReport(reportId: reportId, metadata: metadata);
-    if (!result.isSuccess || result.value == null) {
-      final error = result.error;
-      if (error?.kind == ApiErrorKind.notFound) {
-        return const ReaderRemoteLoadResult(
-          state: ReaderRemoteLoadState.notFound,
-          message: 'Report tidak tersedia dalam ruang kerja ini.',
-        );
-      }
-      return ReaderRemoteLoadResult(
-        state: ReaderRemoteLoadState.failure,
-        message: error?.message ?? 'Report belum dapat dimuat dari Core API.',
-      );
-    }
-    return ReaderRemoteLoadResult(
-      state: ReaderRemoteLoadState.ready,
-      report: V2ReportPresentation.fromArtifact(
-        artifact: result.value!,
-        assetBaseUri: assetBaseUri,
-        assetRequestHeaders: _assetRequestHeaders(metadata),
-      ),
-      message: 'Report v2 dimuat dari Core API.',
+    final result = await loadRemoteReaderReport(
+      api: _api,
+      metadataFactory: _metadataFactory,
+      reportId: reportId,
+      assetBaseUri: assetBaseUri,
     );
+    return result;
   }
 
   @override
@@ -62,7 +50,19 @@ class CoreReaderRepository implements ReaderRepository, RemoteReaderRepository {
     required String reportId,
     required int rating,
   }) async {
-    return ReaderRatingOutcome.failed();
+    final libraryApi = _libraryApi;
+    if (libraryApi == null) return ReaderRatingOutcome.failed();
+    final result = await libraryApi.rateReport(
+      reportId: reportId,
+      rating: rating,
+      metadata: _metadataFactory(),
+    );
+    if (!result.isSuccess) {
+      return result.error?.statusCode == 409
+          ? ReaderRatingOutcome.conflict()
+          : ReaderRatingOutcome.failed();
+    }
+    return ReaderRatingOutcome.saved();
   }
 
   @override
@@ -79,16 +79,5 @@ class CoreReaderRepository implements ReaderRepository, RemoteReaderRepository {
     return result.isSuccess
         ? ReaderDeleteOutcome.success()
         : ReaderDeleteOutcome.failure();
-  }
-
-  Map<String, String> _assetRequestHeaders(ApiRequestMetadata metadata) {
-    final headers = <String, String>{
-      'X-Correlation-Id': metadata.correlationId,
-    };
-    final authorization = metadata.toHeaders()['Authorization'];
-    if (authorization != null && authorization.isNotEmpty) {
-      headers['Authorization'] = authorization;
-    }
-    return headers;
   }
 }

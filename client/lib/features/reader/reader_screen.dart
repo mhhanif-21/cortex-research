@@ -1,18 +1,17 @@
-// Purpose: render the report reader matching cortex-reader-premium.html prototype.
-// Features: 60/120fps virtualization via CustomScrollView + RepaintBoundary,
-// Source Serif 4 typography, hairline reading progress, auto-hiding floating chrome,
-// interactive 10-tick rating, Table of Contents modal sheet, Appearance (Aa) modal sheet.
-// Security boundary: only allowlisted links receive an action; Markdown is never interpreted as HTML.
+// Purpose: merender pembaca laporan sesuai prototipe cortex-reader-premium.html.
+// Virtualisasi via CustomScrollView dan RepaintBoundary, tipografi Source Serif 4, progres baca halus, chrome mengambang auto-sembunyi, penilaian 10 tingkat, sheet Daftar Isi dan Tampilan; hanya tautan yang diizinkan menerima aksi dan Markdown tidak pernah ditafsirkan sebagai HTML.
 
+import '../../core/api/request_ids.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_theme.dart';
-import '../report_pipeline/report_pipeline_models.dart';
+import '../../core/navigation/app_routes.dart';
+import '../library/report_format_picker.dart';
+import '../report_pipeline/report_pipeline_api.dart';
 import 'reader_models.dart';
 import 'reader_preferences.dart';
 import 'reader_view_model.dart';
@@ -44,10 +43,17 @@ class ReaderScreen extends StatefulWidget {
     super.key,
     required this.viewModel,
     this.externalLinkOpener = const NoopExternalLinkOpener(),
+    this.reportFormatsApi,
+    this.reportMetadataFactory,
+    this.onGenerateFormatRequested,
   });
 
   final ReaderViewModel viewModel;
   final ExternalLinkOpener externalLinkOpener;
+  final ReportFormatsApi? reportFormatsApi;
+  final ReportRequestMetadataFactory? reportMetadataFactory;
+  final void Function(String paperId, String pipelineVersion)?
+  onGenerateFormatRequested;
 
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
@@ -72,6 +78,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
   ReaderThemeTokens _tokens(ReaderTheme theme) =>
       ReaderThemeTokens.forTheme(theme);
 
+  /// Menerapkan pilihan font hanya pada teks konten laporan.
+  TextStyle _applyReaderFont(TextStyle style, ReaderViewState state) {
+    final family = switch (state.fontFamily) {
+      'Serif' => 'serif',
+      'Sans Serif' => 'sans-serif',
+      _ => null,
+    };
+    return family == null ? style : style.copyWith(fontFamily: family);
+  }
+
+  void _applyStateMutation(VoidCallback mutate) {
+    setState(mutate);
+  }
+
   int _estimateReadingTimeMinutes(String text) {
     final words = text.trim().split(RegExp(r'\s+')).length;
     return (words / 200).ceil().clamp(1, 120);
@@ -83,6 +103,31 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _scrollController.position.maxScrollExtent,
       duration: const Duration(milliseconds: 600),
       curve: Curves.easeOutCubic,
+    );
+  }
+
+  /// Membuka daftar format tersimpan dan jalur pembuatan format tambahan.
+  Future<void> _openFormats(ReaderReport report) async {
+    final api = widget.reportFormatsApi;
+    final metadataFactory = widget.reportMetadataFactory;
+    if (api == null || metadataFactory == null || report.paperId.isEmpty) {
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: ReportFormatPicker(
+          paperId: report.paperId,
+          api: api,
+          metadataFactory: metadataFactory,
+          onOpenReport: (format) => Navigator.of(
+            this.context,
+          ).pushNamed(AppRoutes.report(format.reportId)),
+          onGenerateFormat: (version) =>
+              widget.onGenerateFormatRequested?.call(report.paperId, version),
+        ),
+      ),
     );
   }
 
@@ -218,14 +263,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
         backgroundColor: tokens.background,
         body: Stack(
           children: <Widget>[
-            // ─── Virtualized Scroll View with SelectionArea ────────────────
+            // Virtualized Scroll View with SelectionArea
             SelectionArea(
               contextMenuBuilder: (context, selectableRegionState) {
                 return AdaptiveTextSelectionToolbar(
                   anchors: selectableRegionState.contextMenuAnchors,
                   children: [
                     TextButton.icon(
-                      icon: Icon(Icons.brush_rounded, size: 15, color: tokens.accent),
+                      icon: Icon(
+                        Icons.brush_rounded,
+                        size: 15,
+                        color: tokens.accent,
+                      ),
                       label: Text(
                         'Sorot',
                         style: TextStyle(
@@ -236,13 +285,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       ),
                       onPressed: () {
                         selectableRegionState.hideToolbar();
-                        _showToast('Disorot', icon: Icons.brush_rounded);
+                        _showToast('Highlighted', icon: Icons.brush_rounded);
                       },
                     ),
                     TextButton.icon(
-                      icon: Icon(Icons.copy_rounded, size: 15, color: tokens.text),
+                      icon: Icon(
+                        Icons.copy_rounded,
+                        size: 15,
+                        color: tokens.text,
+                      ),
                       label: Text(
-                        'Salin',
+                        'Copy',
                         style: TextStyle(
                           color: tokens.text,
                           fontWeight: FontWeight.w600,
@@ -250,40 +303,70 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         ),
                       ),
                       onPressed: () {
-                        selectableRegionState.copySelection(SelectionChangedCause.toolbar);
+                        for (final item
+                            in selectableRegionState.contextMenuButtonItems) {
+                          if (item.type == ContextMenuButtonType.copy) {
+                            item.onPressed?.call();
+                            break;
+                          }
+                        }
                         selectableRegionState.hideToolbar();
-                        _showToast('Disalin ke clipboard', icon: Icons.check_rounded);
+                        _showToast(
+                          'Disalin ke clipboard',
+                          icon: Icons.check_rounded,
+                        );
                       },
                     ),
                   ],
                 );
               },
-              child: ListView(
+              // CustomScrollView dengan SliverList mem-build node secara lazy
+              // dan hanya menyimpan node yang terlihat sehingga virtualisasi aktif.
+              child: CustomScrollView(
                 key: const ValueKey('reader-scroll'),
                 controller: _scrollController,
-                shrinkWrap: true,
-                cacheExtent: 10000,
                 physics: const AlwaysScrollableScrollPhysics(),
-                children: <Widget>[
-                  const SizedBox(height: 84),
-                  _buildHeader(report, state, tokens),
-                  ...nodes.asMap().entries.map(
-                    (entry) => RepaintBoundary(
-                      key: ValueKey('rb-${entry.key}'),
-                      child: _buildNode(context, report, entry.key, entry.value, state, tokens, nodes),
+                slivers: <Widget>[
+                  const SliverToBoxAdapter(child: SizedBox(height: 84)),
+                  SliverToBoxAdapter(
+                    child: _buildHeader(report, state, tokens),
+                  ),
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) => RepaintBoundary(
+                        key: ValueKey('rb-$index'),
+                        child: _buildNode(
+                          context,
+                          report,
+                          index,
+                          nodes[index],
+                          state,
+                          tokens,
+                          nodes,
+                        ),
+                      ),
+                      childCount: nodes.length,
                     ),
                   ),
-                  _buildFigures(context, report, state, tokens),
-                  _buildEvidence(context, report, state, tokens),
+                  SliverToBoxAdapter(
+                    child: _buildFigures(context, report, state, tokens),
+                  ),
+                  SliverToBoxAdapter(
+                    child: _buildEvidence(context, report, state, tokens),
+                  ),
                   if (report.sourceUri.isNotEmpty || report.pdfUri.isNotEmpty)
-                    _buildSourceActions(context, report, tokens),
-                  _buildRatingSection(context, report, tokens),
-                  const SizedBox(height: 120),
+                    SliverToBoxAdapter(
+                      child: _buildSourceActions(context, report, tokens),
+                    ),
+                  SliverToBoxAdapter(
+                    child: _buildRatingSection(context, report, tokens),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 120)),
                 ],
               ),
             ),
 
-            // ─── Floating Toast Notification (.toast) ───────────────────────
+            // Floating Toast Notification (.toast)
             if (_toastMessage != null)
               Positioned(
                 bottom: 88,
@@ -301,7 +384,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       border: Border.all(color: tokens.border),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withAlpha(80),
+                          color: AppColors.overlay.withAlpha(80),
                           blurRadius: 20,
                           offset: const Offset(0, 6),
                         ),
@@ -328,7 +411,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 ),
               ),
 
-            // ─── Top Chrome: Floating bar + 2.5px Hairline Progress ─────────
+            // Top Chrome: Floating bar + 2.5px Hairline Progress
             Positioned(
               top: 0,
               left: 0,
@@ -347,7 +430,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ),
             ),
 
-            // ─── Bottom Chrome: Floating Pill Navigation ───────────────────
+            // Bottom Chrome: Floating Pill Navigation
             Positioned(
               left: 20,
               right: 20,

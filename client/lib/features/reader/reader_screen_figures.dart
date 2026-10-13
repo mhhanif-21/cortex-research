@@ -2,7 +2,7 @@
 part of 'reader_screen.dart';
 
 extension _ReaderScreenFigures on _ReaderScreenState {
-  // ─── Figures & Zoom (.r-figure) ────────────────────────────────────────────
+  // Figures & Zoom (.r-figure)
 
   Widget _buildFigures(
     BuildContext context,
@@ -12,17 +12,19 @@ extension _ReaderScreenFigures on _ReaderScreenState {
   ) {
     if (report.figures.isEmpty) return const SizedBox.shrink();
 
-    final unplacedFigures = report.figures.where((figure) {
-      final cleanId = figure.id.trim().toLowerCase();
-      final inMarkdown = _getNodes(report.markdown).any(
-        (node) =>
-            node.type == SafeMarkdownNodeType.visual &&
-            (node.text.trim().toLowerCase() == cleanId ||
-                cleanId.endsWith(node.text.trim().toLowerCase()) ||
-                node.text.trim().toLowerCase().endsWith(cleanId)),
-      );
-      return !inMarkdown;
-    }).toList(growable: false);
+    final unplacedFigures = report.figures
+        .where((figure) {
+          final cleanId = figure.id.trim().toLowerCase();
+          final inMarkdown = _getNodes(report.markdown).any(
+            (node) =>
+                node.type == SafeMarkdownNodeType.visual &&
+                (node.text.trim().toLowerCase() == cleanId ||
+                    cleanId.endsWith(node.text.trim().toLowerCase()) ||
+                    node.text.trim().toLowerCase().endsWith(cleanId)),
+          );
+          return !inMarkdown;
+        })
+        .toList(growable: false);
 
     if (unplacedFigures.isEmpty) return const SizedBox.shrink();
 
@@ -84,7 +86,7 @@ extension _ReaderScreenFigures on _ReaderScreenState {
                     );
                   },
                   errorBuilder: (context, error, stackTrace) => Text(
-                    'Gambar tidak tersedia atau akses ditolak: ${figure.caption}',
+                    'Figure unavailable or access denied: ${figure.caption}',
                     style: _bodyStyle(state, tokens),
                   ),
                 ),
@@ -94,11 +96,7 @@ extension _ReaderScreenFigures on _ReaderScreenState {
               figure.tableRows.isEmpty &&
               assetUri == null) ...[
             Text(
-              'Figure tidak tersedia: ${figure.caption}',
-              style: _bodyStyle(state, tokens),
-            ),
-            Text(
-              'Gambar tidak tersedia: ${figure.caption}',
+              'Figure unavailable: ${figure.caption}',
               style: _bodyStyle(state, tokens),
             ),
           ],
@@ -158,40 +156,44 @@ extension _ReaderScreenFigures on _ReaderScreenState {
               color: tokens.border,
               borderRadius: BorderRadius.circular(8),
             ),
-            children: rows.asMap().entries.map((entry) {
-              final rowIndex = entry.key;
-              final isHeader = rowIndex == 0;
-              return TableRow(
-                decoration: BoxDecoration(
-                  color: isHeader
-                      ? tokens.surface
-                      : (rowIndex.isEven
-                          ? tokens.surface.withAlpha(70)
-                          : null),
-                ),
-                children: entry.value
-                    .map(
-                      (cell) => Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        child: _buildMathRichText(
-                          cell,
-                          isHeader
-                              ? GoogleFonts.ibmPlexMono(
-                                  fontSize: 12 * state.fontScale,
-                                  fontWeight: FontWeight.w600,
-                                  color: tokens.textSoft,
-                                )
-                              : textStyle,
-                          tokens: tokens,
-                        ),
-                      ),
-                    )
-                    .toList(growable: false),
-              );
-            }).toList(growable: false),
+            children: rows
+                .asMap()
+                .entries
+                .map((entry) {
+                  final rowIndex = entry.key;
+                  final isHeader = rowIndex == 0;
+                  return TableRow(
+                    decoration: BoxDecoration(
+                      color: isHeader
+                          ? tokens.surface
+                          : (rowIndex.isEven
+                                ? tokens.surface.withAlpha(70)
+                                : null),
+                    ),
+                    children: entry.value
+                        .map(
+                          (cell) => Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            child: _buildMathRichText(
+                              cell,
+                              isHeader
+                                  ? GoogleFonts.ibmPlexMono(
+                                      fontSize: 12 * state.fontScale,
+                                      fontWeight: FontWeight.w600,
+                                      color: tokens.textSoft,
+                                    )
+                                  : textStyle,
+                              tokens: tokens,
+                            ),
+                          ),
+                        )
+                        .toList(growable: false),
+                  );
+                })
+                .toList(growable: false),
           ),
         ),
       ],

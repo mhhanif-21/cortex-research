@@ -2,77 +2,7 @@
 part of 'reader_screen.dart';
 
 extension _ReaderScreenEvidence on _ReaderScreenState {
-  // ─── Signals & Evidence ───────────────────────────────────────────────────
-
-  Widget _buildSignal(
-    ReaderReport report,
-    ReaderViewState state,
-    ReaderThemeTokens tokens,
-  ) {
-    if (report.signal.isEmpty) return const SizedBox.shrink();
-    final entries = report.signal.entries.toList(growable: false)
-      ..sort((left, right) => left.key.compareTo(right.key));
-
-    return Container(
-      key: const ValueKey('reader-signal'),
-      margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tokens.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: [
-              Icon(Icons.auto_awesome, size: 18, color: tokens.accent),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Research Signals & Summary',
-                  style: GoogleFonts.sourceSerif4(
-                    fontSize: 17 * state.fontScale,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.accent,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          ...entries.map(
-            (entry) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _signalKeyTitle(entry.key),
-                    style: GoogleFonts.ibmPlexMono(
-                      fontSize: 11.5 * state.fontScale,
-                      fontWeight: FontWeight.w600,
-                      color: tokens.textSoft,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    _safeSignalValue(entry.value),
-                    style: _bodyStyle(state, tokens).copyWith(
-                      fontSize: 15 * state.fontScale,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  // Evidence and source references.
 
   Widget _buildEvidence(
     BuildContext context,
@@ -105,8 +35,10 @@ extension _ReaderScreenEvidence on _ReaderScreenState {
           ),
           ...report.evidence.map((evidence) {
             final expanded = state.expandedEvidenceId == evidence.id;
-            final cleanId =
-                evidence.id.replaceAll(RegExp(r'^(evidence-|e)'), '');
+            final cleanId = evidence.id.replaceAll(
+              RegExp(r'^(evidence-|e)'),
+              '',
+            );
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               decoration: BoxDecoration(
@@ -153,10 +85,7 @@ extension _ReaderScreenEvidence on _ReaderScreenState {
                           color: tokens.background,
                           borderRadius: BorderRadius.circular(8),
                           border: Border(
-                            left: BorderSide(
-                              color: tokens.accent,
-                              width: 3,
-                            ),
+                            left: BorderSide(color: tokens.accent, width: 3),
                           ),
                         ),
                         child: Text(
@@ -214,7 +143,11 @@ extension _ReaderScreenEvidence on _ReaderScreenState {
             onPressed: pdfAllowed
                 ? () => widget.externalLinkOpener.open(report.pdfUri)
                 : null,
-            icon: Icon(Icons.picture_as_pdf_outlined, size: 16, color: tokens.accent),
+            icon: Icon(
+              Icons.picture_as_pdf_outlined,
+              size: 16,
+              color: tokens.accent,
+            ),
             label: Text(
               pdfAllowed ? 'Open PDF' : 'PDF blocked',
               style: TextStyle(color: tokens.accent),
@@ -228,7 +161,7 @@ extension _ReaderScreenEvidence on _ReaderScreenState {
     );
   }
 
-  // ─── Rating Section (.r-end from prototype) ────────────────────────────────
+  // Rating Section (.r-end from prototype)
 
   Widget _buildRatingSection(
     BuildContext context,

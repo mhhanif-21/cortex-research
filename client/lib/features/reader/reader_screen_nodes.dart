@@ -2,14 +2,17 @@
 part of 'reader_screen.dart';
 
 extension _ReaderScreenNodes on _ReaderScreenState {
-  // ─── Typography & Node Builders ────────────────────────────────────────────
+  // Typography & Node Builders
 
   TextStyle _bodyStyle(ReaderViewState state, ReaderThemeTokens tokens) =>
-      GoogleFonts.sourceSerif4(
-        fontSize: 17 * state.fontScale,
-        height: state.lineHeight.value,
-        letterSpacing: 0.01,
-        color: tokens.text,
+      _applyReaderFont(
+        GoogleFonts.sourceSerif4(
+          fontSize: 17 * state.fontScale,
+          height: state.lineHeight.value,
+          letterSpacing: 0.01,
+          color: tokens.text,
+        ),
+        state,
       );
 
   Widget _buildDropCapParagraph(
@@ -37,21 +40,18 @@ extension _ReaderScreenNodes on _ReaderScreenState {
             padding: const EdgeInsets.only(right: 8, top: 2),
             child: Text(
               firstLetter,
-              style: GoogleFonts.sourceSerif4(
-                fontSize: (baseStyle.fontSize ?? 17) * 2.8,
-                fontWeight: FontWeight.bold,
-                color: tokens.accent,
-                height: 0.9,
+              style: _applyReaderFont(
+                GoogleFonts.sourceSerif4(
+                  fontSize: (baseStyle.fontSize ?? 17) * 2.8,
+                  fontWeight: FontWeight.bold,
+                  color: tokens.accent,
+                  height: 0.9,
+                ),
+                state,
               ),
             ),
           ),
-          Expanded(
-            child: _buildMathRichText(
-              rest,
-              baseStyle,
-              tokens: tokens,
-            ),
-          ),
+          Expanded(child: _buildMathRichText(rest, baseStyle, tokens: tokens)),
         ],
       ),
     );
@@ -102,12 +102,15 @@ extension _ReaderScreenNodes on _ReaderScreenState {
               Text(
                 node.text,
                 key: ValueKey('reader-heading-$index'),
-                style: GoogleFonts.sourceSerif4(
-                  fontSize: hSize * state.fontScale,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.text,
-                  height: 1.3,
-                  letterSpacing: -0.2,
+                style: _applyReaderFont(
+                  GoogleFonts.sourceSerif4(
+                    fontSize: hSize * state.fontScale,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.text,
+                    height: 1.3,
+                    letterSpacing: -0.2,
+                  ),
+                  state,
                 ),
               ),
             ],
@@ -116,8 +119,9 @@ extension _ReaderScreenNodes on _ReaderScreenState {
 
       case SafeMarkdownNodeType.paragraph:
         // Mockup .r-lead drop cap on the first paragraph of report
-        final isFirstParagraph =
-            !nodes.take(index).any((n) => n.type == SafeMarkdownNodeType.paragraph);
+        final isFirstParagraph = !nodes
+            .take(index)
+            .any((n) => n.type == SafeMarkdownNodeType.paragraph);
         if (isFirstParagraph && node.text.trim().isNotEmpty) {
           return _buildDropCapParagraph(
             node.text,
@@ -147,19 +151,18 @@ extension _ReaderScreenNodes on _ReaderScreenState {
                 padding: const EdgeInsets.only(top: 4, right: 12),
                 child: Text(
                   '•',
-                  style: GoogleFonts.sourceSerif4(
-                    fontSize: 16 * state.fontScale,
-                    color: tokens.accent,
-                    height: 1.6,
+                  style: _applyReaderFont(
+                    GoogleFonts.sourceSerif4(
+                      fontSize: 16 * state.fontScale,
+                      color: tokens.accent,
+                      height: 1.6,
+                    ),
+                    state,
                   ),
                 ),
               ),
               Expanded(
-                child: _buildMathRichText(
-                  node.text,
-                  textStyle,
-                  tokens: tokens,
-                ),
+                child: _buildMathRichText(node.text, textStyle, tokens: tokens),
               ),
             ],
           ),
@@ -183,11 +186,7 @@ extension _ReaderScreenNodes on _ReaderScreenState {
                 ),
               ),
               Expanded(
-                child: _buildMathRichText(
-                  node.text,
-                  textStyle,
-                  tokens: tokens,
-                ),
+                child: _buildMathRichText(node.text, textStyle, tokens: tokens),
               ),
             ],
           ),
@@ -229,42 +228,40 @@ extension _ReaderScreenNodes on _ReaderScreenState {
               children: node.rows
                   .asMap()
                   .entries
-                  .map(
-                    (entry) {
-                      final rowIndex = entry.key;
-                      final isHeader = rowIndex == 0;
-                      return TableRow(
-                        decoration: BoxDecoration(
-                          color: isHeader
-                              ? tokens.surface
-                              : (rowIndex.isEven
+                  .map((entry) {
+                    final rowIndex = entry.key;
+                    final isHeader = rowIndex == 0;
+                    return TableRow(
+                      decoration: BoxDecoration(
+                        color: isHeader
+                            ? tokens.surface
+                            : (rowIndex.isEven
                                   ? tokens.surface.withAlpha(70)
                                   : null),
-                        ),
-                        children: entry.value
-                            .map(
-                              (cell) => Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                child: _buildMathRichText(
-                                  cell,
-                                  isHeader
-                                      ? GoogleFonts.ibmPlexMono(
-                                          fontSize: 12 * state.fontScale,
-                                          fontWeight: FontWeight.w600,
-                                          color: tokens.textSoft,
-                                        )
-                                      : textStyle,
-                                  tokens: tokens,
-                                ),
+                      ),
+                      children: entry.value
+                          .map(
+                            (cell) => Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
                               ),
-                            )
-                            .toList(growable: false),
-                      );
-                    },
-                  )
+                              child: _buildMathRichText(
+                                cell,
+                                isHeader
+                                    ? GoogleFonts.ibmPlexMono(
+                                        fontSize: 12 * state.fontScale,
+                                        fontWeight: FontWeight.w600,
+                                        color: tokens.textSoft,
+                                      )
+                                    : textStyle,
+                                tokens: tokens,
+                              ),
+                            ),
+                          )
+                          .toList(growable: false),
+                    );
+                  })
                   .toList(growable: false),
             ),
           ),
@@ -317,13 +314,14 @@ extension _ReaderScreenNodes on _ReaderScreenState {
             ),
             child: Row(
               children: [
-                Icon(Icons.shield_outlined, color: AppColors.terracotta, size: 20),
+                Icon(
+                  Icons.shield_outlined,
+                  color: AppColors.terracotta,
+                  size: 20,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    node.text,
-                    style: TextStyle(color: tokens.text),
-                  ),
+                  child: Text(node.text, style: TextStyle(color: tokens.text)),
                 ),
               ],
             ),
@@ -331,5 +329,4 @@ extension _ReaderScreenNodes on _ReaderScreenState {
         );
     }
   }
-
 }

@@ -1,11 +1,9 @@
-// Purpose: compose existing legacy/local reads with the Batch 6 v2 Core read.
-// Boundary: a v2 Core miss never alters legacy records; both paths expose only
-// the typed ReaderReport surface to the view model.
+// Purpose: menyusun bacaan legacy/lokal yang ada dengan bacaan v2 Core Batch 6.
+// Kegagalan v2 Core tidak pernah mengubah catatan legacy; kedua jalur hanya mengekspos permukaan ReaderReport bertipe ke view model.
 
-import '../../core/api/api_models.dart';
 import '../report_pipeline/report_pipeline_api.dart';
 import 'reader_models.dart';
-import 'v2_report_presentation.dart';
+import 'remote_reader_loader.dart';
 
 class CoreV2ReaderRepository
     implements ReaderRepository, RemoteReaderRepository {
@@ -38,41 +36,18 @@ class CoreV2ReaderRepository
       _legacyRepository.deleteReport(reportId);
 
   @override
-  Future<ReaderRemoteLoadResult> loadRemote(String reportId) async {
-    final metadata = _metadataFactory();
-    final result = await _api.getReport(reportId: reportId, metadata: metadata);
-    if (!result.isSuccess || result.value == null) {
-      final error = result.error;
-      if (error?.kind == ApiErrorKind.notFound) {
-        return const ReaderRemoteLoadResult(
-          state: ReaderRemoteLoadState.notFound,
-          message: 'Report tidak tersedia dalam ruang kerja ini.',
-        );
-      }
-      return ReaderRemoteLoadResult(
-        state: ReaderRemoteLoadState.failure,
-        message: error?.message ?? 'Report belum dapat dimuat dari Core API.',
-      );
+  Future<ReaderRemoteLoadResult> loadRemote(String reportId) {
+    // Repositori lama yang mampu memuat remote dipakai agar rating yang sudah
+    // tersimpan tetap terpasang pada report hasil muat ulang.
+    final legacy = _legacyRepository;
+    if (legacy is RemoteReaderRepository) {
+      return (legacy as RemoteReaderRepository).loadRemote(reportId);
     }
-    return ReaderRemoteLoadResult(
-      state: ReaderRemoteLoadState.ready,
-      report: V2ReportPresentation.fromArtifact(
-        artifact: result.value!,
-        assetBaseUri: assetBaseUri,
-        assetRequestHeaders: _assetRequestHeaders(metadata),
-      ),
-      message: 'Report v2 dimuat dari Core API.',
+    return loadRemoteReaderReport(
+      api: _api,
+      metadataFactory: _metadataFactory,
+      reportId: reportId,
+      assetBaseUri: assetBaseUri,
     );
-  }
-
-  Map<String, String> _assetRequestHeaders(ApiRequestMetadata metadata) {
-    final headers = <String, String>{
-      'X-Correlation-Id': metadata.correlationId,
-    };
-    final authorization = metadata.toHeaders()['Authorization'];
-    if (authorization != null && authorization.isNotEmpty) {
-      headers['Authorization'] = authorization;
-    }
-    return headers;
   }
 }

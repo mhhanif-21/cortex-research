@@ -4,11 +4,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 
 import 'package:cortex_research_client/app.dart';
+import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
+import 'package:cortex_research_client/features/reader/core_reader_repository.dart';
 import 'package:cortex_research_client/features/reader/reader_models.dart';
+import 'support/fake_core_api_client.dart';
+import 'support/fake_report_pipeline_api.dart';
+import 'support/fake_repositories.dart';
+import 'support/fixtures.dart';
 import 'package:cortex_research_client/features/reader/reader_screen.dart';
 import 'package:cortex_research_client/features/reader/reader_view_model.dart';
 import 'package:cortex_research_client/features/reader/safe_markdown.dart';
+import 'package:cortex_research_client/features/report_pipeline/report_pipeline_api.dart';
+import 'package:cortex_research_client/features/report_pipeline/report_pipeline_models.dart';
 
 void main() {
   final report = ReaderFixtures.reports().first;
@@ -52,7 +60,7 @@ void main() {
       expect(viewModel.state.report?.id, report.id);
 
       await viewModel.rateReport(11);
-      expect(viewModel.state.message, contains('1 dan 10'));
+      expect(viewModel.state.message, contains('between 1 and 10'));
       await viewModel.rateReport(8);
       expect(viewModel.state.report?.rating, 8);
 
@@ -60,6 +68,96 @@ void main() {
       expect(viewModel.state.syncState, ReaderSyncState.deleted);
       expect(repository.deletedReportIds, <String>[report.id]);
       viewModel.dispose();
+    },
+  );
+
+  test(
+    'rating uses the canonical JSON body endpoint shared with Library',
+    () async {
+      const reportId = '33333333-3333-3333-3333-333333333333';
+      final client = FakeCoreApiClient();
+      client.respondWith<Object?>(
+        '/v1/reports/$reportId/rating',
+        ApiResult<Object?>.success(<String, Object?>{
+          'report_id': reportId,
+          'score': 7,
+        }),
+      );
+      final api = CoreReportPipelineApi(client: client);
+
+      final result = await api.rateReport(
+        reportId: reportId,
+        rating: 7,
+        metadata: const ApiRequestMetadata(correlationId: 'corr-rating'),
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(result.value, 7);
+      expect(client.requests.single.body, <String, Object?>{'score': 7});
+    },
+  );
+
+  test(
+    'core reader rating is restored from the report read after repository reload',
+    () async {
+      const reportId = '33333333-3333-3333-3333-333333333333';
+      final artifact = ReportArtifactRead(
+        reportId: reportId,
+        paperId: '11111111-1111-1111-1111-111111111111',
+        pipelineVersion: htmlSinglePaperV2,
+        markdownContent: '# Judul laporan\n\nIsi ringkas.',
+        generatedAt: DateTime.utc(2026, 8, 31),
+      );
+      int? persistedRating;
+      final api = FakeReportPipelineApi(
+        reportHandler: (id, metadata) async =>
+            ApiResult<ReportArtifactRead>.success(
+              ReportArtifactRead(
+                reportId: artifact.reportId,
+                paperId: artifact.paperId,
+                pipelineVersion: artifact.pipelineVersion,
+                markdownContent: artifact.markdownContent,
+                generatedAt: artifact.generatedAt,
+                rating: persistedRating,
+              ),
+            ),
+        rateHandler: (id, rating, metadata) async {
+          persistedRating = rating;
+          return ApiResult<int>.success(rating);
+        },
+      );
+      final repository = CoreReaderRepository(
+        api: api,
+        client: FakeCoreApiClient(),
+        metadataFactory: ({String? idempotencyKey}) => ApiRequestMetadata(
+          correlationId: 'corr-reader',
+          idempotencyKey: idempotencyKey,
+        ),
+      );
+
+      final first = ReaderViewModel(repository: repository, reportId: reportId);
+      await first.load();
+      expect(first.state.report?.rating, isNull);
+
+      await first.rateReport(9);
+      expect(first.state.report?.rating, 9);
+      expect(api.ratedScores, <int>[9]);
+      first.dispose();
+
+      final reloaded = ReaderViewModel(
+        repository: CoreReaderRepository(
+          api: api,
+          client: FakeCoreApiClient(),
+          metadataFactory: ({String? idempotencyKey}) => ApiRequestMetadata(
+            correlationId: 'corr-reader-reload',
+            idempotencyKey: idempotencyKey,
+          ),
+        ),
+        reportId: reportId,
+      );
+      await reloaded.load();
+      expect(reloaded.state.report?.rating, 9);
+      reloaded.dispose();
     },
   );
 
@@ -82,7 +180,7 @@ void main() {
     );
     await tester.pump();
     expect(
-      find.text('Gambar tidak tersedia: Figure yang belum tersedia.'),
+      find.text('Figure unavailable: Figure yang belum tersedia.'),
       findsOneWidget,
     );
     expect(
@@ -98,6 +196,57 @@ void main() {
       find.textContaining('Evidence coverage is measured'),
       findsOneWidget,
     );
+    viewModel.dispose();
+  });
+
+  testWidgets('reader hides pipeline metadata and can request another format', (
+    tester,
+  ) async {
+    const paperId = '11111111-1111-1111-1111-111111111111';
+    final report = ReaderReport(
+      id: '33333333-3333-3333-3333-333333333333',
+      paperId: paperId,
+      title: 'Readable report',
+      authors: 'Research team',
+      markdown: '# Readable report\n\nA clear report body.',
+      sourceUri: '',
+      pdfUri: '',
+      pipelineVersion: proseSummaryV1,
+      signal: const <String, Object?>{'provider_debug': 'must not be visible'},
+    );
+    final viewModel = ReaderViewModel(
+      repository: FakeReaderRepository(reports: <ReaderReport>[report]),
+      reportId: report.id,
+    );
+    final generated = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReaderScreen(
+          viewModel: viewModel,
+          reportFormatsApi: _ReaderFormatsApi(),
+          reportMetadataFactory: ({String? idempotencyKey}) =>
+              const ApiRequestMetadata(correlationId: 'corr-reader-formats'),
+          onGenerateFormatRequested: (paper, version) =>
+              generated.add('$paper:$version'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('reader-pipeline-metadata')),
+      findsNothing,
+    );
+    expect(find.text('must not be visible'), findsNothing);
+    await tester.tap(find.text('Formats'));
+    await tester.pumpAndSettle();
+    expect(find.text('Prose Summary'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('generate-format-aspect_matrix_v1')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(generated, <String>['$paperId:$aspectMatrixV1']);
     viewModel.dispose();
   });
 
@@ -169,6 +318,9 @@ void main() {
           scopedResourceIds: {ReaderFixtures.reportId},
         ),
         initialPath: AppRoutes.report(ReaderFixtures.reportId),
+        legacyReaderRepository: FakeReaderRepository(
+          reports: ReaderFixtures.reports(),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -179,6 +331,26 @@ void main() {
     );
     expect(find.byKey(const ValueKey('reader-status')), findsOneWidget);
   });
+}
+
+class _ReaderFormatsApi implements ReportFormatsApi {
+  /// Mengembalikan format tersimpan untuk pengujian aksi reader.
+  @override
+  Future<ApiResult<ReportFormats>> listFormatsForPaper({
+    required String paperId,
+    required ApiRequestMetadata metadata,
+  }) async => ApiResult<ReportFormats>.success(
+    ReportFormats(
+      items: <ReportFormatItem>[
+        ReportFormatItem(
+          reportId: '44444444-4444-4444-4444-444444444444',
+          pipelineVersion: proseSummaryV1,
+          formatLabel: 'Prose Summary',
+          generatedAt: DateTime.utc(2026, 10, 1),
+        ),
+      ],
+    ),
+  );
 }
 
 class _RecordingLinkOpener implements ExternalLinkOpener {

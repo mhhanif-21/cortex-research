@@ -1,10 +1,9 @@
-// Purpose: persist reader theme and text scale through the authenticated Core
-// settings row so preferences survive application and Core process restart.
-// Boundary: preference values share the versioned settings document and never
-// become a local production substitute for durable Core storage.
+// Purpose: menyimpan tema pembaca dan skala teks melalui baris pengaturan Core terautentikasi agar preferensi bertahan melintasi restart aplikasi dan proses Core.
+// Nilai preferensi berbagi dokumen pengaturan berversi dan tidak pernah menjadi pengganti lokal produksi untuk penyimpanan Core durable.
 
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
+import '../../core/api/json_codec.dart';
 import 'reader_models.dart';
 import 'reader_preferences.dart';
 
@@ -47,8 +46,7 @@ class CoreReaderPreferencesRepository implements ReaderPreferencesRepository {
             ...personalization,
             'reader_theme': preferences.theme.name,
             'reader_font_scale': preferences.fontScale,
-            'reader_line_height': preferences.lineHeight.name,
-            'reader_content_width': preferences.contentWidth.name,
+            'reader_font_family': preferences.fontFamily,
           },
           'base_version': _requiredInt(settings['version']),
         },
@@ -62,28 +60,16 @@ class CoreReaderPreferencesRepository implements ReaderPreferencesRepository {
     if (!result.isSuccess || result.value is! Map) {
       throw StateError('Core reader preferences request failed.');
     }
-    return _map(result.value);
+    return readJsonObject(result.value);
   }
 
-  Map<String, Object?> _map(Object? value) {
-    if (value is! Map) return const <String, Object?>{};
-    final result = <String, Object?>{};
-    for (final entry in value.entries) {
-      if (entry.key is String) {
-        result[entry.key as String] = entry.value;
-      }
-    }
-    return result;
-  }
+  Map<String, Object?> _map(Object? value) => readJsonObject(value);
 
   ReaderPreferences _preferencesFromSettings(Map<String, Object?> settings) {
     final personalization = _map(settings['personalization_config']);
-    final theme = switch (personalization['reader_theme']) {
-      'dark' => ReaderTheme.dark,
-      'sepia' => ReaderTheme.sepia,
-      'malam' => ReaderTheme.malam,
-      _ => ReaderTheme.light,
-    };
+    final theme = personalization['reader_theme'] == 'dark'
+        ? ReaderTheme.dark
+        : ReaderTheme.light;
     final fontScale = personalization['reader_font_scale'] is num
         ? (personalization['reader_font_scale'] as num).toDouble()
         : 1.0;
@@ -97,9 +83,19 @@ class CoreReaderPreferencesRepository implements ReaderPreferencesRepository {
       'wide' => ReaderContentWidth.wide,
       _ => ReaderContentWidth.standard,
     };
+    final storedFontFamily = personalization['reader_font_family'];
+    final fontFamily =
+        const <String>{
+          'System',
+          'Serif',
+          'Sans Serif',
+        }.contains(storedFontFamily)
+        ? storedFontFamily as String
+        : 'System';
     return ReaderPreferences(
       theme: theme,
       fontScale: fontScale,
+      fontFamily: fontFamily,
       lineHeight: lineHeight,
       contentWidth: contentWidth,
     );

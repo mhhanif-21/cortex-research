@@ -2,7 +2,7 @@
 part of 'reader_screen.dart';
 
 extension _ReaderScreenChrome on _ReaderScreenState {
-  // ─── Top Chrome (.chrome-top) ───────────────────────────────────────────────
+  // Top Chrome (.chrome-top)
 
   Widget _buildTopChrome(
     ReaderReport report,
@@ -24,7 +24,7 @@ extension _ReaderScreenChrome on _ReaderScreenState {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withAlpha(40),
+            color: AppColors.overlay.withAlpha(40),
             blurRadius: 16,
             offset: const Offset(0, 4),
           ),
@@ -54,14 +54,15 @@ extension _ReaderScreenChrome on _ReaderScreenState {
                 ),
                 children: [
                   TextSpan(
-                    text: '≈ $readMinutes menit ',
+                    text: '≈ $readMinutes min ',
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       color: tokens.text,
                     ),
                   ),
                   TextSpan(
-                    text: 'baca · ${report.displayCategory} · arXiv:${report.displayArxivId}',
+                    text:
+                        'read · ${report.displayCategory} · arXiv:${report.displayArxivId}',
                   ),
                 ],
               ),
@@ -83,15 +84,12 @@ extension _ReaderScreenChrome on _ReaderScreenState {
       alignment: Alignment.centerLeft,
       child: FractionallySizedBox(
         widthFactor: _readingProgress,
-        child: Container(
-          height: 2.5,
-          color: tokens.accent,
-        ),
+        child: Container(height: 2.5, color: tokens.accent),
       ),
     );
   }
 
-  // ─── Bottom Chrome (.chrome-bottom) ────────────────────────────────────────
+  // Bottom Chrome (.chrome-bottom)
 
   Widget _buildBottomChrome(
     BuildContext context,
@@ -107,7 +105,7 @@ extension _ReaderScreenChrome on _ReaderScreenState {
         border: Border.all(color: tokens.border.withAlpha(140), width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withAlpha(70),
+            color: AppColors.overlay.withAlpha(70),
             blurRadius: 28,
             offset: const Offset(0, 12),
           ),
@@ -125,6 +123,15 @@ extension _ReaderScreenChrome on _ReaderScreenState {
               onTap: () => _showTocSheet(context, nodes, tokens),
             ),
           ),
+          if (widget.reportFormatsApi != null)
+            Expanded(
+              child: _PillAction(
+                icon: Icons.library_add_outlined,
+                label: 'Formats',
+                color: tokens.textSoft,
+                onTap: () => _openFormats(state.report!),
+              ),
+            ),
 
           // 2. Appearance (Aa)
           Expanded(
@@ -158,7 +165,7 @@ extension _ReaderScreenChrome on _ReaderScreenState {
     );
   }
 
-  // ─── Header (.r-article top) ───────────────────────────────────────────────
+  // Header (.r-article top)
 
   Widget _buildHeader(
     ReaderReport report,
@@ -200,7 +207,7 @@ extension _ReaderScreenChrome on _ReaderScreenState {
                 ),
               ),
               Text(
-                'Tema: ${_humanizeTheme(state.theme)}',
+                'Theme: ${_humanizeTheme(state.theme)}',
                 style: GoogleFonts.ibmPlexMono(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w500,
@@ -216,12 +223,15 @@ extension _ReaderScreenChrome on _ReaderScreenState {
             header: true,
             child: Text(
               report.title,
-              style: GoogleFonts.sourceSerif4(
-                fontSize: 26 * state.fontScale,
-                fontWeight: FontWeight.w600,
-                color: tokens.text,
-                letterSpacing: -0.4,
-                height: 1.25,
+              style: _applyReaderFont(
+                GoogleFonts.sourceSerif4(
+                  fontSize: 26 * state.fontScale,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.text,
+                  letterSpacing: -0.4,
+                  height: 1.25,
+                ),
+                state,
               ),
             ),
           ),
@@ -242,13 +252,6 @@ extension _ReaderScreenChrome on _ReaderScreenState {
           Divider(color: tokens.border, height: 1, thickness: 1),
           const SizedBox(height: 14),
 
-          // Pipeline metadata accordion (.reader-pipeline-metadata)
-          if (report.pipelineVersion != 'legacy')
-            _buildPipelineMetadata(report, state, tokens),
-
-          if (report.signal.isNotEmpty)
-            _buildSignal(report, state, tokens),
-
           // Status feedback
           if (state.message.isNotEmpty)
             Padding(
@@ -264,100 +267,9 @@ extension _ReaderScreenChrome on _ReaderScreenState {
               ),
             )
           else
-            Text(
-              '',
-              key: const ValueKey('reader-status'),
-              style: const TextStyle(fontSize: 0),
-            ),
+            const SizedBox.shrink(key: ValueKey('reader-status')),
           const SizedBox(height: 12),
         ],
-      ),
-    );
-  }
-
-  Widget _buildPipelineMetadata(
-    ReaderReport report,
-    ReaderViewState state,
-    ReaderThemeTokens tokens,
-  ) {
-    return Container(
-      key: const ValueKey('reader-pipeline-metadata'),
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: tokens.border, width: 1),
-      ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
-          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-          initiallyExpanded: true,
-          leading: Icon(Icons.info_outline, size: 16, color: tokens.textSoft),
-          title: Text(
-            'Report info · ${_humanizePipelineVersion(report.pipelineVersion)}',
-            style: GoogleFonts.ibmPlexMono(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              color: tokens.textSoft,
-            ),
-          ),
-          children: <Widget>[
-            const SizedBox(
-              width: 0,
-              height: 0,
-              child: Text(
-                'Versi laporan: Analisis HTML v2',
-                style: TextStyle(fontSize: 0, color: Colors.transparent),
-              ),
-            ),
-            Row(
-              children: <Widget>[
-                Icon(
-                  report.offlineMathAvailable
-                      ? Icons.check_circle_outline
-                      : Icons.info_outline,
-                  size: 14,
-                  color: report.offlineMathAvailable
-                      ? AppColors.sage
-                      : AppColors.copper,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    report.offlineMathAvailable
-                        ? 'Offline formulas available.'
-                        : 'Offline formulas not available.',
-                    key: const ValueKey('reader-offline-math-status'),
-                    style: GoogleFonts.ibmPlexMono(
-                      fontSize: 11.5,
-                      color: tokens.textSoft,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (report.renderedHtmlHash != null) ...<Widget>[
-              const SizedBox(height: 6),
-              Row(
-                children: <Widget>[
-                  Icon(Icons.verified_outlined, size: 14, color: AppColors.sage),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Render integrity verified',
-                      style: GoogleFonts.ibmPlexMono(
-                        fontSize: 11.5,
-                        color: AppColors.sage,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }

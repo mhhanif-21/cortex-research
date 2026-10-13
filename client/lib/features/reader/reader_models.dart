@@ -1,5 +1,5 @@
-// Purpose: define typed reader reports, evidence, figures, and repository outcomes.
-// Boundary: Sprint 6 uses deterministic local fixtures; production persistence is out of scope.
+// Purpose: mendefinisikan laporan pembaca bertipe, bukti, figur, dan hasil repositori.
+// Sprint 6 memakai fixture lokal deterministik; persistensi produksi berada di luar lingkup.
 
 enum ReaderSyncState { loading, ready, offline, notFound, failure, deleted }
 
@@ -21,9 +21,9 @@ class ReaderEvidence {
   final bool available;
 
   String get relationLabel => switch (relation) {
-    ReaderRelation.supports => 'mendukung',
-    ReaderRelation.contradicts => 'menyanggah',
-    ReaderRelation.context => 'konteks',
+    ReaderRelation.supports => 'supports',
+    ReaderRelation.contradicts => 'contradicts',
+    ReaderRelation.context => 'context',
   };
 }
 
@@ -46,6 +46,7 @@ class ReaderFigure {
 class ReaderReport {
   const ReaderReport({
     required this.id,
+    this.paperId = '',
     required this.title,
     required this.authors,
     required this.markdown,
@@ -64,6 +65,7 @@ class ReaderReport {
   });
 
   final String id;
+  final String paperId;
   final String title;
   final String authors;
   final String markdown;
@@ -83,6 +85,7 @@ class ReaderReport {
   ReaderReport copyWith({int? rating}) {
     return ReaderReport(
       id: id,
+      paperId: paperId,
       title: title,
       authors: authors,
       markdown: markdown,
@@ -108,7 +111,9 @@ class ReaderReport {
   }
 
   String get displayArxivId {
-    final uriMatch = RegExp(r'arxiv\.org/(?:abs|pdf)/([0-9]+\.[0-9]+(?:v[0-9]+)?)').firstMatch(sourceUri);
+    final uriMatch = RegExp(
+      r'arxiv\.org/(?:abs|pdf)/([0-9]+\.[0-9]+(?:v[0-9]+)?)',
+    ).firstMatch(sourceUri);
     if (uriMatch != null) return uriMatch.group(1)!;
     if (id.length > 8) return id.substring(0, 8);
     return id;
@@ -125,17 +130,17 @@ class ReaderRatingOutcome {
 
   factory ReaderRatingOutcome.saved() => const ReaderRatingOutcome(
     state: ReaderRatingState.saved,
-    message: 'Rating tersimpan.',
+    message: 'Rating saved.',
   );
 
   factory ReaderRatingOutcome.conflict() => const ReaderRatingOutcome(
     state: ReaderRatingState.conflict,
-    message: 'Rating bentrok dengan perubahan terbaru.',
+    message: 'Rating conflicts with a newer change.',
   );
 
   factory ReaderRatingOutcome.failed() => const ReaderRatingOutcome(
     state: ReaderRatingState.failed,
-    message: 'Rating belum dapat disimpan.',
+    message: 'Rating could not be saved.',
   );
 }
 
@@ -147,12 +152,12 @@ class ReaderDeleteOutcome {
 
   factory ReaderDeleteOutcome.success() => const ReaderDeleteOutcome(
     succeeded: true,
-    message: 'Report dihapus dari Library.',
+    message: 'Report removed from Library.',
   );
 
   factory ReaderDeleteOutcome.failure() => const ReaderDeleteOutcome(
     succeeded: false,
-    message: 'Report belum dapat dihapus.',
+    message: 'Report could not be deleted.',
   );
 }
 
@@ -185,50 +190,6 @@ abstract interface class RemoteReaderRepository {
   Future<ReaderRemoteLoadResult> loadRemote(String reportId);
 }
 
-typedef ReaderRatingHandler =
-    Future<ReaderRatingOutcome> Function(String reportId, int rating);
-typedef ReaderDeleteHandler =
-    Future<ReaderDeleteOutcome> Function(String reportId);
-
-class FakeReaderRepository implements ReaderRepository {
-  FakeReaderRepository({
-    List<ReaderReport>? reports,
-    this.ratingHandler,
-    this.deleteHandler,
-  }) : reports = List<ReaderReport>.unmodifiable(
-         reports ?? ReaderFixtures.reports(),
-       );
-
-  final List<ReaderReport> reports;
-  final ReaderRatingHandler? ratingHandler;
-  final ReaderDeleteHandler? deleteHandler;
-  final List<String> deletedReportIds = <String>[];
-
-  @override
-  Future<ReaderReport?> loadCached(String reportId) async {
-    for (final report in reports) {
-      if (report.id == reportId) return report;
-    }
-    return null;
-  }
-
-  @override
-  Future<ReaderRatingOutcome> rateReport({
-    required String reportId,
-    required int rating,
-  }) async {
-    if (ratingHandler != null) return ratingHandler!(reportId, rating);
-    return ReaderRatingOutcome.saved();
-  }
-
-  @override
-  Future<ReaderDeleteOutcome> deleteReport(String reportId) async {
-    deletedReportIds.add(reportId);
-    if (deleteHandler != null) return deleteHandler!(reportId);
-    return ReaderDeleteOutcome.success();
-  }
-}
-
 enum ReaderLineHeight {
   compact(1.45, 'Ringkas'),
   comfortable(1.65, 'Nyaman'),
@@ -259,6 +220,7 @@ class ReaderViewState {
     this.expandedEvidenceId,
     this.theme = ReaderTheme.light,
     this.fontScale = 1.0,
+    this.fontFamily = 'System',
     this.lineHeight = ReaderLineHeight.comfortable,
     this.contentWidth = ReaderContentWidth.standard,
     this.highlights = const <String>{},
@@ -270,6 +232,7 @@ class ReaderViewState {
   final String? expandedEvidenceId;
   final ReaderTheme theme;
   final double fontScale;
+  final String fontFamily;
   final ReaderLineHeight lineHeight;
   final ReaderContentWidth contentWidth;
   final Set<String> highlights;
@@ -281,6 +244,7 @@ class ReaderViewState {
     String? expandedEvidenceId,
     ReaderTheme? theme,
     double? fontScale,
+    String? fontFamily,
     ReaderLineHeight? lineHeight,
     ReaderContentWidth? contentWidth,
     Set<String>? highlights,
@@ -296,70 +260,10 @@ class ReaderViewState {
           : (expandedEvidenceId ?? this.expandedEvidenceId),
       theme: theme ?? this.theme,
       fontScale: fontScale ?? this.fontScale,
+      fontFamily: fontFamily ?? this.fontFamily,
       lineHeight: lineHeight ?? this.lineHeight,
       contentWidth: contentWidth ?? this.contentWidth,
       highlights: highlights ?? this.highlights,
     );
   }
-}
-
-class ReaderFixtures {
-  static const reportId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-
-  static List<ReaderReport> reports() => <ReaderReport>[
-    ReaderReport(
-      id: reportId,
-      title: 'Reliable Retrieval for Small Research Teams',
-      authors: 'A. Rahman, B. Lee',
-      markdown: '''## Ringkasan
-
-Sistem retrieval ini meningkatkan cakupan evidence untuk workflow riset.
-
-### Metode
-
-- Menggunakan retrieval berbasis evidence.
-- Menjaga hubungan klaim dan sumber.
-
-| Metrik | Nilai |
-| --- | --- |
-| Coverage | 0.91 |
-| Precision | 0.88 |
-
-```python
-print("copy only")
-```
-
-![Arsitektur retrieval](figure-1)
-''',
-      sourceUri: 'https://arxiv.org/abs/2502.07071',
-      pdfUri: 'https://arxiv.org/pdf/2502.07071',
-      evidence: <ReaderEvidence>[
-        ReaderEvidence(
-          id: 'evidence-001',
-          sourceId: 'arxiv:2502.07071v3',
-          quote: 'Evidence coverage is measured over retrieved claims.',
-          relation: ReaderRelation.supports,
-        ),
-        ReaderEvidence(
-          id: 'evidence-missing',
-          sourceId: 'private://expired/source-span',
-          quote: '',
-          relation: ReaderRelation.context,
-          available: false,
-        ),
-      ],
-      figures: <ReaderFigure>[
-        ReaderFigure(
-          id: 'figure-1',
-          caption: 'Arsitektur retrieval dan evidence mapping.',
-        ),
-        ReaderFigure(
-          id: 'figure-missing',
-          caption: 'Figure yang belum tersedia.',
-          available: false,
-        ),
-      ],
-      rating: 9,
-    ),
-  ];
 }

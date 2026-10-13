@@ -2,7 +2,7 @@
 part of 'reader_screen.dart';
 
 extension _ReaderScreenMath on _ReaderScreenState {
-  // ─── Math rendering with RepaintBoundary ───────────────────────────────────
+  // Math rendering with RepaintBoundary
 
   List<InlineSpan> _buildHighlightedSpans(
     String text,
@@ -15,7 +15,11 @@ extension _ReaderScreenMath on _ReaderScreenState {
     }
 
     final activeHighlights = highlights
-        .where((h) => h.trim().isNotEmpty && text.toLowerCase().contains(h.toLowerCase()))
+        .where(
+          (h) =>
+              h.trim().isNotEmpty &&
+              text.toLowerCase().contains(h.toLowerCase()),
+        )
         .toList(growable: false);
 
     if (activeHighlights.isEmpty) {
@@ -31,26 +35,27 @@ extension _ReaderScreenMath on _ReaderScreenState {
 
     for (final match in regex.allMatches(text)) {
       if (match.start > lastEnd) {
-        spans.add(TextSpan(
-          text: text.substring(lastEnd, match.start),
-          style: baseStyle,
-        ));
+        spans.add(
+          TextSpan(
+            text: text.substring(lastEnd, match.start),
+            style: baseStyle,
+          ),
+        );
       }
-      spans.add(TextSpan(
-        text: text.substring(match.start, match.end),
-        style: baseStyle.copyWith(
-          backgroundColor: tokens.accent.withAlpha(90),
-          color: tokens.text,
-          fontWeight: FontWeight.w600,
+      spans.add(
+        TextSpan(
+          text: text.substring(match.start, match.end),
+          style: baseStyle.copyWith(
+            backgroundColor: tokens.accent.withAlpha(90),
+            color: tokens.text,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-      ));
+      );
       lastEnd = match.end;
     }
     if (lastEnd < text.length) {
-      spans.add(TextSpan(
-        text: text.substring(lastEnd),
-        style: baseStyle,
-      ));
+      spans.add(TextSpan(text: text.substring(lastEnd), style: baseStyle));
     }
     return spans;
   }
@@ -135,11 +140,7 @@ extension _ReaderScreenMath on _ReaderScreenState {
       }
       if (lastIndex < text.length) {
         spans.addAll(
-          _buildHighlightedSpans(
-            text.substring(lastIndex),
-            baseStyle,
-            tokens,
-          ),
+          _buildHighlightedSpans(text.substring(lastIndex), baseStyle, tokens),
         );
       }
       return Text.rich(
@@ -247,11 +248,7 @@ extension _ReaderScreenMath on _ReaderScreenState {
 
     if (lastIndex < text.length) {
       currentInlineSpans.addAll(
-        _buildHighlightedSpans(
-          text.substring(lastIndex),
-          baseStyle,
-          tokens,
-        ),
+        _buildHighlightedSpans(text.substring(lastIndex), baseStyle, tokens),
       );
     }
     flushInline();

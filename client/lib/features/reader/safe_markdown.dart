@@ -1,5 +1,5 @@
-// Purpose: parse only the Markdown subset allowed by UI-READER-001.
-// Security boundary: raw HTML, scripts, local paths, and unsafe URI schemes never become widgets.
+// Purpose: mengurai hanya subset Markdown yang diizinkan UI-READER-001.
+// HTML mentah, skrip, jalur lokal, dan skema URI tidak aman tidak pernah menjadi widget.
 
 enum SafeMarkdownNodeType {
   heading,

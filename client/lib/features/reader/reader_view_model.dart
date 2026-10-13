@@ -1,5 +1,5 @@
-// Purpose: coordinate cache-first report loading and safe reader mutations.
-// Boundary: rating/delete are injected repository commands; the ViewModel never performs raw network calls.
+// Purpose: mengoordinasikan pemuatan laporan cache-first dan mutasi pembaca yang aman.
+// Penilaian dan penghapusan adalah perintah repositori yang disuntikkan; ViewModel tidak pernah melakukan panggilan jaringan mentah.
 
 import 'dart:async';
 
@@ -16,8 +16,13 @@ class ReaderViewModel extends ChangeNotifier {
   }) : state = ReaderViewState(
          theme: preferencesStore?.preferences.theme ?? ReaderTheme.light,
          fontScale: preferencesStore?.preferences.fontScale ?? 1.0,
-         lineHeight: preferencesStore?.preferences.lineHeight ?? ReaderLineHeight.comfortable,
-         contentWidth: preferencesStore?.preferences.contentWidth ?? ReaderContentWidth.standard,
+         fontFamily: preferencesStore?.preferences.fontFamily ?? 'System',
+         lineHeight:
+             preferencesStore?.preferences.lineHeight ??
+             ReaderLineHeight.comfortable,
+         contentWidth:
+             preferencesStore?.preferences.contentWidth ??
+             ReaderContentWidth.standard,
        ) {
     preferencesStore?.addListener(_syncPreferences);
   }
@@ -39,6 +44,7 @@ class ReaderViewModel extends ChangeNotifier {
     state = state.copyWith(
       theme: preferences.theme,
       fontScale: preferences.fontScale,
+      fontFamily: preferences.fontFamily,
       lineHeight: preferences.lineHeight,
       contentWidth: preferences.contentWidth,
     );
@@ -52,7 +58,7 @@ class ReaderViewModel extends ChangeNotifier {
       state = state.copyWith(
         report: cachedReport,
         syncState: ReaderSyncState.ready,
-        message: 'Report tersedia dari cache lokal.',
+        message: 'Report loaded from local cache.',
       );
     } else if (repository case RemoteReaderRepository remoteRepository) {
       final remote = await remoteRepository.loadRemote(reportId);
@@ -74,7 +80,7 @@ class ReaderViewModel extends ChangeNotifier {
     } else {
       state = state.copyWith(
         syncState: ReaderSyncState.notFound,
-        message: 'Report tidak tersedia dalam ruang kerja ini.',
+        message: 'Report is not available in this workspace.',
       );
     }
     notifyListeners();
@@ -93,6 +99,17 @@ class ReaderViewModel extends ChangeNotifier {
     state = state.copyWith(fontScale: bounded);
     if (preferencesStore != null) {
       unawaited(preferencesStore!.setFontScale(bounded));
+    }
+    notifyListeners();
+  }
+
+  void setFontFamily(String family) {
+    if (!const <String>{'System', 'Serif', 'Sans Serif'}.contains(family)) {
+      return;
+    }
+    state = state.copyWith(fontFamily: family);
+    if (preferencesStore != null) {
+      unawaited(preferencesStore!.setFontFamily(family));
     }
     notifyListeners();
   }
@@ -137,9 +154,7 @@ class ReaderViewModel extends ChangeNotifier {
 
   Future<void> rateReport(int rating) async {
     if (rating < 1 || rating > 10 || state.report == null) {
-      state = state.copyWith(
-        message: 'Rating harus berada di antara 1 dan 10.',
-      );
+      state = state.copyWith(message: 'Rating must be between 1 and 10.');
       notifyListeners();
       return;
     }

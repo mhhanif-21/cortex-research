@@ -1,7 +1,7 @@
-// Purpose: widget privat tombol pil dan swatch tema.
+// Purpose: mendefinisikan tombol aksi ringkas pada chrome reader.
 part of 'reader_screen.dart';
 
-// ─── Custom Floating Pill Button ─────────────────────────────────────────────
+// Custom Floating Pill Button
 
 class _PillAction extends StatelessWidget {
   const _PillAction({
@@ -45,63 +45,6 @@ class _PillAction extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// ─── Theme Swatch Circle ──────────────────────────────────────────────────────
-
-class _ThemeSwatch extends StatelessWidget {
-  const _ThemeSwatch({
-    required this.label,
-    required this.circleColor,
-    required this.isActive,
-    required this.onTap,
-    this.border,
-  });
-
-  final String label;
-  final Color circleColor;
-  final bool isActive;
-  final VoidCallback onTap;
-  final BoxBorder? border;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: circleColor,
-              shape: BoxShape.circle,
-              border: isActive
-                  ? Border.all(color: AppColors.copper, width: 2.5)
-                  : (border ?? Border.all(color: Colors.black12, width: 1)),
-              boxShadow: [
-                if (isActive)
-                  BoxShadow(
-                    color: AppColors.copper.withAlpha(80),
-                    blurRadius: 8,
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            style: GoogleFonts.ibmPlexSans(
-              fontSize: 11.5,
-              fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
-              color: isActive ? AppColors.copper : AppColors.inkSoft,
-            ),
-          ),
-        ],
       ),
     );
   }
