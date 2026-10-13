@@ -1,6 +1,5 @@
 docs/
 .antigravitycli
-.gitignore
 AGENTS.md
 AGENT.md
 .agent*
@@ -10,7 +9,6 @@ upstream-change-notes/
 __pycache__/
 *.pyc
 AGENTS.md.env
-.env.example
 .idea/
 *.iml
 .pytest_cache/
