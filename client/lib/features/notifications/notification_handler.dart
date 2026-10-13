@@ -1,4 +1,4 @@
-// Purpose: implement CLS-048 notification ingestion, deduplication, and routing.
+// Purpose: mengimplementasikan ingestion, deduplikasi, dan routing notifikasi CLS-048.
 
 import '../../core/navigation/app_routes.dart';
 import 'notification_deeplink.dart';
@@ -9,8 +9,8 @@ class NotificationHandler {
   NotificationHandler({
     required NotificationRepository repository,
     NotificationDeepLinkAuthorizer? authorizer,
-  })  : _repository = repository,
-        _authorizer = authorizer ?? NotificationDeepLinkAuthorizer();
+  }) : _repository = repository,
+       _authorizer = authorizer ?? NotificationDeepLinkAuthorizer();
 
   final NotificationRepository _repository;
   final NotificationDeepLinkAuthorizer _authorizer;
@@ -28,10 +28,11 @@ class NotificationHandler {
     return result;
   }
 
+  /// Mengotorisasi event dengan routing umur 24 jam untuk daftar harian.
   NotificationDeepLinkDecision authorize(
     NotificationEvent event,
     SessionState session,
   ) {
-    return _authorizer.authorize(event.deepLink, session);
+    return _authorizer.authorizeEvent(event, session);
   }
 }

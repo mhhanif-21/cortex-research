@@ -1,7 +1,5 @@
-// Purpose: expose the authenticated Core notification seam without creating a
-// fake inbox in the production app.
-// Boundary: notification delivery and durable local persistence remain later
-// release concerns; malformed or unsupported payloads are discarded.
+// Purpose: membuka seam notifikasi Core terautentikasi tanpa membuat inbox palsu di aplikasi produksi.
+// Pengiriman notifikasi dan persistensi lokal durable tetap urusan rilis lanjutan; muatan cacat atau tak didukung dibuang.
 
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
@@ -81,6 +79,7 @@ class CoreNotificationRepository implements NotificationRepository {
     if (payload is! Map) return null;
     final selected = <String, Object?>{};
     const allowed = <String>{
+      'id',
       'notification_id',
       'event_type',
       'title',
@@ -91,6 +90,9 @@ class CoreNotificationRepository implements NotificationRepository {
       'resource_id',
       'read_at',
       'is_read',
+      'age_hours',
+      'is_expired',
+      'paper_titles',
     };
     for (final entry in payload.entries) {
       if (entry.key is String && allowed.contains(entry.key)) {

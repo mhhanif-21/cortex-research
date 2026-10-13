@@ -4,15 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cortex_research_client/core/api/api_models.dart';
-import 'package:cortex_research_client/core/api/fake_core_api_client.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
+import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
+import 'package:cortex_research_client/features/core_workflows/core_workflow_screens.dart';
 import 'package:cortex_research_client/features/notifications/core_notification_repository.dart';
 import 'package:cortex_research_client/features/notifications/notification_deeplink.dart';
 import 'package:cortex_research_client/features/notifications/notification_handler.dart';
 import 'package:cortex_research_client/features/notifications/notification_models.dart';
 import 'package:cortex_research_client/features/notifications/notification_repository.dart';
-import 'package:cortex_research_client/features/notifications/notification_screen.dart';
-import 'package:cortex_research_client/features/notifications/notification_view_model.dart';
+import 'support/fake_core_api_client.dart';
+import 'support/fake_repositories.dart';
+import 'support/notification_fixtures.dart';
 
 void main() {
   const ownedId = '11111111-1111-1111-1111-111111111111';
@@ -34,23 +36,17 @@ void main() {
     final repository = _RecordingNotificationRepository();
     final handler = NotificationHandler(repository: repository);
 
-    final nestedForbidden = await handler.handle(
-      {
-        ..._payload(deepLink: '/today'),
-        'metadata': <String, Object?>{
-          'tenant_id': 'cross-tenant-secret',
-          'raw_signal': <String, Object?>{'private': 'payload'},
-        },
+    final nestedForbidden = await handler.handle({
+      ..._payload(deepLink: '/today'),
+      'metadata': <String, Object?>{
+        'tenant_id': 'cross-tenant-secret',
+        'raw_signal': <String, Object?>{'private': 'payload'},
       },
-      pushSucceeds: false,
-    );
-    final unknownField = await handler.handle(
-      {
-        ..._payload(notificationId: 'notification-unknown'),
-        'unexpected_field': 'must not be persisted',
-      },
-      pushSucceeds: false,
-    );
+    }, pushSucceeds: false);
+    final unknownField = await handler.handle({
+      ..._payload(notificationId: 'notification-unknown'),
+      'unexpected_field': 'must not be persisted',
+    }, pushSucceeds: false);
 
     expect(nestedForbidden.isValid, isFalse);
     expect(unknownField.isValid, isFalse);
@@ -59,7 +55,9 @@ void main() {
 
   test('inbox persists before failed push and deduplicates event id', () async {
     final repository = FakeNotificationRepository();
-    final event = NotificationEvent.tryParse(_payload(deepLink: '/today')).event!;
+    final event = NotificationEvent.tryParse(
+      _payload(deepLink: '/today'),
+    ).event!;
 
     expect(
       await repository.persistBeforePush(event, pushSucceeds: false),
@@ -109,23 +107,39 @@ void main() {
     expect(parser.parse('/reports/$ownedId?raw=true'), isNull);
     expect(parser.parse('/reports/not-a-uuid'), isNull);
     expect(parser.parse('/library?source=other'), isNull);
-    expect(parser.parse('/library?source=autonomous')?.routeName, AppRoutes.library);
+    expect(
+      parser.parse('/library?source=autonomous')?.routeName,
+      AppRoutes.library,
+    );
     expect(
       parser.parse('/daily-lists/2026-09-20')?.routeName,
       AppRoutes.dailyListHistory('2026-09-20'),
     );
   });
 
-  testWidgets('inbox shows unread state and routes valid notification', (tester) async {
-    final event = NotificationEvent.tryParse(
-      _payload(
-        notificationId: 'notification-1',
-        eventType: 'report_ready',
-        deepLink: '/reports/$ownedId',
+  testWidgets('inbox renders notification and routes valid deep link', (
+    tester,
+  ) async {
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/notifications',
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[
+            _payload(
+              notificationId: ownedId,
+              eventType: 'report_ready',
+              deepLink: '/reports/$ownedId',
+            ),
+          ],
+        }),
+      );
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: ({String? idempotencyKey}) => ApiRequestMetadata(
+        correlationId: 'correlation-1',
+        idempotencyKey: idempotencyKey,
       ),
-    ).event!;
-    final repository = FakeNotificationRepository(initial: <NotificationEvent>[event]);
-    final viewModel = NotificationViewModel(repository: repository);
+    );
     final observer = _RecordingObserver();
 
     await tester.pumpWidget(
@@ -140,8 +154,8 @@ void main() {
           }
           return MaterialPageRoute<void>(
             settings: settings,
-            builder: (_) => NotificationScreen(
-              viewModel: viewModel,
+            builder: (_) => CoreNotificationWorkflowScreen(
+              repository: repository,
               session: const SessionState(
                 isActive: true,
                 scopedResourceIds: <String>{ownedId},
@@ -155,15 +169,55 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Laporan paper selesai dibuat.'), findsOneWidget);
-    expect(find.text('1'), findsOneWidget);
-    expect(find.byKey(const ValueKey('notification-notification-1')), findsOneWidget);
+    expect(find.byKey(ValueKey('core-notification-$ownedId')), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('notification-read-state-$ownedId')),
+      findsOneWidget,
+    );
+    expect(find.text('Unread'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('notification-notification-1')));
+    await tester.tap(find.byKey(ValueKey('core-notification-$ownedId')));
     await tester.pumpAndSettle();
 
     expect(observer.lastRouteName, AppRoutes.report(ownedId));
     expect(find.text('Report reader'), findsOneWidget);
-    expect((await repository.load()).single.isRead, isTrue);
+    final markRead = client.requests.last;
+    expect(markRead.method, 'PATCH');
+    expect(markRead.path, '/v1/notifications/$ownedId');
+  });
+
+  testWidgets('inbox distinguishes empty and failed loads with recovery', (
+    tester,
+  ) async {
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/notifications',
+        ApiResult<Object?>.success(<String, Object?>{'items': <Object?>[]}),
+      );
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: notificationMetadata,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoreNotificationWorkflowScreen(
+          repository: repository,
+          session: const SessionState(isActive: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('You’re all caught up'), findsOneWidget);
+
+    client.respondWith<Object?>(
+      '/v1/notifications',
+      ApiResult<Object?>.failure(ApiError.fromStatusCode(503)),
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Notifications unavailable'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
   });
 
   test('payload parsing recognizes read_at and is_read flags', () {
@@ -185,128 +239,53 @@ void main() {
     expect(readWithFlag.isRead, isTrue);
   });
 
-  test('CoreNotificationRepository parses read_at from backend into isRead=true', () async {
-    final client = FakeCoreApiClient();
-    client.respondWith(
-      '/v1/notifications',
-      ApiResult.success({
-        'items': [
-          {
-            ..._payload(notificationId: 'server-notif-1'),
-            'read_at': '2026-09-22T12:00:00Z',
-          },
-          {
-            ..._payload(notificationId: 'server-notif-2'),
-            'read_at': null,
-          },
-        ],
-      }),
-    );
-    final repo = CoreNotificationRepository(
-      client: client,
-      metadataFactory: ({idempotencyKey}) => const ApiRequestMetadata(
-        correlationId: 'corr-1',
-      ),
-    );
-    final events = await repo.load();
-    expect(events, hasLength(2));
-    expect(events[0].notificationId, 'server-notif-1');
-    expect(events[0].isRead, isTrue);
-    expect(events[0].readAt, DateTime.utc(2026, 9, 22, 12, 0, 0));
+  test(
+    'CoreNotificationRepository parses read_at from backend into isRead=true',
+    () async {
+      final client = FakeCoreApiClient();
+      client.respondWith(
+        '/v1/notifications',
+        ApiResult.success({
+          'items': [
+            {
+              ..._payload(notificationId: 'server-notif-1'),
+              'read_at': '2026-09-22T12:00:00Z',
+            },
+            {..._payload(notificationId: 'server-notif-2'), 'read_at': null},
+          ],
+        }),
+      );
+      final repo = CoreNotificationRepository(
+        client: client,
+        metadataFactory: ({idempotencyKey}) =>
+            const ApiRequestMetadata(correlationId: 'corr-1'),
+      );
+      final events = await repo.load();
+      expect(events, hasLength(2));
+      expect(events[0].notificationId, 'server-notif-1');
+      expect(events[0].isRead, isTrue);
+      expect(events[0].readAt, DateTime.utc(2026, 9, 22, 12, 0, 0));
 
-    expect(events[1].notificationId, 'server-notif-2');
-    expect(events[1].isRead, isFalse);
-    expect(events[1].readAt, isNull);
-  });
+      expect(events[1].notificationId, 'server-notif-2');
+      expect(events[1].isRead, isFalse);
+      expect(events[1].readAt, isNull);
+    },
+  );
 
-  testWidgets('clicking notification marks as read, decrements badge, and removes dot', (tester) async {
-    final event1 = NotificationEvent.tryParse(
-      _payload(
-        notificationId: 'notif-1',
-        eventType: 'report_ready',
-        deepLink: '/reports/$ownedId',
-      ),
-    ).event!;
-    final event2 = NotificationEvent.tryParse(
-      _payload(
-        notificationId: 'notif-2',
-        eventType: 'report_ready',
-        deepLink: '/reports/$ownedId',
-      ),
-    ).event!;
-    final repository = FakeNotificationRepository(initial: <NotificationEvent>[event1, event2]);
-    final viewModel = NotificationViewModel(repository: repository);
-    final navKey = GlobalKey<NavigatorState>();
+  test(
+    'autonomous summary events parse both autonomous_summary_ready and daily_summary',
+    () {
+      final event1 = NotificationEvent.tryParse(
+        _payload(eventType: 'autonomous_summary_ready'),
+      ).event!;
+      expect(event1.eventType, NotificationEventType.autonomousSummaryReady);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        navigatorKey: navKey,
-        onGenerateRoute: (settings) {
-          if (settings.name == AppRoutes.notifications) {
-            return MaterialPageRoute<void>(
-              settings: settings,
-              builder: (_) => NotificationScreen(
-                viewModel: viewModel,
-                session: const SessionState(
-                  isActive: true,
-                  scopedResourceIds: <String>{ownedId},
-                ),
-              ),
-            );
-          }
-          return MaterialPageRoute<void>(
-            settings: settings,
-            builder: (_) => const Scaffold(body: Text('Report Details')),
-          );
-        },
-        initialRoute: AppRoutes.notifications,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    // Initially 2 unread notifications, badge displays '2'
-    expect(find.text('2'), findsOneWidget);
-    expect(viewModel.state.unreadCount, 2);
-
-    // Tap first notification -> navigates to report details
-    await tester.tap(find.byKey(const ValueKey('notification-notif-1')));
-    await tester.pumpAndSettle();
-    expect(find.text('Report Details'), findsOneWidget);
-
-    // Return to NotificationScreen
-    navKey.currentState!.pop();
-    await tester.pumpAndSettle();
-
-    // First notification is marked read, badge decrements to '1'
-    expect(viewModel.state.unreadCount, 1);
-    expect(find.text('1'), findsOneWidget);
-    expect(find.text('2'), findsNothing);
-
-    // Tap second notification -> navigates to report details
-    await tester.tap(find.byKey(const ValueKey('notification-notif-2')));
-    await tester.pumpAndSettle();
-    expect(find.text('Report Details'), findsOneWidget);
-
-    // Return to NotificationScreen
-    navKey.currentState!.pop();
-    await tester.pumpAndSettle();
-
-    // All notifications read, badge disappears
-    expect(viewModel.state.unreadCount, 0);
-    expect(find.text('1'), findsNothing);
-  });
-
-  test('autonomous summary events parse both autonomous_summary_ready and daily_summary', () {
-    final event1 = NotificationEvent.tryParse(
-      _payload(eventType: 'autonomous_summary_ready'),
-    ).event!;
-    expect(event1.eventType, NotificationEventType.autonomousSummaryReady);
-
-    final event2 = NotificationEvent.tryParse(
-      _payload(eventType: 'daily_summary'),
-    ).event!;
-    expect(event2.eventType, NotificationEventType.autonomousSummaryReady);
-  });
+      final event2 = NotificationEvent.tryParse(
+        _payload(eventType: 'daily_summary'),
+      ).event!;
+      expect(event2.eventType, NotificationEventType.autonomousSummaryReady);
+    },
+  );
 
   test('autonomous summary with report deeplink routes to report screen', () {
     final authorizer = NotificationDeepLinkAuthorizer();
@@ -320,7 +299,135 @@ void main() {
     expect(decision.routeName, AppRoutes.report(ownedId));
     expect(decision.resourceId, ownedId);
   });
+
+  test('parser accepts the three formerly rejected event types', () {
+    final complete = NotificationEvent.tryParse(
+      _payload(eventType: 'report_complete', deepLink: '/reports/$ownedId'),
+    ).event!;
+    final failed = NotificationEvent.tryParse(
+      _payload(eventType: 'report_failed', deepLink: '/papers/2601.00002'),
+    ).event!;
+    final inactivity = NotificationEvent.tryParse({
+      ..._payload(
+        eventType: 'inactivity_papers_selected',
+        deepLink: '/daily-lists/2026-02-01',
+      ),
+      'age_hours': 3,
+      'is_expired': false,
+      'paper_titles': <String>['Judul Satu', 'Judul Dua'],
+    }).event!;
+
+    expect(complete.eventType, NotificationEventType.reportComplete);
+    expect(failed.eventType, NotificationEventType.reportFailed);
+    expect(
+      inactivity.eventType,
+      NotificationEventType.inactivityPapersSelected,
+    );
+    expect(inactivity.ageHours, 3);
+    expect(inactivity.isExpired, isFalse);
+    expect(inactivity.paperTitles, <String>['Judul Satu', 'Judul Dua']);
+    expect(inactivity.isDailyListEvent, isTrue);
+    expect(complete.isDailyListEvent, isFalse);
+  });
+
+  test('handler routes daily-list events by the 24-hour age metadata', () {
+    final handler = NotificationHandler(
+      repository: _RecordingNotificationRepository(),
+    );
+    const session = SessionState(isActive: true);
+
+    final fresh = NotificationEvent.tryParse({
+      ..._payload(deepLink: '/daily-lists/2026-02-01'),
+      'age_hours': 4,
+      'is_expired': false,
+    }).event!;
+    final stale = NotificationEvent.tryParse({
+      ..._payload(deepLink: '/daily-lists/2026-01-31'),
+      'age_hours': 30,
+      'is_expired': true,
+    }).event!;
+
+    expect(handler.authorize(fresh, session).routeName, AppRoutes.today);
+    expect(
+      handler.authorize(stale, session).routeName,
+      AppRoutes.dailyListHistory('2026-01-31'),
+    );
+  });
+
+  testWidgets('inbox renders the three formerly rejected events', (
+    tester,
+  ) async {
+    const completeId = '33333333-3333-3333-3333-333333333333';
+    const failedId = '44444444-4444-4444-4444-444444444444';
+    const inactivityId = '55555555-5555-5555-5555-555555555555';
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/notifications',
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[
+            backendNotificationItem(
+              id: completeId,
+              eventType: 'report_complete',
+              title: 'Laporan selesai',
+              body: 'Laporan paper selesai dibuat.',
+              deepLink: '/reports/$ownedId',
+            ),
+            backendNotificationItem(
+              id: failedId,
+              eventType: 'report_failed',
+              title: 'Pembuatan laporan gagal',
+              body: 'Pembuatan laporan gagal, silakan coba lagi.',
+              deepLink: '/papers/2601.00002',
+            ),
+            backendNotificationItem(
+              id: inactivityId,
+              eventType: 'inactivity_papers_selected',
+              title: 'Paper pilihan AI',
+              body: 'Empat paper dipilih untuk Anda.',
+              deepLink: '/daily-lists/2026-02-01',
+              paperTitles: const <String>['Judul Satu', 'Judul Dua'],
+            ),
+          ],
+        }),
+      );
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: notificationMetadata,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoreNotificationWorkflowScreen(
+          repository: repository,
+          session: const SessionState(
+            isActive: true,
+            scopedResourceIds: <String>{ownedId},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('core-notification-$completeId')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('core-notification-$failedId')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('core-notification-$inactivityId')),
+      findsOneWidget,
+    );
+    expect(find.text('Laporan selesai'), findsOneWidget);
+    expect(find.text('Pembuatan laporan gagal'), findsOneWidget);
+    expect(find.text('Paper pilihan AI'), findsOneWidget);
+    expect(find.text('Judul Satu'), findsOneWidget);
+    expect(find.text('Judul Dua'), findsOneWidget);
+  });
 }
+
 Map<String, Object?> _payload({
   String notificationId = 'notification-1',
   String eventType = 'daily_list_ready',
