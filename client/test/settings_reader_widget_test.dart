@@ -1,0 +1,140 @@
+// Purpose: memverifikasi kontrol Settings yang ringkas dan batas katalog dinamis.
+// Skenario mencakup pemilih waktu Material, pilihan kategori, dan preferensi reader.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:cortex_research_client/features/reader/reader_preferences.dart';
+import 'package:cortex_research_client/features/settings/core_settings_workflow_repository.dart';
+import 'package:cortex_research_client/features/settings/settings_workflow_screen.dart';
+
+import 'support/settings_reader_support.dart';
+
+void main() {
+  testWidgets('settings exposes only daily schedule and active subcategories', (
+    tester,
+  ) async {
+    final client = RecordingCoreApiClient(
+      fetchResults: settingsReaderLoadResults(),
+    );
+    final repository = CoreSettingsWorkflowRepository(
+      client: client,
+      multipartClient: client,
+      metadataFactory: settingsReaderMetadata,
+    );
+    final preferences = ReaderPreferencesStore(
+      repository: SettingsReaderPreferencesDouble(),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoreSettingsWorkflowScreen(
+          repository: repository,
+          readerPreferences: preferences,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Daily research'), findsOneWidget);
+    expect(find.text('Active subcategories'), findsOneWidget);
+    expect(find.text('Reader appearance'), findsNothing);
+    expect(find.text('Theme'), findsNothing);
+    expect(find.text('Font'), findsNothing);
+    expect(find.textContaining('Text size:'), findsNothing);
+    expect(find.text('Goals'), findsNothing);
+    expect(find.text('Model routes'), findsNothing);
+    preferences.dispose();
+  });
+
+  testWidgets('daily schedule uses the Material time picker', (tester) async {
+    final client = RecordingCoreApiClient(
+      fetchResults: settingsReaderLoadResults(),
+    );
+    final repository = CoreSettingsWorkflowRepository(
+      client: client,
+      multipartClient: client,
+      metadataFactory: settingsReaderMetadata,
+    );
+    final preferences = ReaderPreferencesStore(
+      repository: SettingsReaderPreferencesDouble(),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoreSettingsWorkflowScreen(
+          repository: repository,
+          readerPreferences: preferences,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('settings-daily-time-picker')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-fetch-time')), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    preferences.dispose();
+  });
+
+  testWidgets('catalog saves active choices and enforces ten selections', (
+    tester,
+  ) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(900, 9000));
+    final client = RecordingCoreApiClient(
+      fetchResults: settingsReaderLoadResults(
+        configuration: settingsReaderWideConfigurationPayload(),
+        catalog: settingsReaderWideCatalogPayload(),
+      ),
+    );
+    final repository = CoreSettingsWorkflowRepository(
+      client: client,
+      multipartClient: client,
+      metadataFactory: settingsReaderMetadata,
+    );
+    final preferences = ReaderPreferencesStore(
+      repository: SettingsReaderPreferencesDouble(),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoreSettingsWorkflowScreen(
+          repository: repository,
+          readerPreferences: preferences,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('settings-catalog-group-multi')),
+    );
+    await tester.pumpAndSettle();
+
+    for (var index = 1; index < 10; index += 1) {
+      final subcategory = find.byKey(
+        ValueKey('settings-catalog-sub-$index'),
+        skipOffstage: false,
+      );
+      await tester.ensureVisible(subcategory);
+      await tester.pumpAndSettle();
+      await tester.tap(subcategory);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('10/10 active · Catalog: curated'), findsOneWidget);
+    final eleventh = find.byKey(
+      const ValueKey('settings-catalog-sub-10'),
+      skipOffstage: false,
+    );
+    await tester.ensureVisible(eleventh);
+    await tester.pumpAndSettle();
+    await tester.tap(eleventh);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('You can select up to 10 active subcategories.'),
+      findsOneWidget,
+    );
+    expect(client.commands, isEmpty);
+    preferences.dispose();
+  });
+}

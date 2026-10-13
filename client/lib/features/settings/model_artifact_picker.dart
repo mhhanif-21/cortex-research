@@ -1,6 +1,5 @@
-// Purpose: provide the production file-picker adapter for private ONNX upload.
-// Boundary: it returns request-scoped bytes only and never persists a path,
-// artifact payload, or model manifest on the device.
+// Purpose: menyediakan adaptor pemilih berkas produksi untuk unggahan ONNX privat.
+// Ini hanya mengembalikan byte berlingkup permintaan dan tidak pernah menyimpan jalur, muatan artefak, atau manifes model di perangkat.
 
 import 'package:file_picker/file_picker.dart';
 

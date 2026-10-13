@@ -1,15 +1,18 @@
-// Purpose: persist the user-facing settings form through the authenticated
-// Core API without leaking transport or provider details into the UI.
-// Boundary: the current Core settings contract stores goal/topic/category and
-// training-help values inside versioned JSON configuration fields.
+// Purpose: menyimpan formulir pengaturan pengguna melalui Core API terautentikasi tanpa membocorkan detail transport atau penyedia ke UI.
+// Kontrak pengaturan Core saat ini menyimpan nilai goal, topik, kategori, dan bantuan pelatihan di dalam field konfigurasi JSON berversi.
 
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
-import 'settings_controller.dart';
+import '../../core/api/json_codec.dart';
 import 'settings_models.dart';
 
 typedef SettingsRequestMetadataFactory =
     ApiRequestMetadata Function({String? idempotencyKey});
+
+/// Kontrak penyimpanan pengaturan yang dipakai layar pengaturan dan pengujian.
+abstract interface class SettingsRepository {
+  Future<SettingsSnapshot> save(SettingsSnapshot settings);
+}
 
 class SettingsSyncFailure implements Exception {
   const SettingsSyncFailure(this.message, {this.kind});
@@ -35,10 +38,7 @@ class CoreSettingsRepository implements SettingsRepository {
   /// row. This is a read-only login gate, not a client-side profile bootstrap.
   Future<void> verifyProvisionedProfile() async {
     final result = await _client.fetch<Object?>(
-      ApiQuery<Object?>(
-        path: '/v1/settings',
-        metadata: _metadataFactory(),
-      ),
+      ApiQuery<Object?>(path: '/v1/settings', metadata: _metadataFactory()),
     );
     if (!result.isSuccess) {
       throw SettingsSyncFailure(
@@ -104,14 +104,11 @@ SettingsSnapshot settingsSnapshotFromPayload(
   Object? payload, {
   required SettingsSnapshot fallback,
 }) {
-  if (payload is! Map) throw const FormatException();
-  final value = <String, Object?>{};
-  for (final entry in payload.entries) {
-    if (entry.key is! String) throw const FormatException();
-    value[entry.key as String] = entry.value;
-  }
-  final generation = _map(value['generation_config']);
-  final personalization = _map(value['personalization_config']);
+  final value = requireJsonObject(payload);
+  final generation = requireJsonObjectOrEmpty(value['generation_config']);
+  final personalization = requireJsonObjectOrEmpty(
+    value['personalization_config'],
+  );
   final version = value['version'];
   if (version != null && version is! int) throw const FormatException();
   return SettingsSnapshot(
@@ -130,18 +127,6 @@ SettingsSnapshot settingsSnapshotFromPayload(
   );
 }
 
-Map<String, Object?> _map(Object? value) {
-  if (value == null) return const <String, Object?>{};
-  if (value is! Map) throw const FormatException();
-  final result = <String, Object?>{};
-  for (final entry in value.entries) {
-    if (entry.key is! String) throw const FormatException();
-    result[entry.key as String] = entry.value;
-  }
-  return result;
-}
-
-String? _string(Object? value) =>
-    value is String && value.trim().isNotEmpty ? value.trim() : null;
+String? _string(Object? value) => readJsonStringValue(value);
 
 bool? _bool(Object? value) => value is bool ? value : null;

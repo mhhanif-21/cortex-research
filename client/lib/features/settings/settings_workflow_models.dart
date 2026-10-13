@@ -1,6 +1,5 @@
-// Purpose: model the durable settings, Gemini-route, and ONNX UI state.
-// Boundary: every value originates from an authenticated Core response or an
-// explicit user edit; no release default is fabricated by this feature.
+// Purpose: memodelkan state pengaturan durable, rute Gemini, dan ONNX.
+// Setiap nilai berasal dari respons Core terautentikasi atau suntingan pengguna eksplisit; tidak ada default rilis yang direkayasa fitur ini.
 
 import '../../core/api/api_models.dart';
 import '../report_pipeline/report_pipeline_models.dart';
@@ -157,8 +156,9 @@ class SettingsConfiguration {
   final List<TopicPlanSummary> plans;
   final ConfigurationLimits limits;
 
-  List<SettingsCategory> get availableCategories =>
-      categories.where((category) => !category.archived).toList(growable: false);
+  List<SettingsCategory> get availableCategories => categories
+      .where((category) => !category.archived)
+      .toList(growable: false);
 
   SettingsCategory? categoryById(String id) {
     for (final category in categories) {
@@ -200,12 +200,14 @@ class SettingsWorkflowData {
   const SettingsWorkflowData({
     required this.settings,
     required this.configuration,
+    required this.categoryCatalog,
     required this.modelRoutes,
     required this.modelStatuses,
   });
 
   final ServerSettings settings;
   final SettingsConfiguration configuration;
+  final CategoryCatalog categoryCatalog;
   final List<GeminiRouteConfiguration> modelRoutes;
   final List<PersonalizationModelStatus> modelStatuses;
 
@@ -214,6 +216,52 @@ class SettingsWorkflowData {
       if (status.active) return status.assignmentVersion ?? 0;
     }
     return 0;
+  }
+}
+
+/// Satu subkategori sistem pada katalog dua tingkat.
+class CategoryCatalogSubcategory {
+  const CategoryCatalogSubcategory({
+    required this.key,
+    required this.name,
+    required this.arxivCategory,
+    required this.parentKey,
+  });
+
+  final String key;
+  final String name;
+  final String arxivCategory;
+  final String parentKey;
+}
+
+/// Kategori induk sistem beserta seluruh subkategorinya.
+class CategoryCatalogGroup {
+  const CategoryCatalogGroup({
+    required this.key,
+    required this.name,
+    required this.subcategories,
+  });
+
+  final String key;
+  final String name;
+  final List<CategoryCatalogSubcategory> subcategories;
+}
+
+/// Katalog kategori sistem dua tingkat dengan asal sumbernya.
+class CategoryCatalog {
+  const CategoryCatalog({required this.source, required this.groups});
+
+  final String source;
+  final List<CategoryCatalogGroup> groups;
+
+  /// Mencari subkategori katalog berdasarkan kuncinya.
+  CategoryCatalogSubcategory? subcategoryByKey(String key) {
+    for (final group in groups) {
+      for (final subcategory in group.subcategories) {
+        if (subcategory.key == key) return subcategory;
+      }
+    }
+    return null;
   }
 }
 

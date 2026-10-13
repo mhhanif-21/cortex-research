@@ -1,6 +1,5 @@
-// Purpose: model the T02 settings form and field-level validation boundary.
-// Boundary: persisted timestamps remain UTC elsewhere; user-entered schedule
-// values are explicitly interpreted in Asia/Jakarta for this local MVP.
+// Purpose: memodelkan formulir pengaturan T02 dan batas validasi tingkat field.
+// Timestamp yang dipersistensi tetap UTC; nilai jadwal yang dimasukkan pengguna ditafsirkan eksplisit di Asia/Jakarta untuk MVP lokal ini.
 
 class SettingsSnapshot {
   const SettingsSnapshot({
