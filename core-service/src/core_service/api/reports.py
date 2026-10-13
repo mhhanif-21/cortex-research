@@ -1,18 +1,22 @@
+"""Endpoint pustaka laporan, unduhan aset, dan operasi terkait."""
+
 from fastapi import APIRouter, Depends, Header, Path, Query
 from fastapi.responses import RedirectResponse
 from typing import Optional
 from datetime import datetime
 from uuid import UUID
 from contracts.api.v1.report_pipeline import (
+    RatingRequest,
     ReportArtifactRead,
     ReportGenerateRequest,
     ReportGenerationSubmission,
     ReportPage,
     ReportPipelineStatus,
 )
-from contracts.auth import MembershipStatus
+from contracts.auth import TenantScope
 from contracts.context import RequestContext
-from core_service.api.dependencies import get_request_context
+from contracts.errors import ErrorCode
+from core_service.api.dependencies import get_request_context, require_active_tenant
 from core_service.middleware.errors import ApplicationError
 from core_service.domain.report_pipeline_repository import (
     InvalidReportCursorError,
@@ -23,16 +27,6 @@ from core_service.domain.report_pipeline_repository import (
 
 router = APIRouter(prefix="/v1/reports", tags=["reports"])
 
-def get_tenant_id(ctx: RequestContext) -> str:
-    if not ctx.principal:
-        raise ApplicationError(code="unauthorized", message="Authentication required", status_code=401)
-    active_scopes = [
-        scope for scope in ctx.principal.scopes if scope.status == MembershipStatus.ACTIVE
-    ]
-    if not active_scopes:
-        raise ApplicationError(code="forbidden", message="No active tenant scope", status_code=403)
-    return active_scopes[0].tenant_id
-
 
 @router.get("", response_model=ReportPage)
 async def list_reports(
@@ -42,13 +36,16 @@ async def list_reports(
     contribution_type: Optional[str] = Query(None, max_length=100),
     min_rating: Optional[int] = Query(None, ge=1, le=10),
     category: Optional[str] = Query(None, max_length=100),
+    relevance_tag: Optional[str] = Query(None, max_length=100),
+    status: Optional[str] = Query(None, max_length=50),
     generated_from: Optional[datetime] = None,
     generated_to: Optional[datetime] = None,
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
 ):
     """List committed v2 reports in the caller's tenant/user scope."""
 
-    tenant_id = get_tenant_id(ctx)
+    tenant_id = scope.tenant_id
     try:
         return await get_report_pipeline_repo().list_reports(
             tenant_id=tenant_id,
@@ -59,11 +56,13 @@ async def list_reports(
             contribution_type=contribution_type,
             min_rating=min_rating,
             category=category,
+            relevance_tag=relevance_tag,
+            status=status,
             generated_from=generated_from,
             generated_to=generated_to,
         )
     except InvalidReportCursorError as exc:
-        raise ApplicationError(status_code=422, code="validation_error", message=str(exc)) from exc
+        raise ApplicationError(status_code=422, code=ErrorCode.VALIDATION_ERROR, message=str(exc)) from exc
 
 
 @router.post("/generate", response_model=ReportGenerationSubmission, status_code=202)
@@ -71,15 +70,16 @@ async def generate_report(
     request: ReportGenerateRequest,
     x_idempotency_key: str = Header(..., alias="X-Idempotency-Key", min_length=16, max_length=128),
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
 ):
     """Queue a v2 report using a pipeline-version-scoped idempotency key."""
 
-    tenant_id = get_tenant_id(ctx)
+    tenant_id = scope.tenant_id
     idempotency_key = x_idempotency_key.strip()
     if len(idempotency_key) < 16:
         raise ApplicationError(
             status_code=422,
-            code="validation_error",
+            code=ErrorCode.VALIDATION_ERROR,
             message="X-Idempotency-Key must not be blank",
         )
     try:
@@ -92,35 +92,37 @@ async def generate_report(
             correlation_id=ctx.correlation_id,
         )
     except ReportPipelineNotFoundError as exc:
-        raise ApplicationError(status_code=404, code="not_found", message=str(exc))
+        raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(exc))
     except ReportPipelineConflictError as exc:
-        raise ApplicationError(status_code=409, code="conflict", message=str(exc)) from exc
+        raise ApplicationError(status_code=409, code=ErrorCode.CONFLICT, message=str(exc)) from exc
 
 
 @router.get("/jobs/{job_id}", response_model=ReportPipelineStatus)
 async def get_report_generation_status(
     job_id: UUID = Path(...),
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
 ):
     """Return a safe, pollable lifecycle state for one v2 generation job."""
 
-    tenant_id = get_tenant_id(ctx)
+    tenant_id = scope.tenant_id
     try:
         return await get_report_pipeline_repo().get_status(
             tenant_id=tenant_id, user_id=ctx.principal.user_id, report_id=job_id
         )
     except ReportPipelineNotFoundError as exc:
-        raise ApplicationError(status_code=404, code="not_found", message=str(exc))
+        raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(exc))
 
 
 @router.post("/jobs/{job_id}/retry", response_model=ReportPipelineStatus)
 async def retry_report_generation(
     job_id: UUID = Path(...),
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
 ):
     """Trigger immediate manual retry for an eligible retryable job."""
 
-    tenant_id = get_tenant_id(ctx)
+    tenant_id = scope.tenant_id
     try:
         return await get_report_pipeline_repo().retry_job(
             tenant_id=tenant_id,
@@ -129,9 +131,9 @@ async def retry_report_generation(
             correlation_id=ctx.correlation_id,
         )
     except ReportPipelineNotFoundError as exc:
-        raise ApplicationError(status_code=404, code="not_found", message=str(exc)) from exc
+        raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(exc)) from exc
     except ReportPipelineConflictError as exc:
-        raise ApplicationError(status_code=409, code="conflict", message=str(exc)) from exc
+        raise ApplicationError(status_code=409, code=ErrorCode.CONFLICT, message=str(exc)) from exc
 
 
 
@@ -139,16 +141,17 @@ async def retry_report_generation(
 async def get_report(
     report_id: UUID = Path(...),
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
 ):
     """Read only a committed v2 report; internal plans/checkpoints stay private."""
 
-    tenant_id = get_tenant_id(ctx)
+    tenant_id = scope.tenant_id
     try:
         return await get_report_pipeline_repo().get_report(
             tenant_id=tenant_id, user_id=ctx.principal.user_id, report_id=report_id
         )
     except ReportPipelineNotFoundError as exc:
-        raise ApplicationError(status_code=404, code="not_found", message=str(exc))
+        raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(exc))
 
 
 @router.get("/{report_id}/assets/{asset_id}", status_code=307)
@@ -156,10 +159,11 @@ async def get_report_asset(
     report_id: UUID = Path(...),
     asset_id: UUID = Path(...),
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
 ):
     """Authorize the report manifest first, then redirect to a bounded private URL."""
 
-    tenant_id = get_tenant_id(ctx)
+    tenant_id = scope.tenant_id
     try:
         signed_url = await get_report_pipeline_repo().get_asset_redirect(
             tenant_id=tenant_id, user_id=ctx.principal.user_id,
@@ -167,24 +171,36 @@ async def get_report_asset(
         )
     except ReportPipelineNotFoundError as exc:
         # Deliberately indistinguishable for missing and cross-tenant assets.
-        raise ApplicationError(status_code=404, code="not_found", message="report asset not found") from exc
+        raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message="report asset not found") from exc
     return RedirectResponse(url=signed_url, status_code=307)
 
 @router.delete("/{report_id}", status_code=204)
-async def delete_report(report_id: UUID, ctx: RequestContext = Depends(get_request_context)):
+async def delete_report(
+    report_id: UUID,
+    ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
+):
+    """Menghapus laporan milik tenant berdasarkan id laporan."""
     try:
-        tenant_id = get_tenant_id(ctx)
+        tenant_id = scope.tenant_id
         user_id = ctx.principal.user_id
         await get_report_pipeline_repo().delete_report(tenant_id=tenant_id, user_id=user_id, report_id=report_id)
     except ReportPipelineNotFoundError as e:
-        raise ApplicationError(status_code=404, code="not_found", message=str(e))
+        raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(e))
 
 
 @router.put("/{report_id}/rating")
-async def rate_report(report_id: UUID, score: int = Query(..., ge=1, le=10), ctx: RequestContext = Depends(get_request_context)):
-    tenant_id = get_tenant_id(ctx)
+async def rate_report(
+    report_id: UUID,
+    request: RatingRequest,
+    ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
+):
+    """Persist one idempotent 1-10 rating from the canonical JSON body."""
+
+    tenant_id = scope.tenant_id
     try:
-        saved = await get_report_pipeline_repo().rate_report(tenant_id=tenant_id, user_id=ctx.principal.user_id, report_id=report_id, score=score)
+        saved = await get_report_pipeline_repo().rate_report(tenant_id=tenant_id, user_id=ctx.principal.user_id, report_id=report_id, score=request.score)
     except ReportPipelineNotFoundError as exc:
-        raise ApplicationError(status_code=404, code="not_found", message=str(exc)) from exc
+        raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(exc)) from exc
     return {"report_id": str(report_id), "score": saved}

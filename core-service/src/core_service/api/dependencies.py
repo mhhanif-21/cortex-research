@@ -1,3 +1,5 @@
+"""Dependency FastAPI bersama untuk autentikasi dan scope tenant."""
+
 from typing import Any, Awaitable, Optional
 import inspect
 from fastapi import Header, Request, Depends
@@ -5,18 +7,21 @@ from abc import ABC, abstractmethod
 from uuid import UUID
 
 from contracts.context import RequestContext
-from contracts.auth import Principal
+from contracts.auth import MembershipStatus, Principal, Role, TenantScope
+from contracts.errors import ErrorCode
 from core_service.middleware.errors import ApplicationError
 
 import jwt
 
 class InvalidTokenError(Exception):
-    pass
+    """Kesalahan token akses tidak valid atau gagal diverifikasi."""
 
 class TokenVerifier(ABC):
+    """Port verifikasi token akses menjadi subject pengguna."""
+
     @abstractmethod
     def verify(self, token: str) -> str:
-        pass
+        """Memvalidasi token dan mengembalikan subject pengguna terverifikasi."""
 
 class SupabaseTokenVerifier(TokenVerifier):
     """Verify Supabase access tokens with one explicitly selected algorithm.
@@ -58,6 +63,7 @@ class SupabaseTokenVerifier(TokenVerifier):
         self.require_exp = require_exp
 
     def verify(self, token: str) -> str:
+        """Memverifikasi token JWT dan mengembalikan identitas subjeknya."""
         try:
             header = jwt.get_unverified_header(token)
             if header.get("alg") != self.algorithm:
@@ -97,11 +103,13 @@ class SupabaseTokenVerifier(TokenVerifier):
             raise InvalidTokenError(str(e))
 
 class MembershipRepository(ABC):
+    """Port pembacaan principal dan keanggotaan tenant pengguna."""
+
     @abstractmethod
     def get_principal(
         self, user_id: str
     ) -> Optional[Principal] | Awaitable[Optional[Principal]]:
-        pass
+        """Mengembalikan principal pengguna bila keanggotaannya ditemukan."""
 
 # Global instances for dependency injection
 _token_verifier: Optional[TokenVerifier] = None
@@ -110,6 +118,8 @@ _membership_repo: Optional[MembershipRepository] = None
 def set_auth_deps(
     verifier: Optional[TokenVerifier], repo: Optional[MembershipRepository]
 ) -> None:
+    """Mengikat verifier token dan repository keanggotaan ke dependency global."""
+
     global _token_verifier, _membership_repo
     _token_verifier = verifier
     _membership_repo = repo
@@ -126,10 +136,12 @@ async def get_request_context(
     x_correlation_id: Optional[str] = Header(None),
     idempotency_key: Optional[str] = Header(None)
 ) -> RequestContext:
+    """Membangun RequestContext terautentikasi dari header bearer dan correlation id."""
+
     if not authorization or not authorization.startswith("Bearer "):
         raise ApplicationError(
             status_code=401,
-            code="unauthorized",
+            code=ErrorCode.UNAUTHORIZED,
             message="Missing or invalid authorization header"
         )
         
@@ -137,7 +149,7 @@ async def get_request_context(
     if len(token_parts) != 2 or not token_parts[1].strip():
         raise ApplicationError(
             status_code=401,
-            code="unauthorized",
+            code=ErrorCode.UNAUTHORIZED,
             message="Missing or invalid authorization header",
         )
     token = token_parts[1].strip()
@@ -149,7 +161,7 @@ async def get_request_context(
     except InvalidTokenError:
         raise ApplicationError(
             status_code=401,
-            code="unauthorized",
+            code=ErrorCode.UNAUTHORIZED,
             message="Invalid token"
         )
         
@@ -173,7 +185,7 @@ async def get_request_context(
         except (TypeError, ValueError) as exc:
             raise ApplicationError(
                 status_code=422,
-                code="validation_error",
+                code=ErrorCode.VALIDATION_ERROR,
                 message="X-Correlation-ID must be a valid UUID",
             ) from exc
 
@@ -182,3 +194,50 @@ async def get_request_context(
         idempotency_key=idempotency_key,
         principal=principal
     )
+
+
+def resolve_active_tenant_scope(principal: Optional[Principal]) -> TenantScope:
+    """Mengembalikan scope tenant aktif pertama dari principal terverifikasi."""
+
+    if principal is None:
+        raise ApplicationError(
+            status_code=401,
+            code=ErrorCode.UNAUTHORIZED,
+            message="Authentication required",
+        )
+    for scope in principal.scopes:
+        if scope.status == MembershipStatus.ACTIVE:
+            return scope
+    raise ApplicationError(
+        status_code=403,
+        code=ErrorCode.FORBIDDEN,
+        message="No active tenant scope",
+    )
+
+
+async def require_active_tenant(
+    ctx: RequestContext = Depends(get_request_context),
+) -> TenantScope:
+    """Dependency tunggal yang menjamin keanggotaan tenant aktif untuk seluruh router."""
+
+    return resolve_active_tenant_scope(ctx.principal)
+
+
+def require_owner_role(scope: TenantScope) -> None:
+    """Menolak akses kecuali scope tenant aktif berperan owner."""
+
+    if not scope.role.satisfies(Role.OWNER):
+        raise ApplicationError(
+            status_code=403,
+            code=ErrorCode.FORBIDDEN,
+            message="Owner access is required",
+        )
+
+
+async def require_owner_tenant(
+    scope: TenantScope = Depends(require_active_tenant),
+) -> TenantScope:
+    """Dependency turunan require_active_tenant yang mewajibkan peran owner."""
+
+    require_owner_role(scope)
+    return scope

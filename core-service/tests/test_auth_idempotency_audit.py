@@ -6,7 +6,8 @@ from core_service.app import create_app
 from core_service.api.dependencies import get_request_context, set_auth_deps, TokenVerifier, MembershipRepository
 from contracts.context import RequestContext
 from contracts.auth import Principal, TenantScope, Role, MembershipStatus
-from core_service.domain.audit import AuditWriter, MockAuditRepository
+from tests.support_audit import AuditWriter
+from tests.support_fakes import MockAuditRepository
 from core_service.middleware.errors import ApplicationError
 
 app = create_app()

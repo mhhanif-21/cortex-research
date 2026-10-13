@@ -1,23 +1,17 @@
-"""Self-healing, idempotent seeder for local development and database provisioning.
-
-Usage:
-    python3 -m core_service.seed
-    make seed
-"""
+"""Seeder idempoten yang memulihkan diri untuk pengembangan lokal dan penyediaan database."""
 
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
-from datetime import datetime, time, timezone
+from datetime import time
 from uuid import UUID, uuid4
 
 import asyncpg
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-LOGGER = logging.getLogger("seeder")
+LOGGER = logging.getLogger(__name__)
 
 DEFAULT_CATEGORIES = [
     "Agentic AI",
@@ -39,6 +33,7 @@ DEFAULT_REMINDER_TIME = time(20, 0)
 
 
 def load_env_database_url() -> str:
+    """Memuat URL database dari environment atau berkas .env."""
     url = os.getenv("DATABASE_URL", "").strip()
     if url:
         return url
@@ -54,6 +49,7 @@ def load_env_database_url() -> str:
 
 
 async def seed_database(database_url: str) -> None:
+    """Mengisi database dengan data seed awal yang idempoten."""
     LOGGER.info("Connecting to database...")
     pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
     try:
@@ -183,6 +179,7 @@ async def seed_database(database_url: str) -> None:
 
 
 def main() -> None:
+    """Menjalankan seed database menggunakan URL yang tersedia."""
     db_url = load_env_database_url()
     asyncio.run(seed_database(db_url))
 

@@ -23,7 +23,7 @@ def test_invalid_route_error_has_envelope():
     data = response.json()
     assert "error" in data
     error = data["error"]
-    assert error["code"] == "HTTP_ERROR"
+    assert error["code"] == "http_error"
     assert "Not Found" in error["message"]
     assert "correlation_id" in error
     assert "X-Correlation-ID" in response.headers

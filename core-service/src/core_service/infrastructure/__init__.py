@@ -1,1 +1,1 @@
-"""Infrastructure adapters used to compose the Core runtime."""
+"""Adapter infrastruktur yang dipakai menyusun runtime Core."""

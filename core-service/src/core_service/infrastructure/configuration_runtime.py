@@ -1,4 +1,4 @@
-"""Tenant-safe PostgreSQL runtime for settings configuration."""
+"""Runtime PostgreSQL aman tenant untuk konfigurasi pengaturan."""
 
 from __future__ import annotations
 
@@ -6,6 +6,9 @@ import json
 from datetime import date, datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
+
+from core_service.domain.identifier import parse_uuid
+from core_service.infrastructure.category_catalog_runtime import CategoryCatalogMixin
 
 
 MAX_TOPICS = 30
@@ -20,10 +23,9 @@ class ConfigurationConflictError(ValueError):
 
 
 def _uuid(value: str | UUID) -> UUID:
-    try:
-        return UUID(str(value))
-    except (TypeError, ValueError) as exc:
-        raise ValueError("tenant, user, and category identifiers must be UUIDs") from exc
+    """Mengubah identifier scope konfigurasi menjadi UUID tervalidasi."""
+
+    return parse_uuid(value, error_message="tenant, user, and category identifiers must be UUIDs")
 
 
 def _generation_config(value: dict[str, Any] | None, *, strict: bool = True) -> dict[str, int]:
@@ -47,7 +49,7 @@ def _generation_config(value: dict[str, Any] | None, *, strict: bool = True) -> 
     return {"min_reports": minimum, "max_reports": maximum}
 
 
-class AsyncpgConfigurationRepository:
+class AsyncpgConfigurationRepository(CategoryCatalogMixin):
     """Persist goals, categories, ranks, pins and date-bounded plans."""
 
     def __init__(self, pool: Any) -> None:
@@ -173,6 +175,7 @@ class AsyncpgConfigurationRepository:
         }
 
     async def replace_goal(self, tenant_id: str, user_id: str, text: str, now: datetime | None = None) -> str:
+        """Mengganti teks goal riset pengguna pada penyimpanan konfigurasi."""
         normalized = text.strip()
         if not normalized:
             raise ValueError("goal text is required")
@@ -196,6 +199,7 @@ class AsyncpgConfigurationRepository:
                 return str(goal_id)
 
     async def set_category_state(self, tenant_id: str, user_id: str, category_id: str, *, locked: bool | None = None, archived: bool | None = None) -> None:
+        """Memperbarui status penguncian atau pengarsipan kategori."""
         if locked is None and archived is None:
             raise ValueError("a category state change is required")
         tenant, user, category = _uuid(tenant_id), _uuid(user_id), _uuid(category_id)
@@ -215,6 +219,7 @@ class AsyncpgConfigurationRepository:
             raise LookupError("category is unavailable")
 
     async def replace_topics(self, tenant_id: str, user_id: str, category_ids: list[str]) -> None:
+        """Mengganti daftar topik kategori pengguna pada penyimpanan konfigurasi."""
         if not 1 <= len(category_ids) <= MAX_TOPICS or len(set(category_ids)) != len(category_ids):
             raise ValueError("topics must contain 1..30 unique categories")
         tenant, user = _uuid(tenant_id), _uuid(user_id)
@@ -255,6 +260,7 @@ class AsyncpgConfigurationRepository:
                 await connection.execute("UPDATE topic_slots SET is_active=true, temporary_pin=true WHERE id=$1", slot["id"])
 
     async def create_plan(self, tenant_id: str, user_id: str, start: date, end: date, category_ids: list[str], generation_config: dict[str, Any] | None = None) -> str:
+        """Membuat rencana topik baru pada penyimpanan konfigurasi asyncpg."""
         if start > end:
             raise ValueError("plan start date must not be after end date")
         if not 1 <= len(category_ids) <= MAX_TOPICS or len(set(category_ids)) != len(category_ids):
@@ -318,11 +324,13 @@ _configuration_repo: AsyncpgConfigurationRepository | None = None
 
 
 def set_configuration_repo(repo: AsyncpgConfigurationRepository | None) -> None:
+    """Menetapkan repository konfigurasi yang aktif."""
     global _configuration_repo
     _configuration_repo = repo
 
 
 def get_configuration_repo() -> AsyncpgConfigurationRepository:
+    """Mengambil repository konfigurasi yang aktif."""
     if _configuration_repo is None:
         raise RuntimeError("ConfigurationRepository not configured")
     return _configuration_repo
