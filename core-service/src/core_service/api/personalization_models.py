@@ -1,4 +1,4 @@
-"""Owner-only ONNX upload, activation, and revocation routes for."""
+"""Route owner untuk unggah, aktivasi, dan pencabutan model ONNX privat."""
 
 from __future__ import annotations
 
@@ -13,9 +13,10 @@ from contracts.api.v1.onnx_models import (
     OnnxModelStatus,
     OnnxModelStatusPage,
 )
-from contracts.auth import Role
+from contracts.auth import TenantScope
 from contracts.context import RequestContext
-from core_service.api.dependencies import get_request_context
+from contracts.errors import ErrorCode
+from core_service.api.dependencies import get_request_context, require_owner_tenant
 from core_service.infrastructure.onnx_model_runtime import (
     ModelArtifactConflictError,
     ModelArtifactError,
@@ -28,37 +29,26 @@ from core_service.middleware.errors import ApplicationError
 router = APIRouter(prefix="/v1/personalization-models", tags=["personalization-models"])
 
 
-def _owner_scope(ctx: RequestContext) -> tuple[str, str]:
-    """Resolve scope from the authenticated owner, never from untrusted manifest fields."""
-
-    if not ctx.principal:
-        raise ApplicationError(code="unauthenticated", message="Authentication required", status_code=401)
-    owner = next((scope for scope in ctx.principal.scopes if scope.role is Role.OWNER), None)
-    if owner is None:
-        raise ApplicationError(code="forbidden", message="Owner access is required", status_code=403)
-    return owner.tenant_id, ctx.principal.user_id
-
-
 def _correlation_id(ctx: RequestContext) -> UUID:
-    """Convert the middleware correlation identifier into immutable audit context."""
+    """Mengubah correlation id middleware menjadi UUID audit yang immutable."""
 
     try:
         return UUID(str(ctx.correlation_id))
     except ValueError as exc:
-        raise ApplicationError(code="invalid_request", message="Correlation ID is invalid", status_code=400) from exc
+        raise ApplicationError(code=ErrorCode.BAD_REQUEST, message="Correlation ID is invalid", status_code=400) from exc
 
 
 @router.get("", response_model=OnnxModelStatusPage)
 async def list_personalization_models(
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_owner_tenant),
 ) -> OnnxModelStatusPage:
-    """List only lifecycle metadata for the authenticated owner's model registry."""
+    """Menampilkan hanya metadata lifecycle registry model milik owner tenant aktif."""
 
-    tenant_id, user_id = _owner_scope(ctx)
     return OnnxModelStatusPage(
         items=await get_personalization_model_service().list_statuses(
-            tenant_id=tenant_id,
-            user_id=user_id,
+            tenant_id=scope.tenant_id,
+            user_id=ctx.principal.user_id,
         )
     )
 
@@ -69,24 +59,24 @@ async def upload_personalization_model(
     metrics: str = Form(...),
     artifact: UploadFile = File(...),
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_owner_tenant),
 ) -> OnnxModelStatus:
-    """Quarantine and validate a private ONNX upload for the authenticated owner."""
+    """Mengarantina dan memvalidasi unggahan ONNX privat milik owner terautentikasi."""
 
-    tenant_id, user_id = _owner_scope(ctx)
     try:
         parsed_manifest = OnnxModelManifest.model_validate_json(manifest)
         parsed_metrics = OnnxModelMetrics.model_validate_json(metrics)
         payload = await artifact.read()
         return await get_personalization_model_service().upload(
-            tenant_id=tenant_id, user_id=user_id, manifest=parsed_manifest, metrics=parsed_metrics,
+            tenant_id=scope.tenant_id, user_id=ctx.principal.user_id, manifest=parsed_manifest, metrics=parsed_metrics,
             content_type=artifact.content_type or "", payload=payload, correlation_id=_correlation_id(ctx),
         )
     except ValidationError as exc:
-        raise ApplicationError(code="validation_error", message="Model manifest is invalid", status_code=422) from exc
+        raise ApplicationError(code=ErrorCode.VALIDATION_ERROR, message="Model manifest is invalid", status_code=422) from exc
     except ModelArtifactError as exc:
-        raise ApplicationError(code="validation_error", message=str(exc), status_code=422) from exc
+        raise ApplicationError(code=ErrorCode.VALIDATION_ERROR, message=str(exc), status_code=422) from exc
     except PrivateModelStorageError as exc:
-        raise ApplicationError(code="model_storage_unavailable", message="Private model storage is unavailable", status_code=503) from exc
+        raise ApplicationError(code=ErrorCode.MODEL_STORAGE_UNAVAILABLE, message="Private model storage is unavailable", status_code=503) from exc
 
 
 @router.post("/{artifact_id}/{artifact_version}/activate", response_model=OnnxModelStatus)
@@ -95,21 +85,21 @@ async def activate_personalization_model(
     artifact_version: str,
     expected_previous_assignment_version: int,
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_owner_tenant),
 ) -> OnnxModelStatus:
-    """Health-check and atomically make one validated private model active."""
+    """Health-check lalu mengaktifkan satu model privat owner secara atomik."""
 
-    tenant_id, user_id = _owner_scope(ctx)
     try:
         return await get_personalization_model_service().activate(
-            tenant_id=tenant_id, user_id=user_id, artifact_id=artifact_id, artifact_version=artifact_version,
+            tenant_id=scope.tenant_id, user_id=ctx.principal.user_id, artifact_id=artifact_id, artifact_version=artifact_version,
             expected_version=expected_previous_assignment_version, correlation_id=_correlation_id(ctx),
         )
     except ModelArtifactConflictError as exc:
-        raise ApplicationError(code="conflict", message=str(exc), status_code=409) from exc
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(exc), status_code=409) from exc
     except ModelArtifactError as exc:
-        raise ApplicationError(code="validation_error", message=str(exc), status_code=422) from exc
+        raise ApplicationError(code=ErrorCode.VALIDATION_ERROR, message=str(exc), status_code=422) from exc
     except PrivateModelStorageError as exc:
-        raise ApplicationError(code="model_storage_unavailable", message="Private model storage is unavailable", status_code=503) from exc
+        raise ApplicationError(code=ErrorCode.MODEL_STORAGE_UNAVAILABLE, message="Private model storage is unavailable", status_code=503) from exc
 
 
 @router.post("/{artifact_id}/{artifact_version}/revoke", response_model=OnnxModelStatus)
@@ -117,36 +107,36 @@ async def revoke_personalization_model(
     artifact_id: str,
     artifact_version: str,
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_owner_tenant),
 ) -> OnnxModelStatus:
-    """Revoke one owner-scoped artifact and force scoring callers to their fallback."""
+    """Mencabut satu artefak milik owner dan memaksa pemanggil skoring ke fallback."""
 
-    tenant_id, user_id = _owner_scope(ctx)
     try:
         return await get_personalization_model_service().revoke(
-            tenant_id=tenant_id, user_id=user_id, artifact_id=artifact_id, artifact_version=artifact_version,
+            tenant_id=scope.tenant_id, user_id=ctx.principal.user_id, artifact_id=artifact_id, artifact_version=artifact_version,
             correlation_id=_correlation_id(ctx),
         )
     except ModelArtifactError as exc:
-        raise ApplicationError(code="validation_error", message=str(exc), status_code=422) from exc
+        raise ApplicationError(code=ErrorCode.VALIDATION_ERROR, message=str(exc), status_code=422) from exc
 
 
 @router.post("/rollback", response_model=OnnxModelStatus)
 async def rollback_personalization_model(
     expected_previous_assignment_version: int,
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_owner_tenant),
 ) -> OnnxModelStatus:
-    """Restore the retained predecessor through the same health-checked pointer exchange."""
+    """Memulihkan model pendahulu melalui pertukaran pointer dengan health check."""
 
-    tenant_id, user_id = _owner_scope(ctx)
     try:
         return await get_personalization_model_service().rollback(
-            tenant_id=tenant_id, user_id=user_id, expected_version=expected_previous_assignment_version,
+            tenant_id=scope.tenant_id, user_id=ctx.principal.user_id, expected_version=expected_previous_assignment_version,
             correlation_id=_correlation_id(ctx),
         )
     except ModelArtifactConflictError as exc:
-        raise ApplicationError(code="conflict", message=str(exc), status_code=409) from exc
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(exc), status_code=409) from exc
     except ModelArtifactError as exc:
-        raise ApplicationError(code="validation_error", message=str(exc), status_code=422) from exc
+        raise ApplicationError(code=ErrorCode.VALIDATION_ERROR, message=str(exc), status_code=422) from exc
 
 
 @router.get("/{artifact_id}/{artifact_version}", response_model=OnnxModelStatus)
@@ -154,13 +144,13 @@ async def get_personalization_model_status(
     artifact_id: str,
     artifact_version: str,
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_owner_tenant),
 ) -> OnnxModelStatus:
-    """Read only redacted state for one authenticated owner's artifact."""
+    """Membaca hanya state teredaksi milik owner untuk satu artefak."""
 
-    tenant_id, user_id = _owner_scope(ctx)
     try:
         return await get_personalization_model_service().status(
-            tenant_id=tenant_id, user_id=user_id, artifact_id=artifact_id, artifact_version=artifact_version,
+            tenant_id=scope.tenant_id, user_id=ctx.principal.user_id, artifact_id=artifact_id, artifact_version=artifact_version,
         )
     except ModelArtifactError as exc:
-        raise ApplicationError(code="not_found", message="Model artifact was not found", status_code=404) from exc
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Model artifact was not found", status_code=404) from exc

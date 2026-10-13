@@ -45,6 +45,14 @@ class _Memberships(MembershipRepository):
         )
 
 
+class _InactiveMemberships(MembershipRepository):
+    def get_principal(self, user_id: str) -> Principal:
+        return Principal(
+            user_id=user_id,
+            scopes=[TenantScope(tenant_id=TENANT_ID, role=Role.OWNER, status=MembershipStatus.REVOKED)],
+        )
+
+
 class _ApiRoutes:
     async def get_routes(self, tenant_id: str, user_id: str):
         assert (tenant_id, user_id) == (TENANT_ID, OWNER_ID)
@@ -93,6 +101,16 @@ def test_model_route_api_rejects_guest_and_invalid_route_order(api_client: TestC
         json={"expected_version": 1, "model_order": [GEMINI_MODEL_IDS[0]] * 4},
     )
     assert response.status_code == 422
+
+
+def test_model_route_api_rejects_inactive_owner_membership() -> None:
+    set_auth_deps(_Verifier(), _InactiveMemberships())
+    set_model_route_repo(_ApiRoutes())
+    try:
+        assert TestClient(create_app()).get("/v1/model-routes", headers=_headers("owner")).status_code == 403
+    finally:
+        set_auth_deps(None, None)
+        set_model_route_repo(None)
 
 
 @pytest_asyncio.fixture

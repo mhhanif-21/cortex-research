@@ -1,15 +1,10 @@
-"""Durable owner-scoped model-route persistence for.
-
-Routes are stored as JSONB only after the shared contract validates the
-exact four-model allowlist. Every mutation uses compare-and-swap versioning,
-so two owner sessions cannot silently overwrite one another.
-"""
+"""Persistensi rute model bercakupan owner yang persisten."""
 
 from __future__ import annotations
 
 import json
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from contracts.api.v1.model_routes import (
     GEMINI_MODEL_IDS,
@@ -17,6 +12,7 @@ from contracts.api.v1.model_routes import (
     ModelRoute,
     ModelRoutePatch,
 )
+from core_service.domain.identifier import parse_uuid
 
 
 class ModelRouteConflictError(ValueError):
@@ -24,10 +20,9 @@ class ModelRouteConflictError(ValueError):
 
 
 def _scope(value: str) -> UUID:
-    try:
-        return UUID(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("tenant and user identifiers must be UUIDs") from exc
+    """Mengubah identifier scope model route menjadi UUID tervalidasi."""
+
+    return parse_uuid(value, error_message="tenant and user identifiers must be UUIDs")
 
 
 class AsyncpgModelRouteRepository:
@@ -37,6 +32,7 @@ class AsyncpgModelRouteRepository:
         self._pool = pool
 
     async def get_routes(self, tenant_id: str, user_id: str) -> tuple[ModelRoute, ...]:
+        """Mengambil seluruh rute model pengguna dari database."""
         tenant, user = _scope(tenant_id), _scope(user_id)
         rows = await self._pool.fetch(
             """SELECT route_key, models, version FROM model_routes
@@ -59,6 +55,7 @@ class AsyncpgModelRouteRepository:
     async def patch_route(
         self, tenant_id: str, user_id: str, route_key: str, patch: ModelRoutePatch
     ) -> ModelRoute:
+        """Memperbarui satu rute model pengguna berdasarkan kuncinya."""
         if route_key not in MODEL_ROUTE_KEYS:
             raise ValueError("model route key is not allowlisted")
         tenant, user = _scope(tenant_id), _scope(user_id)
@@ -95,11 +92,13 @@ _model_route_repo: AsyncpgModelRouteRepository | None = None
 
 
 def set_model_route_repo(repo: AsyncpgModelRouteRepository | None) -> None:
+    """Menetapkan repository rute model yang aktif."""
     global _model_route_repo
     _model_route_repo = repo
 
 
 def get_model_route_repo() -> AsyncpgModelRouteRepository:
+    """Mengambil repository rute model yang aktif."""
     if _model_route_repo is None:
         raise RuntimeError("ModelRouteRepository not configured")
     return _model_route_repo

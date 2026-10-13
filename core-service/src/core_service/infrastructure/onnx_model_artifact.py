@@ -1,14 +1,8 @@
-"""Validated ONNX artifact intake primitives and private Storage adapter.
-
-The Core owns authenticated HTTP ingress and delegates no model payload to logs.
-It accepts only ONNX protobuf bytes plus the versioned shared manifest and stores
-the payload in private Supabase Storage.
-"""
+"""Primitif penerimaan artefak ONNX tervalidasi dan adapter Storage privat."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from hashlib import sha256
 import json
 import os
 from typing import Any
@@ -20,6 +14,8 @@ import onnx
 import onnxruntime as ort
 
 from contracts.api.v1.onnx_models import OnnxModelManifest, OnnxModelMetrics
+from contracts.digests import sha256_bytes as _sha256
+from core_service.domain.identifier import parse_uuid
 
 
 MAX_MODEL_BYTES = 256 * 1024 * 1024
@@ -42,6 +38,16 @@ class PrivateModelStorageError(RuntimeError):
     """Raised when private Supabase Storage cannot safely complete an operation."""
 
 
+def _scope_uuid(value: str) -> UUID:
+    """Mengubah identifier scope menjadi UUID dengan error artefak model."""
+
+    return parse_uuid(
+        value,
+        error_message="tenant and user identifiers must be UUIDs",
+        error_type=ModelArtifactError,
+    )
+
+
 @dataclass(frozen=True)
 class StoredModelArtifact:
     """Persisted immutable artifact metadata; never exposes artifact bytes."""
@@ -55,17 +61,6 @@ class StoredModelArtifact:
     manifest: OnnxModelManifest
     metrics: OnnxModelMetrics
     lifecycle_state: str
-
-
-def _uuid(value: str) -> UUID:
-    try:
-        return UUID(value)
-    except (TypeError, ValueError) as exc:
-        raise ModelArtifactError("tenant and user identifiers must be UUIDs") from exc
-
-
-def _sha256(payload: bytes) -> str:
-    return "sha256:" + sha256(payload).hexdigest()
 
 
 def _manifest_hash(manifest: OnnxModelManifest, metrics: OnnxModelMetrics) -> str:

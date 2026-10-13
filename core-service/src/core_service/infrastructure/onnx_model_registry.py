@@ -1,4 +1,4 @@
-"""Durable registry, audit, and atomic active-pointer adapter for ONNX models."""
+"""Registry persisten, audit, dan adapter penunjuk aktif atomik untuk model ONNX."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from contracts.api.v1.onnx_models import OnnxModelManifest, OnnxModelMetrics, On
 from core_service.infrastructure.onnx_model_artifact import (
     _MODEL_STATES,
     _manifest_hash,
-    _uuid,
+    _scope_uuid,
     ModelArtifactConflictError,
     ModelArtifactError,
     StoredModelArtifact,
@@ -29,7 +29,7 @@ class AsyncpgModelArtifactRepository:
     ) -> StoredModelArtifact:
         """Persist immutable quarantine metadata before graph validation can promote it."""
 
-        tenant, user = _uuid(tenant_id), _uuid(user_id)
+        tenant, user = _scope_uuid(tenant_id), _scope_uuid(user_id)
         manifest_hash = _manifest_hash(manifest, metrics)
         async with self._pool.acquire() as conn:
             async with conn.transaction():
@@ -86,7 +86,7 @@ class AsyncpgModelArtifactRepository:
     async def get_artifact(self, *, tenant_id: str, user_id: str, artifact_id: str, artifact_version: str) -> StoredModelArtifact:
         """Return one scoped registry row, never a cross-owner candidate."""
 
-        tenant, user = _uuid(tenant_id), _uuid(user_id)
+        tenant, user = _scope_uuid(tenant_id), _scope_uuid(user_id)
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """SELECT id, object_key, manifest_json, lifecycle_state FROM model_registry
@@ -115,7 +115,7 @@ class AsyncpgModelArtifactRepository:
     async def get_status(self, *, tenant_id: str, user_id: str, artifact_id: str, artifact_version: str) -> OnnxModelStatus:
         """Return redacted lifecycle state without reading model bytes or manifest JSON."""
 
-        tenant, user = _uuid(tenant_id), _uuid(user_id)
+        tenant, user = _scope_uuid(tenant_id), _scope_uuid(user_id)
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """SELECT r.lifecycle_state, a.active, a.version AS assignment_version
@@ -134,7 +134,7 @@ class AsyncpgModelArtifactRepository:
     async def list_statuses(self, *, tenant_id: str, user_id: str) -> list[OnnxModelStatus]:
         """List redacted owner-scoped model lifecycle state without reading bytes."""
 
-        tenant, user = _uuid(tenant_id), _uuid(user_id)
+        tenant, user = _scope_uuid(tenant_id), _scope_uuid(user_id)
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """SELECT r.artifact_id, r.artifact_version, r.lifecycle_state,
@@ -166,7 +166,7 @@ class AsyncpgModelArtifactRepository:
     async def get_rollback_target(self, *, tenant_id: str, user_id: str) -> tuple[str, str, int]:
         """Resolve the active assignment's retained predecessor under one owner scope."""
 
-        tenant, user = _uuid(tenant_id), _uuid(user_id)
+        tenant, user = _scope_uuid(tenant_id), _scope_uuid(user_id)
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """SELECT prior.artifact_id, prior.artifact_version, current.version

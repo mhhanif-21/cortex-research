@@ -1,14 +1,15 @@
-"""Coordinate private ONNX storage, PostgreSQL registry, and lifecycle activation."""
+"""Mengoordinasikan penyimpanan ONNX privat, registry PostgreSQL, dan aktivasi siklus hidup."""
 
 from __future__ import annotations
 
+import asyncio
 from uuid import UUID
 
 from contracts.api.v1.onnx_models import OnnxModelManifest, OnnxModelMetrics, OnnxModelStatus
 from core_service.infrastructure.onnx_model_artifact import (
     MAX_MODEL_BYTES,
+    _scope_uuid,
     _sha256,
-    _uuid,
     ModelArtifactConflictError,
     ModelArtifactError,
     OnnxRuntimeValidator,
@@ -31,7 +32,7 @@ class PersonalizationModelService:
 
         if content_type.split(";", 1)[0].strip().lower() != "application/onnx":
             raise ModelArtifactError("model content type must be application/onnx")
-        tenant, user = _uuid(tenant_id), _uuid(user_id)
+        tenant, user = _scope_uuid(tenant_id), _scope_uuid(user_id)
         if (manifest.tenant_id, manifest.user_id) != (tenant, user):
             raise ModelArtifactError("manifest scope does not match the authenticated owner")
         if len(payload) > MAX_MODEL_BYTES or _sha256(payload) != manifest.sha256 or not payload.startswith(b"\x08"):
@@ -42,7 +43,8 @@ class PersonalizationModelService:
         if artifact.lifecycle_state == "registered":
             return OnnxModelStatus(artifact_id=artifact.artifact_id, artifact_version=artifact.artifact_version, lifecycle_state="registered", active=False)
         try:
-            self._validator.validate(payload, manifest)
+            # Inferensi ONNX Runtime bersifat CPU-bound; jalankan di thread agar event loop HTTP tetap bebas.
+            await asyncio.to_thread(self._validator.validate, payload, manifest)
         except ModelArtifactError:
             await self._repository.mark_validation(artifact, valid=False, correlation_id=correlation_id)
             raise
@@ -53,7 +55,9 @@ class PersonalizationModelService:
         """Health-check a private candidate before atomically switching its pointer."""
 
         artifact = await self._repository.get_artifact(tenant_id=tenant_id, user_id=user_id, artifact_id=artifact_id, artifact_version=artifact_version)
-        self._validator.validate(await self._storage.get(artifact.object_key), artifact.manifest)
+        payload = await self._storage.get(artifact.object_key)
+        # Health-check memuat sesi ONNX Runtime; pindahkan ke thread agar tidak memblokir event loop.
+        await asyncio.to_thread(self._validator.validate, payload, artifact.manifest)
         return await self._repository.activate(artifact, expected_version=expected_version, correlation_id=correlation_id)
 
     async def rollback(self, *, tenant_id: str, user_id: str, expected_version: int, correlation_id: UUID) -> OnnxModelStatus:
