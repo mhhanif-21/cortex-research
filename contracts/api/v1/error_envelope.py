@@ -1,6 +1,4 @@
-"""
-Standard Error Envelope schema and builder.
-"""
+"""Skema dan pembangun amplop kesalahan standar."""
 from typing import Dict, Any, Optional
 from uuid import UUID
 from pydantic import Field
@@ -10,6 +8,7 @@ from contracts.validation import ContractBaseModel
 SENSITIVE_KEYS = {"token", "password", "api_key", "prompt", "secret", "personal_payload"}
 
 class ErrorDetail(ContractBaseModel):
+    """Detail kesalahan tunggal beserta kode, pesan, dan correlation id."""
     code: str
     message: str
     correlation_id: UUID = Field(
@@ -19,6 +18,7 @@ class ErrorDetail(ContractBaseModel):
     details: Dict[str, Any] = Field(default_factory=dict)
 
 class ErrorEnvelope(ContractBaseModel):
+    """Amplop respons kesalahan standar API."""
     error: ErrorDetail
 
 

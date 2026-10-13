@@ -56,6 +56,7 @@ class OnnxModelUploadCommand(ApiContractModel):
 
     @model_validator(mode="after")
     def require_matching_manifest_scope(self) -> "OnnxModelUploadCommand":
+        """Memvalidasi cakupan tenant dan user pada manifest sesuai perintah unggah."""
         if (self.tenant_id, self.user_id) != (self.manifest.tenant_id, self.manifest.user_id):
             raise ValueError("manifest tenant_id and user_id must match the upload scope")
         return self

@@ -7,6 +7,7 @@ beserta label bahasa Inggris yang ditampilkan ke pengguna.
 from __future__ import annotations
 
 from typing import Final
+from uuid import UUID
 
 PIPELINE_VERSION_SOURCE_READTHROUGH = "html_single_paper_v2"
 PIPELINE_VERSION_PROSE_SUMMARY = "prose_summary_v1"
@@ -72,6 +73,16 @@ def pipeline_version_from_business_key(value: str | None) -> str:
     return pipeline_version
 
 
+def paper_id_from_business_key(value: str | None) -> UUID:
+    """Mengekstrak paper id dari business key report dengan versi tervalidasi."""
+
+    pipeline_version_from_business_key(value)
+    try:
+        return UUID(str(value).rsplit(":", 1)[-1])
+    except (TypeError, ValueError) as exc:
+        raise ValueError("business key report memuat paper identifier tidak valid") from exc
+
+
 __all__ = [
     "ADDITIONAL_PIPELINE_VERSIONS",
     "PIPELINE_VERSION_ASPECT_MATRIX",
@@ -85,5 +96,6 @@ __all__ = [
     "SUPPORTED_PIPELINE_VERSIONS",
     "format_label",
     "is_supported_pipeline_version",
+    "paper_id_from_business_key",
     "pipeline_version_from_business_key",
 ]

@@ -1,4 +1,4 @@
-"""Canonical AID-004 intermediate contracts for the report state graph."""
+"""Kontrak antara AID-004 kanonik untuk graf state laporan."""
 
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ def _text(value: str) -> str:
 
 
 class WorkflowProducer(ContractBaseModel):
+    """Mendeskripsikan produsen keluaran node workflow beserta versi prompt dan modelnya."""
+
     node_id: str = Field(min_length=1)
     prompt_id: str = Field(min_length=1)
     prompt_version: str = Field(min_length=1)
@@ -33,6 +35,8 @@ class WorkflowProducer(ContractBaseModel):
 
 
 class WorkflowLineage(ContractBaseModel):
+    """Mencatat jejak hash masukan dan keluaran serta identitas run dan job."""
+
     # JSON provider output carries UUIDs as strings; strict contract validation
     # still requires non-empty identifiers and the graph checks exact equality.
     run_id: str = Field(min_length=36)
@@ -42,6 +46,8 @@ class WorkflowLineage(ContractBaseModel):
 
 
 class WorkflowQuality(ContractBaseModel):
+    """Merangkum status validasi dan grounding beserta daftar kode temuan."""
+
     validation_status: Literal["passed", "failed", "partial"]
     grounding_status: Literal["passed", "failed", "partial"]
     finding_codes: list[str] = Field(default_factory=list)
@@ -61,6 +67,8 @@ class CanonicalWorkflowEnvelope(ContractBaseModel, Generic[_PayloadT]):
 
 
 class ReportSection(ContractBaseModel):
+    """Merepresentasikan satu bagian laporan beserta tipe konten dan referensi bukti."""
+
     section_id: str = Field(min_length=1)
     content_type: Literal["text", "list", "table", "figure"]
     content: str = Field(min_length=1)
@@ -72,6 +80,8 @@ class ReportSection(ContractBaseModel):
 
 
 class OtherSection(ContractBaseModel):
+    """Merepresentasikan bagian laporan tambahan di luar struktur bagian utama."""
+
     content: str = Field(min_length=1)
     evidence_refs: list[str] = Field(default_factory=list)
 
@@ -79,6 +89,8 @@ class OtherSection(ContractBaseModel):
 
 
 class SignalPlan(ContractBaseModel):
+    """Merangkum sinyal inti paper berupa topik, masalah, pendekatan, dan hasil."""
+
     main_topic: str = Field(min_length=1)
     problem_addressed: str = Field(min_length=1)
     approach: str = Field(min_length=1)
@@ -91,6 +103,8 @@ class SignalPlan(ContractBaseModel):
 
 
 class ClassificationInput(ContractBaseModel):
+    """Menampung tag kedua dimensi klasifikasi beserta versi templatnya."""
+
     dimension_1_tags: list[str] = Field(default_factory=list)
     dimension_2_tags: list[str] = Field(default_factory=list)
     template_version: str = Field(min_length=1)
@@ -99,6 +113,8 @@ class ClassificationInput(ContractBaseModel):
 
 
 class ResearchPlanOutput(ContractBaseModel):
+    """Keluaran node rencana riset yang memuat bagian laporan dan rencana sinyal."""
+
     schema_id: Literal["research-plan-output"] = "research-plan-output"
     schema_version: SchemaVersion = "1.0"
     problem_statement: str = Field(min_length=1)
@@ -115,6 +131,8 @@ class ResearchPlanOutput(ContractBaseModel):
 
 
 class SearchKeywordOutput(ContractBaseModel):
+    """Keluaran node pencarian kata kunci yang memuat kata luas dan sempit."""
+
     schema_id: Literal["search-keyword-output"] = "search-keyword-output"
     schema_version: SchemaVersion = "1.0"
     broad_keywords: list[str] = Field(min_length=1, max_length=8)
@@ -124,10 +142,14 @@ class SearchKeywordOutput(ContractBaseModel):
     @field_validator("broad_keywords", "narrow_keywords", "source_evidence_refs", mode="after")
     @classmethod
     def validate_keywords(cls, values: list[str]) -> list[str]:
+        """Memvalidasi setiap kata kunci dan referensi bukti agar tidak kosong."""
+
         return [_text(value) for value in values]
 
 
 class CandidateFilterOutput(ContractBaseModel):
+    """Keluaran penyaringan kandidat beserta status dan alasan keputusannya."""
+
     schema_id: Literal["candidate-filter-output"] = "candidate-filter-output"
     schema_version: SchemaVersion = "1.0"
     candidate_id: str = Field(min_length=1)
@@ -139,6 +161,8 @@ class CandidateFilterOutput(ContractBaseModel):
 
 
 class TradeoffDimension(ContractBaseModel):
+    """Mendeskripsikan satu dimensi perbandingan antara paper utama dan pembanding."""
+
     aspect: str = Field(min_length=1)
     main_paper: str = Field(min_length=1)
     comparator_paper: str = Field(min_length=1)
@@ -150,6 +174,8 @@ class TradeoffDimension(ContractBaseModel):
 
 
 class TradeoffOutput(ContractBaseModel):
+    """Keluaran analisis tradeoff yang memuat keputusan lanjut dan dimensi perbandingan."""
+
     schema_id: Literal["tradeoff-output"] = "tradeoff-output"
     schema_version: SchemaVersion = "1.0"
     candidate_id: str = Field(min_length=1)

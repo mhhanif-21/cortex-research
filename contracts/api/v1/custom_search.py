@@ -6,18 +6,40 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .base import ApiContractModel, CONTRACT_VERSION
 from .report_pipeline import PipelineVersion
 
 
 class CustomSearchRequest(ApiContractModel):
-    """Permintaan pencarian paper sesuai satu kategori arXiv."""
+    """Permintaan pencarian untuk satu atau lebih kategori arxiv dipisah koma."""
 
     contract_version: Literal["core.v1"] = CONTRACT_VERSION
-    category_key: str = Field(min_length=1, max_length=64)
+    category_key: str | None = Field(default=None, min_length=1, max_length=512)
     max_results: int = Field(ge=1, le=10, default=10)
+
+    @model_validator(mode="after")
+    def require_category(self) -> "CustomSearchRequest":
+        """Memvalidasi category_key wajib terisi dan tidak memiliki segmen kosong."""
+        if self.category_key is None or not self.category_key.strip():
+            raise ValueError("category_key is required")
+        segments = [part.strip() for part in self.category_key.split(",")]
+        if any(not segment for segment in segments):
+            raise ValueError("category_key must not contain empty segments")
+        return self
+
+    def resolved_category_keys(self) -> list[str]:
+        """Mengurai kategori menjadi daftar key unik dengan urutan asli."""
+        keys = [part.strip() for part in (self.category_key or "").split(",") if part.strip()]
+        return list(dict.fromkeys(keys))
+
+
+class CustomSearchCategory(ApiContractModel):
+    """Satu kategori terpilih beserta nama tampilannya pada satu sesi pencarian."""
+
+    category_key: str
+    category_name: str
 
 
 class CustomSearchCandidate(ApiContractModel):
@@ -41,6 +63,7 @@ class CustomSearchResponse(ApiContractModel):
     session_id: UUID
     category_key: str
     category_name: str
+    categories: list[CustomSearchCategory] = Field(default_factory=list)
     candidates: list[CustomSearchCandidate]
     total_found: int
     total_excluded: int

@@ -1,4 +1,4 @@
-"""Public, versioned API contracts for the HTML single-paper report pipeline."""
+"""Kontrak API publik berversi untuk pipeline laporan satu paper HTML."""
 
 from __future__ import annotations
 
@@ -85,7 +85,14 @@ class ReportArtifactRead(_PublicApiContract):
     html_content: str | None = None
     rendered_html_hash: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     signal: dict[str, object] = Field(default_factory=dict)
+    rating: int | None = Field(default=None, ge=1, le=10)
     generated_at: datetime
+
+
+class RatingRequest(_PublicApiContract):
+    """Body JSON kanonik untuk penilaian laporan pada rentang 1 sampai 10."""
+
+    score: int = Field(ge=1, le=10)
 
 
 class ReportListItem(_PublicApiContract):
@@ -114,12 +121,30 @@ class ReportPage(_PublicApiContract):
     next_cursor: str | None = None
 
 
+class ReportFormatItem(_PublicApiContract):
+    """Format laporan tersimpan yang dapat dibuka oleh pemilik paper."""
+
+    report_id: UUID
+    pipeline_version: PipelineVersion
+    format_label: str
+    generated_at: datetime
+
+
+class ReportFormats(_PublicApiContract):
+    """Daftar format selesai untuk satu paper dalam scope pemanggil."""
+
+    items: list[ReportFormatItem]
+
+
 __all__ = [
     "PIPELINE_VERSION_HTML_SINGLE_PAPER_V2",
     "PipelineVersion",
+    "RatingRequest",
     "ReportArtifactRead",
     "ReportGenerateRequest",
     "ReportGenerationSubmission",
+    "ReportFormatItem",
+    "ReportFormats",
     "ReportListItem",
     "ReportPage",
     "ReportJobStatus",

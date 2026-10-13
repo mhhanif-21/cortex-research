@@ -6,7 +6,7 @@ Provides the standard RequestContext and related primitives used
 to propagate tracking, idempotency, and actor metadata safely 
 across application layers.
 """
-from typing import Optional, Any
+from typing import Optional
 from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 from .auth import Principal
@@ -44,6 +44,7 @@ class RequestContext(BaseModel):
     def validate_idempotency_key(cls, v: str) -> str:
         # Pydantic's min_length/max_length handles length validation before validators.
         # We add explicit strip logic to prevent whitespace-only padding.
+        """Memvalidasi panjang kunci idempotensi setelah pemangkasan spasi."""
         v_stripped = v.strip()
         if len(v_stripped) < 16 or len(v_stripped) > 128:
             raise ValueError("Idempotency key must be between 16 and 128 characters after stripping.")

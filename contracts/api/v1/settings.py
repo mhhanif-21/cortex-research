@@ -1,9 +1,12 @@
+"""Skema kontrak pengaturan pengguna, kategori, dan topik riset."""
+
 from datetime import date
 from typing import Optional, Dict, Any
 from uuid import UUID
 from pydantic import BaseModel, Field
 
 class UserSettings(BaseModel):
+    """Pengaturan pengguna beserta jadwal fetch, notifikasi, dan konfigurasi generasi."""
     timezone: str = Field(..., description="User's timezone string, e.g. UTC or Asia/Jakarta")
     fetch_time: str = Field(..., description="Time to fetch papers, e.g. 08:00")
     notification_time: str = Field(..., description="Time to send notification, e.g. 09:00")
@@ -13,6 +16,7 @@ class UserSettings(BaseModel):
     version: Optional[int] = Field(default=None, description="Concurrency version")
 
 class UserSettingsPatch(BaseModel):
+    """Patch parsial pengaturan pengguna."""
     timezone: Optional[str] = None
     fetch_time: Optional[str] = None
     notification_time: Optional[str] = None
@@ -23,10 +27,12 @@ class UserSettingsPatch(BaseModel):
 
 
 class GoalReplace(BaseModel):
+    """Permintaan penggantian teks goal riset pengguna."""
     goal_text: str = Field(min_length=1, max_length=4000)
 
 
 class CategoryStatePatch(BaseModel):
+    """Patch status kategori untuk penguncian atau pengarsipan."""
     is_locked: Optional[bool] = None
     archived: Optional[bool] = None
 
@@ -92,10 +98,41 @@ class ConfigurationSnapshot(BaseModel):
 
 
 class TopicReplace(BaseModel):
+    """Permintaan penggantian daftar topik kategori pengguna."""
     category_ids: list[str] = Field(min_length=1, max_length=30)
 
 
+class CategoryCatalogSubcategory(BaseModel):
+    """Satu subkategori sistem pada katalog dua tingkat."""
+
+    key: str
+    name: str
+    arxiv_category: str
+
+
+class CategoryCatalogGroup(BaseModel):
+    """Kategori induk sistem beserta seluruh subkategorinya."""
+
+    key: str
+    name: str
+    subcategories: list[CategoryCatalogSubcategory]
+
+
+class CategoryCatalog(BaseModel):
+    """Katalog kategori sistem dua tingkat dengan asal sumbernya."""
+
+    source: str
+    groups: list[CategoryCatalogGroup]
+
+
+class CategorySelectionReplace(BaseModel):
+    """Pilihan subkategori sistem yang menggantikan seluruh slot aktif harian."""
+
+    subcategory_keys: list[str] = Field(min_length=1, max_length=10)
+
+
 class TopicPlanCreate(BaseModel):
+    """Permintaan pembuatan rencana topik untuk rentang tanggal tertentu."""
     start_date: date
     end_date: date
     category_ids: list[str] = Field(min_length=1, max_length=30)

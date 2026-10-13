@@ -1,9 +1,4 @@
-"""Shared fail-closed checks for production adapter composition.
-
-The guard deliberately validates adapter *configuration* before a Core or
-Worker production process opens a provider or repository. Tests may inject
-doubles through their ports, but production configuration cannot select one.
-"""
+"""Pemeriksaan fail-closed bersama untuk komposisi adapter produksi."""
 
 from __future__ import annotations
 

@@ -24,6 +24,7 @@ class InactivityDecision(ApiContractModel):
 
     @model_validator(mode="after")
     def require_consistent_inactivity_result(self) -> "InactivityDecision":
+        """Memvalidasi is_inactive konsisten dengan jumlah keputusan triage."""
         if self.is_inactive != (self.triage_decision_count == 0):
             raise ValueError("is_inactive must equal triage_decision_count == 0")
         return self

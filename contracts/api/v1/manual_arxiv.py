@@ -26,6 +26,7 @@ class ManualArxivSubmission(ApiContractModel):
     @field_validator("arxiv_input")
     @classmethod
     def require_arxiv_identifier_or_url(cls, value: str) -> str:
+        """Memvalidasi dan membersihkan identifier atau url arxiv pada pengajuan."""
         normalized = value.strip()
         is_identifier = re.fullmatch(r"\d{4}\.\d{4,5}(?:v\d+)?", normalized) is not None
         is_url = re.fullmatch(
@@ -48,6 +49,7 @@ class ManualArxivRequest(ApiContractModel):
     @field_validator("arxiv_input")
     @classmethod
     def require_arxiv_identifier_or_url(cls, value: str) -> str:
+        """Memvalidasi dan membersihkan identifier atau url arxiv pada permintaan."""
         normalized = value.strip()
         if "?" in normalized:
             normalized = normalized.split("?", 1)[0]
@@ -70,6 +72,7 @@ class ManualArxivPreviewRequest(ApiContractModel):
     @field_validator("arxiv_input")
     @classmethod
     def require_arxiv_identifier_or_url(cls, value: str) -> str:
+        """Memvalidasi dan membersihkan identifier atau url arxiv pada pratinjau."""
         normalized = value.strip()
         if "?" in normalized:
             normalized = normalized.split("?", 1)[0]
@@ -82,19 +85,31 @@ class ManualArxivPreviewRequest(ApiContractModel):
         return normalized
 
 
+class ManualArxivVersionOption(ApiContractModel):
+    """Satu revisi arXiv yang dapat dipilih pengguna pada pratinjau manual."""
+
+    revision: str = Field(pattern=r"^v[0-9]+$")
+    is_resolved: bool = False
+
+
 class ManualArxivPreviewResponse(ApiContractModel):
-    """Pratinjau metadata aman dengan ketersediaan sumber HTML dan status duplikat."""
+    """Pratinjau metadata aman dengan terjemahan, daftar versi, dan status duplikat."""
 
     identifier: str
     revision: str
     title: str
     authors: list[str]
     abstract_en: str
+    abstract_id: str | None = None
+    translation_status: Literal[
+        "azure_translate", "translation_pending", "translation_unavailable"
+    ] | None = None
+    version_options: list[ManualArxivVersionOption] = Field(default_factory=list)
     published_at: datetime
     withdrawn: bool
     has_html_source: bool
     source_mode: Literal["native_arxiv_html", "ar5iv_html"] | None = None
-    existing_status: Literal["none", "ready", "processing", "deferred"] = "none"
+    existing_status: Literal["none", "ready", "processing", "deferred", "excluded"] = "none"
     report_id: UUID | None = None
     paper_id: UUID | None = None
     job_id: UUID | None = None

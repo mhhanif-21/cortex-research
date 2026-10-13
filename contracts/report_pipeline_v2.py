@@ -1,10 +1,4 @@
-"""Structured contracts for the HTML-only single-paper report pipeline.
-
-These contracts are intentionally separate from the legacy report workflow.
-They define data the model may return and safe provider lineage only; the
-deterministic materializer, graph, persistence, and renderer live elsewhere.
-This module is the public facade aggregating the v2 contract groups.
-"""
+"""Kontrak terstruktur untuk pipeline laporan satu paper berbasis HTML."""
 
 from __future__ import annotations
 

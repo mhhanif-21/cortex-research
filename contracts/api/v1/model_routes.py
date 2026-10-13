@@ -64,6 +64,7 @@ class ModelRoute(ApiContractModel):
     def require_distinct_allowlisted_models(
         cls, value: tuple[GeminiModelId, GeminiModelId, GeminiModelId, GeminiModelId]
     ) -> tuple[GeminiModelId, GeminiModelId, GeminiModelId, GeminiModelId]:
+        """Memvalidasi urutan model memuat setiap model terizinkan tepat sekali."""
         if len(set(value)) != 4 or set(value) != set(GEMINI_MODEL_IDS):
             raise ValueError("model_order must contain each allowlisted model exactly once")
         return value
@@ -80,6 +81,7 @@ class ModelRoutePatch(ApiContractModel):
     def require_distinct_allowlisted_models(
         cls, value: tuple[GeminiModelId, GeminiModelId, GeminiModelId, GeminiModelId]
     ) -> tuple[GeminiModelId, GeminiModelId, GeminiModelId, GeminiModelId]:
+        """Memvalidasi urutan model patch memuat setiap model terizinkan tepat sekali."""
         if len(set(value)) != 4 or set(value) != set(GEMINI_MODEL_IDS):
             raise ValueError("model_order must contain each allowlisted model exactly once")
         return value
@@ -94,6 +96,7 @@ class ModelRouteSet(ApiContractModel):
     @field_validator("routes")
     @classmethod
     def require_exact_route_keys(cls, value: tuple[ModelRoute, ...]) -> tuple[ModelRoute, ...]:
+        """Memvalidasi kumpulan rute memuat setiap kunci rute tepat sekali."""
         route_keys = tuple(route.route_key for route in value)
         if len(route_keys) != len(MODEL_ROUTE_KEYS) or set(route_keys) != set(MODEL_ROUTE_KEYS):
             raise ValueError("routes must contain every route key exactly once")
@@ -123,6 +126,7 @@ class ModelRouteFallbackDecision(ApiContractModel):
 
     @model_validator(mode="after")
     def require_typed_fallback_policy(self) -> "ModelRouteFallbackDecision":
+        """Memvalidasi kebijakan fallback selaras dengan jenis kegagalannya."""
         retryable = {
             "timeout", "http_408", "http_429", "http_5xx",
             "truncated_output", "invalid_json", "schema_invalid",

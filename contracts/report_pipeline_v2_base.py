@@ -1,4 +1,4 @@
-"""Shared types and validation helpers for the v2 report pipeline contracts."""
+"""Tipe bersama dan helper validasi untuk kontrak pipeline laporan v2."""
 
 from __future__ import annotations
 

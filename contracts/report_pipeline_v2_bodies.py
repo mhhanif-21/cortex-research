@@ -1,4 +1,4 @@
-"""Section body contracts for the v2 report writer stage."""
+"""Kontrak badan bagian untuk tahap penulis laporan v2."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Quality evaluation contracts for the v2 report pipeline."""
+"""Kontrak evaluasi kualitas untuk pipeline laporan v2."""
 
 from __future__ import annotations
 

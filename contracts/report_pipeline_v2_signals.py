@@ -1,4 +1,4 @@
-"""Signal and run-summary contracts for the v2 report pipeline."""
+"""Kontrak sinyal dan ringkasan run untuk pipeline laporan v2."""
 
 from __future__ import annotations
 

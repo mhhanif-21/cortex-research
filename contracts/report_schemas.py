@@ -1,15 +1,7 @@
-"""
-Versioned structured-output contracts for the report workflow.
-
-This module is shared by Core and Compute Worker. It contains schemas only:
-provider clients, persistence, and quality-gate policy remain outside the
-contracts package. Technical identifiers stay English while report content may
-be Indonesian, as required by AID-004/AID-005 and BIZ-015.
-"""
+"""Kontrak keluaran terstruktur berversi untuk alur report."""
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Literal, Optional
 from uuid import UUID
 

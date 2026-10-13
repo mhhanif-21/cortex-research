@@ -1,6 +1,4 @@
-"""
-Authentication and Authorization domain models.
-"""
+"""Model domain autentikasi dan otorisasi."""
 from enum import Enum
 from typing import List, Optional
 from pydantic import BaseModel, Field
@@ -8,29 +6,35 @@ from pydantic import BaseModel, Field
 from .exceptions import ForbiddenError
 
 class Role(str, Enum):
+    """Peran pengguna pada sebuah tenant."""
     OWNER = "owner"
     GUEST = "guest"
     
     def satisfies(self, required: "Role") -> bool:
+        """Memeriksa apakah peran memenuhi peran yang dibutuhkan."""
         if required == Role.GUEST:
             return True # owner and guest satisfy guest
         return self == required # if required is owner, only owner satisfies
 
 class MembershipStatus(str, Enum):
+    """Status keanggotaan pengguna pada sebuah tenant."""
     ACTIVE = "active"
     REVOKED = "revoked"
     PENDING = "pending"
 
 class TenantScope(BaseModel):
+    """Cakupan tenant beserta peran dan status keanggotaan."""
     tenant_id: str
     role: Role
     status: MembershipStatus
 
 class Principal(BaseModel):
+    """Identitas pengguna beserta cakupan tenant yang dimilikinya."""
     user_id: str
     scopes: List[TenantScope] = Field(default_factory=list)
     
     def get_tenant_scope(self, tenant_id: str) -> Optional[TenantScope]:
+        """Mengambil cakupan tenant pengguna berdasarkan id tenant."""
         for scope in self.scopes:
             if scope.tenant_id == tenant_id:
                 return scope

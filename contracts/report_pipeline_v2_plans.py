@@ -1,4 +1,4 @@
-"""Content and structure plan contracts for the v2 report pipeline."""
+"""Kontrak rencana konten dan struktur untuk pipeline laporan v2."""
 
 from __future__ import annotations
 

@@ -2,7 +2,7 @@
 Validation helper conventions.
 Provides a base model for all structured output and API schemas.
 """
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 class ContractBaseModel(BaseModel):
     """

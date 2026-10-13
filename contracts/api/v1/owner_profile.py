@@ -40,6 +40,7 @@ class OwnerProfileSeedManifest(ApiContractModel):
 
     @model_validator(mode="after")
     def require_owner_seed_shape(self) -> "OwnerProfileSeedManifest":
+        """Memvalidasi bentuk manifest seed sesuai nilai yang disetujui owner."""
         if self.research_goal != OWNER_RESEARCH_GOAL:
             raise ValueError("research_goal must match the owner-approved value")
         if self.categories != OWNER_CATEGORY_NAMES:
