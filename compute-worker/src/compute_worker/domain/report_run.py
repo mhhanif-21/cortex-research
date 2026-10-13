@@ -22,7 +22,6 @@ from __future__ import annotations
 from compute_worker.domain.report_budget import ReportBudget
 from compute_worker.domain.report_run_entity import ReportRun
 from compute_worker.domain.report_run_types import (
-    _TERMINAL_STATUSES,
     ATTEMPT_TIMEOUT_MINUTES,
     HARD_CALL_CAP,
     MAX_REPAIR_CYCLES,

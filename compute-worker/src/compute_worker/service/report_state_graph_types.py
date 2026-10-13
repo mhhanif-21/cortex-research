@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
 import re
 from typing import Callable, Optional
-from uuid import UUID
 
 from contracts.report_schemas import (
     CompressedSignalOutput,
@@ -54,6 +52,7 @@ class StateEvent:
 
 @dataclass(frozen=True)
 class ReportGraphResult:
+    """Hasil eksekusi graf state laporan beserta peristiwa dan draf keluarannya."""
     status: str
     call_count: int
     events: tuple[StateEvent, ...]

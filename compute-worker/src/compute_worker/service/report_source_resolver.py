@@ -1,13 +1,13 @@
-"""Resolve report inputs from the private T06 source boundary."""
+"""Meresolusi masukan laporan dari batas sumber T06 privat."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
 from contracts.report_schemas import EvidenceReference
+from compute_worker.domain.digests import sha256_text as _sha256
 from compute_worker.domain.private_artifact import PrivateArtifactError, PrivateArtifactStore
 
 
@@ -17,6 +17,7 @@ class ReportSourceResolutionError(ValueError):
 
 @dataclass(frozen=True)
 class ComparatorSource:
+    """Sumber teks pembanding beserta referensi buktinya."""
     candidate_id: str
     source_id: str
     text: str
@@ -25,6 +26,7 @@ class ComparatorSource:
 
 @dataclass(frozen=True)
 class ReportSourceBundle:
+    """Kumpulan sumber laporan beserta metadata revisi dan hash-nya."""
     source_ref: str
     source_id: str
     revision: str
@@ -33,10 +35,6 @@ class ReportSourceBundle:
     metadata_text: str
     evidence_refs: tuple[EvidenceReference, ...]
     comparators: Mapping[str, ComparatorSource]
-
-
-def _sha256(value: str) -> str:
-    return f"sha256:{hashlib.sha256(value.encode('utf-8')).hexdigest()}"
 
 
 def _evidence_for_text(source_id: str, text: str, *, prefix: str) -> tuple[EvidenceReference, ...]:
@@ -66,6 +64,7 @@ class PrivateReportSourceResolver:
         self._artifact_store = artifact_store
 
     def resolve(self, provenance_ref: str, *, candidate_ids: Sequence[str] = ()) -> ReportSourceBundle:
+        """Meresolusi bundle sumber laporan dari manifest penyimpanan privat."""
         try:
             manifest = json.loads(self._artifact_store.read(provenance_ref).decode("utf-8"))
         except (PrivateArtifactError, UnicodeDecodeError, json.JSONDecodeError) as exc:

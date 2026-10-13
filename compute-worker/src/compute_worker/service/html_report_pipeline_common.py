@@ -9,7 +9,6 @@ from contracts.report_pipeline_v2 import (
     ContentPlanOutput,
     PipelineRunSummary,
     PipelineStage,
-    ProviderAttemptArtifact,
     QualityFindingV2,
     QualityResultOutput,
     ResearchSignalOutput,
@@ -23,14 +22,13 @@ from compute_worker.service.gemini_stage_fallback import (
     GeminiProviderBudgetExceededError,
     GeminiProviderExhaustedError,
     GeminiProviderFatalError,
-    GeminiRequestInvalidError,
 )
 from compute_worker.service.html_paper_normalizer import NormalizedPaper
 from compute_worker.service.report_materializer import CanonicalMarkdownReport
 from compute_worker.service.safe_report_renderer import RenderedHtmlReport
 
 
-LOGGER = logging.getLogger("compute_worker.service.html_report_pipeline")
+LOGGER = logging.getLogger(__name__)
 
 PIPELINE_V2_STAGES: tuple[PipelineStage, ...] = (
     "1a_content_plan",

@@ -1,9 +1,4 @@
-"""Immutable, fail-closed checkpoints for ``html_single_paper_v2`` only.
-
-This format intentionally has no decoder for the legacy report graph state.
-Keeping the formats distinct prevents a retry from resuming a different graph
-or a changed normalized source under the same job lease.
-"""
+"""Checkpoint immutable dan fail-closed khusus untuk pipeline laporan v2."""
 
 from __future__ import annotations
 
@@ -76,21 +71,25 @@ class V2ReportCheckpoint:
         }
 
     def compute_hash(self) -> str:
+        """Menghitung hash kanonik atas payload checkpoint laporan."""
         canonical = json.dumps(
             self.payload_for_hash(), ensure_ascii=False, sort_keys=True, separators=(",", ":")
         )
         return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     def is_hash_valid(self) -> bool:
+        """Memeriksa apakah hash checkpoint cocok dengan payload-nya."""
         return self.checkpoint_hash == self.compute_hash()
 
     def to_dict(self) -> dict[str, object]:
+        """Mengubah checkpoint menjadi dictionary beserta hash-nya."""
         payload = self.payload_for_hash()
         payload["checkpoint_hash"] = self.checkpoint_hash
         return payload
 
 
 class V2CheckpointStore(Protocol):
+    """Antarmuka penyimpanan checkpoint laporan v2."""
     async def load(self, checkpoint_ref: str) -> V2ReportCheckpoint:
         """Load an immutable v2 checkpoint or fail closed."""
 

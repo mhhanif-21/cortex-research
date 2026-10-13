@@ -1,9 +1,4 @@
-"""Deterministic normalization for trusted Native/ar5iv full-text HTML.
-
-The acquirer owns network policy. This module treats the resulting HTML as
-untrusted inert data and produces source-grounded structure for later report
-planning. It does not call an LLM, fetch assets, render HTML, or persist data.
-"""
+"""Normalisasi deterministik untuk full-text HTML Native/ar5iv terpercaya."""
 
 from __future__ import annotations
 
@@ -27,6 +22,7 @@ class HtmlPaperNormalizer:
     """Convert an acquired full-text source into a deterministic source model."""
 
     def normalize(self, source: AcquiredHtmlSource) -> NormalizedPaper:
+        """Menormalkan sumber HTML menjadi struktur paper yang siap diproses."""
         if not source.html.strip():
             raise HtmlNormalizationError("acquired HTML source is empty")
 

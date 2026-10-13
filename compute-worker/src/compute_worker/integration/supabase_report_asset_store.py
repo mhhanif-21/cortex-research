@@ -1,9 +1,4 @@
-"""Production Supabase Storage adapter for private PDF figure bytes.
-
-Objects are uploaded under immutable hash-addressed keys.  The Worker never
-returns the Storage URL and refuses to start this adapter without its explicit
-service credential boundary.
-"""
+"""Adapter Supabase Storage produksi untuk byte gambar PDF privat."""
 
 from __future__ import annotations
 

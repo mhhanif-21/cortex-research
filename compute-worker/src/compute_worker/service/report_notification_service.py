@@ -1,10 +1,4 @@
-"""Post-commit report notification orchestration.
-
-This module separates paper identity lookup from event construction and push
-delivery.  Callers invoke it only after the source job transaction commits;
-delivery or context failures are allowed to be handled by the caller without
-changing the already-recorded report/job outcome.
-"""
+"""Orkestrasi notifikasi laporan setelah commit."""
 
 from __future__ import annotations
 

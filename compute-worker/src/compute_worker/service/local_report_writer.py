@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 from uuid import UUID
 
+from compute_worker.domain.digests import sha256_bytes as _sha256_bytes
 from compute_worker.domain.private_artifact import (
     PrivateArtifactError,
     PrivateArtifactRecord,
@@ -326,7 +326,3 @@ class LocalReportOutcomeWriter:
 
 def _canonical_json(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-
-
-def _sha256_bytes(value: bytes) -> str:
-    return f"sha256:{hashlib.sha256(value).hexdigest()}"

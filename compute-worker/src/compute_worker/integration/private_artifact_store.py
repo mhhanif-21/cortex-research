@@ -1,4 +1,4 @@
-"""Local private artifact adapter for the Docker construction boundary."""
+"""Adapter artefak privat lokal untuk batas konstruksi Docker."""
 
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ class FilesystemPrivateArtifactStore(PrivateArtifactStore):
 
     @classmethod
     def from_environment(cls) -> "FilesystemPrivateArtifactStore":
+        """Membangun penyimpanan artefak privat filesystem dari environment."""
         return cls(os.getenv("PRIVATE_ARTIFACT_DIR", DEFAULT_PRIVATE_ARTIFACT_ROOT))
 
     def put_immutable(
@@ -42,6 +43,7 @@ class FilesystemPrivateArtifactStore(PrivateArtifactStore):
         content_type: str,
         metadata: dict[str, str],
     ) -> PrivateArtifactRecord:
+        """Menyimpan artefak privat sekali tulis dengan verifikasi hash."""
         normalized_key = self._validate_key(key)
         if not isinstance(payload, bytes) or not payload:
             raise PrivateArtifactError("private artifact payload must be non-empty bytes")
@@ -84,6 +86,7 @@ class FilesystemPrivateArtifactStore(PrivateArtifactStore):
         )
 
     def read(self, ref: str) -> bytes:
+        """Membaca kembali artefak privat berdasarkan referensinya."""
         normalized_key = self._key_from_ref(ref)
         path = self._root / Path(*PurePosixPath(normalized_key).parts)
         if not path.is_file():
@@ -135,6 +138,7 @@ class InMemoryPrivateArtifactStore(PrivateArtifactStore):
         content_type: str,
         metadata: dict[str, str],
     ) -> PrivateArtifactRecord:
+        """Menyimpan artefak privat di memori secara immutable dengan verifikasi hash."""
         normalized_key = FilesystemPrivateArtifactStore._validate_key(key)
         if not payload:
             raise PrivateArtifactError("private artifact payload must be non-empty bytes")
@@ -153,6 +157,7 @@ class InMemoryPrivateArtifactStore(PrivateArtifactStore):
         )
 
     def read(self, ref: str) -> bytes:
+        """Membaca artefak privat dari penyimpanan memori berdasarkan referensinya."""
         if ref not in self._objects:
             raise PrivateArtifactError("private artifact was not found")
         return self._objects[ref]

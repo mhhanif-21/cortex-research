@@ -1,8 +1,4 @@
-"""Deterministic Markdown materializer for ``html_single_paper_v2``.
-
-The model never generates headings, document Markdown, or visual markers. This
-module owns those presentation invariants from the normalized source outline.
-"""
+"""Materializer Markdown deterministik untuk pipeline laporan v2."""
 
 from __future__ import annotations
 

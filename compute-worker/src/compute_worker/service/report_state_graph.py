@@ -1,4 +1,4 @@
-"""Bounded Gemini-backed report state graph for."""
+"""Graf state laporan berbasis Gemini yang terbatas."""
 
 from __future__ import annotations
 
@@ -16,20 +16,12 @@ from compute_worker.service.report_state_graph_execute import (
 )
 from compute_worker.service.report_state_graph_parsing import (
     _ReportStateGraphParsingMixin,
-    _apply_content_quality_gate,
 )
 from compute_worker.service.report_state_graph_types import (
     HARD_CALL_CAP,
-    MAX_FILTER_CALLS,
-    MAX_REPAIR_CYCLES,
     MAX_RETRIES_PER_CALL,
-    MAX_TRADEOFF_CALLS,
-    CheckpointRecorder,
     ReportGraphResult,
     StateEvent,
-    ValidationRecorder,
-    _DELIMITER_RE,
-    _GraphState,
 )
 
 
@@ -49,6 +41,7 @@ class RealReportJobHandler:
         self._source_resolver = source_resolver
 
     async def handle(self, job: Any, context: Any) -> Any:
+        """Menangani job laporan nyata melalui graf state generasi laporan."""
         from compute_worker.domain.job import JobOutcome
 
         source_ref = job.business_key if str(job.business_key or "").startswith("private://") else None

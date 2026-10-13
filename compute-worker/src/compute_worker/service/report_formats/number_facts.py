@@ -15,6 +15,10 @@ from compute_worker.service.report_formats.errors import (
     SchemaValidationError,
 )
 from compute_worker.service.report_formats.schema import schema_array, schema_object
+from compute_worker.service.report_formats.validation import (
+    require_mapping as _require_mapping,
+    require_text as _require_text,
+)
 
 PIPELINE_VERSION = "number_facts_v1"
 FORMAT_ID = PIPELINE_VERSION
@@ -89,18 +93,6 @@ SECTION_SCHEMA = schema_object(
     ["heading", "headers", "rows"],
 )
 SECTIONS_SCHEMA = schema_object({"sections": schema_array(SECTION_SCHEMA)}, ["sections"])
-
-
-def _require_mapping(payload: Any, label: str) -> Mapping[str, Any]:
-    if not isinstance(payload, Mapping):
-        raise SchemaValidationError(f"{label} harus berupa object JSON")
-    return payload
-
-
-def _require_text(value: Any, label: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise SchemaValidationError(f"{label} harus string tidak kosong")
-    return " ".join(value.split())
 
 
 def validate_rules(payload: Any) -> dict[str, Any]:

@@ -1,4 +1,4 @@
-"""Worker handler and composition factory for ``report_generation_v2``."""
+"""Handler worker dan pabrik komposisi untuk report_generation_v2."""
 
 from __future__ import annotations
 
@@ -12,11 +12,9 @@ from contracts.report_formats import (
     PIPELINE_VERSION_SOURCE_READTHROUGH,
     pipeline_version_from_business_key,
 )
-from compute_worker.integration.gemini_stage_transport import (
-    configured_gemini_stage_transport,
-)
 from compute_worker.service.report_formats.errors import ReportFormatError
 from compute_worker.service.report_formats.execution import FormatReportExecutionService
+from compute_worker.service.runtime_settings import read_positive_int as _read_positive_int
 from compute_worker.service.report_formats.persistence import AsyncpgFormatArtifactWriter
 from compute_worker.integration.v2_report_source import (
     AsyncpgV2NormalizedPaperLoader,
@@ -25,15 +23,10 @@ from compute_worker.integration.v2_report_source import (
 )
 from compute_worker.integration.supabase_report_asset_store import SupabasePrivateReportAssetStore
 from compute_worker.integration.arxiv_html_acquirer import FullTextHtmlUnavailableError
-from compute_worker.service.gemini_stage_fallback import (
-    DEFAULT_MAX_INPUT_CHARACTERS,
-    DEFAULT_PROVIDER_REQUEST_CAP,
-    ProviderRequestBudget,
-)
+from compute_worker.service.gemini_stage_fallback import DEFAULT_MAX_INPUT_CHARACTERS
 from compute_worker.service.gemini_route_router import (
-    AsyncpgLlmRouteLedger,
-    AsyncpgModelRouteResolver,
-    GeminiRouteRouter,
+    build_gemini_route_router,
+    gemini_live_approved,
 )
 from compute_worker.service.html_report_pipeline import HtmlSinglePaperReportGraph
 from compute_worker.service.html_paper_normalizer import HtmlNormalizationError
@@ -83,7 +76,8 @@ class V2ReportJobHandler(JobHandler):
             pipeline_version = pipeline_version_from_business_key(job.business_key)
             if pipeline_version == PIPELINE_VERSION_SOURCE_READTHROUGH:
                 return await service.handle(job, context)
-            assert self._format_service is not None
+            if self._format_service is None:
+                raise V2ArtifactStateError("format report service is not configured")
             return await self._format_service.handle(job, context)
         except V2ReportAlreadyCommittedError:
             LOGGER.warning(
@@ -157,15 +151,10 @@ class V2ReportJobHandler(JobHandler):
         if self._service is None:
             pool = await self._pool_provider()
             self._notification_adapter = AsyncpgV2ReportNotificationAdapter(pool)
-            provider = GeminiRouteRouter(
-                resolver=AsyncpgModelRouteResolver(pool),
-                ledger=AsyncpgLlmRouteLedger(pool),
-                transport=(self._transport_factory or configured_gemini_stage_transport)(),
-                api_key=os.getenv("GEMINI_API_KEY", ""),
-                live_approved=_live_provider_approved(),
-                budget=ProviderRequestBudget(_read_positive_int(
-                    "LLM_MAX_CALLS_PER_RUN", DEFAULT_PROVIDER_REQUEST_CAP
-                )),
+            provider = build_gemini_route_router(
+                pool,
+                transport_factory=self._transport_factory,
+                live_approved=gemini_live_approved(),
                 max_input_characters=_read_positive_int(
                     "LLM_MAX_INPUT_CHARACTERS", DEFAULT_MAX_INPUT_CHARACTERS
                 ),
@@ -211,29 +200,9 @@ class V2ReportFailureNotifier:
         self._handler = handler
 
     async def notify_report_failed(self, job: Job) -> None:
+        """Mengirim notifikasi kegagalan laporan untuk job laporan v2."""
         if job.type == "report_generation_v2":
             await self._handler.notify_report_failed(job)
-
-
-def _live_provider_approved() -> bool:
-    """Require both the explicit provider mode and the owner smoke gate."""
-
-    return (
-        os.getenv("PROVIDER_MODE", "mock").strip().casefold() in {"live", "gemini"}
-        and os.getenv("LIVE_PROVIDER_SMOKE_ENABLED", "false").strip().casefold() == "true"
-        and os.getenv("TERMINAL_LIVE_GEMINI_APPROVED", "").strip().casefold() == "yes"
-    )
-
-
-def _read_positive_int(name: str, default: int) -> int:
-    raw = os.getenv(name, str(default)).strip()
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise ValueError(f"{name} must be an integer") from exc
-    if value <= 0:
-        raise ValueError(f"{name} must be positive")
-    return value
 
 
 def _safe_error_category(error: Exception) -> str:

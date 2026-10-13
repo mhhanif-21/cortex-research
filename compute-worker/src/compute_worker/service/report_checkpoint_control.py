@@ -1,10 +1,4 @@
-"""Checkpoint control semantics for the owner terminal boundary.
-
-This service validates durable checkpoint metadata and creates explicit control
-directives. Provider execution remains behind the Worker graph; the service
-never treats missing/corrupt state as a fresh run and never exposes raw model
-content through normal metadata.
-"""
+"""Semantik kontrol checkpoint untuk batas terminal owner."""
 
 from __future__ import annotations
 
@@ -85,6 +79,7 @@ class CheckpointControlService:
         expected_tenant_id: Optional[UUID] = None,
         expected_user_id: Optional[UUID] = None,
     ) -> CheckpointControlPlan:
+        """Melanjutkan laporan dari checkpoint dengan verifikasi kepemilikan job."""
         state = await self._load_validated(
             checkpoint_ref,
             expected_job_id=expected_job_id,
@@ -107,6 +102,7 @@ class CheckpointControlService:
         expected_tenant_id: Optional[UUID] = None,
         expected_user_id: Optional[UUID] = None,
     ) -> CheckpointControlPlan:
+        """Memulai ulang laporan dari checkpoint dengan konfirmasi eksplisit."""
         self._require_confirmation(confirmed)
         original = await self._load_validated(
             checkpoint_ref,
@@ -134,6 +130,7 @@ class CheckpointControlService:
         expected_tenant_id: Optional[UUID] = None,
         expected_user_id: Optional[UUID] = None,
     ) -> CheckpointControlPlan:
+        """Menjalankan ulang satu state checkpoint setelah konfirmasi eksplisit."""
         self._require_confirmation(confirmed)
         original = await self._load_validated(
             checkpoint_ref,
@@ -164,6 +161,7 @@ class CheckpointControlService:
         expected_tenant_id: Optional[UUID] = None,
         expected_user_id: Optional[UUID] = None,
     ) -> dict[str, object]:
+        """Menampilkan isi checkpoint laporan untuk operasi yang diminta."""
         state = await self._load_validated(
             checkpoint_ref,
             expected_job_id=expected_job_id,

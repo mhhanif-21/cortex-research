@@ -1,9 +1,4 @@
-"""Atomic publication boundary for the ``html_single_paper_v2`` pipeline.
-
-Only a fully rendered, quality-passing v2 result reaches this writer.  The
-PostgreSQL adapter commits the legacy-readable report row and every private
-versioned artifact in one transaction, or publishes nothing.
-"""
+"""Batas publikasi atomik untuk pipeline html_single_paper_v2."""
 
 from __future__ import annotations
 
@@ -17,14 +12,10 @@ from compute_worker.service.v2_report_models import (
     V2ArtifactStateError,
     V2ArtifactValidationError,
     V2ReportPublication,
-    _normalized_paper_payload,
-    _sha256,
-    _sha256_bytes,
 )
 from compute_worker.service.v2_report_repository import (
     AsyncpgV2ArtifactWriterRepository,
     V2ArtifactWriterRepository,
-    _sha256_json,
 )
 
 
@@ -61,16 +52,16 @@ class V2ArtifactWriter:
         *,
         now: datetime | None = None,
     ) -> JobOutcome:
+        """Menulis hasil publikasi laporan v2 melalui penulis artefak."""
         if publication.job_id != job.id:
             raise V2ArtifactValidationError("publication job_id does not match job")
         if publication.tenant_id != job.tenant_id or publication.user_id != job.user_id:
             raise V2ArtifactValidationError("publication scope does not match job")
         publication.validate()
         assets = publication.private_assets()
-        if assets and self._asset_store is None:
-            raise V2ArtifactValidationError("private report asset store is required")
         if assets:
-            assert self._asset_store is not None
+            if self._asset_store is None:
+                raise V2ArtifactValidationError("private report asset store is required")
             await self._asset_store.put_assets(assets)
         try:
             outcome = await self._repository.persist_success(

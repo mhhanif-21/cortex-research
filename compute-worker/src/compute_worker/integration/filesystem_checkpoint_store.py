@@ -1,10 +1,4 @@
-"""Durable checkpoint adapter for the local Docker owner boundary.
-
-The adapter stores immutable checkpoint objects through the private artifact
-port and updates an active pointer with an fsync + atomic rename protocol.
-It is intentionally separate from the domain model so production queue/object
-storage can replace it without changing checkpoint semantics.
-"""
+"""Adapter checkpoint persisten untuk batas owner Docker lokal."""
 
 from __future__ import annotations
 
@@ -52,10 +46,12 @@ class FilesystemCheckpointStore(CheckpointStore):
 
     @classmethod
     def from_environment(cls) -> "FilesystemCheckpointStore":
+        """Membangun penyimpanan checkpoint filesystem dari konfigurasi environment."""
         root = os.getenv("PRIVATE_ARTIFACT_DIR", "/app/private-artifacts")
         return cls(root, FilesystemPrivateArtifactStore(root))
 
     async def save(self, state: ReportRunState) -> str:
+        """Menyimpan checkpoint laporan beserta hash-nya setelah validasi."""
         if not state.is_hash_valid():
             raise CheckpointCorruptError("checkpoint hash is invalid before persistence")
         state_payload_dict = state.to_dict()
@@ -91,6 +87,7 @@ class FilesystemCheckpointStore(CheckpointStore):
         return record.ref
 
     async def load(self, payload_ref: str) -> ReportRunState:
+        """Memuat dan memverifikasi checkpoint laporan dari penyimpanan privat."""
         try:
             raw = self._artifact_store.read(payload_ref)
         except (PrivateArtifactError, ValueError, OSError) as exc:

@@ -19,6 +19,10 @@ from compute_worker.service.report_formats.language import is_indonesian_text
 from compute_worker.service.report_formats.number_check import unsupported_numbers
 from compute_worker.service.report_formats.paper_text import format_system_instruction
 from compute_worker.service.report_formats.schema import schema_array, schema_object
+from compute_worker.service.report_formats.validation import (
+    require_mapping as _require_mapping,
+    require_text as _require_text,
+)
 
 PIPELINE_VERSION = "prose_summary_v1"
 FORMAT_ID = PIPELINE_VERSION
@@ -94,12 +98,6 @@ class ProseParagraph:
     text: str
 
 
-def _require_mapping(payload: Any, label: str) -> Mapping[str, Any]:
-    if not isinstance(payload, Mapping):
-        raise SchemaValidationError(f"{label} harus berupa object JSON")
-    return payload
-
-
 def normalize_label(value: str) -> str:
     """Menormalkan label paragraf menjadi teks kanonik tanpa nomor, bold, atau titik."""
 
@@ -116,12 +114,6 @@ def strip_leading_label(text: str, label: str) -> str:
     if normalize_label(match.group("label")) != label:
         return text
     return text[match.end() :]
-
-
-def _require_text(value: Any, label: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise SchemaValidationError(f"{label} harus string tidak kosong")
-    return " ".join(value.split())
 
 
 def validate_outline(payload: Any) -> dict[str, Any]:

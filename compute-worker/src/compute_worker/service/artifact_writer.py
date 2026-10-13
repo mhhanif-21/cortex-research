@@ -1,9 +1,4 @@
-"""Atomic report outcome validation and persistence boundary.
-
-The service accepts only output that already passed the quality gate.
-The PostgreSQL adapter owns one transaction covering every user-visible report
-side effect; a partial artifact must never be published as a successful job.
-"""
+"""Batas validasi dan persistensi outcome laporan yang atomik."""
 
 from __future__ import annotations
 
@@ -17,7 +12,6 @@ from compute_worker.service.artifact_writer_models import (
     ArtifactValidationError,
     ReportContributionTag,
     ValidatedReport,
-    _sha256_text,
 )
 from compute_worker.service.artifact_writer_repository import (
     ArtifactWriterRepository,

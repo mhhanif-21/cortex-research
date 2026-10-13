@@ -18,6 +18,7 @@ from compute_worker.service.report_quality_gate_models import (
     FindingCategory,
     FindingSeverity,
     QualityGateContext,
+    QualityGateInvariantError,
     QualityGateOutcome,
     QualityGateResult,
     RepairRequest,
@@ -252,7 +253,8 @@ class _ReportQualityGateChecksMixin:
                 typed_candidate = ReportDraftOutput.model_construct(
                     markdown_content=str(raw_candidate.get("markdown_content", ""))
                 )
-        assert self._repairer is not None
+        if self._repairer is None:
+            raise QualityGateInvariantError("repair requested without a configured repairer")
         return self._repairer.repair(
             RepairRequest(candidate=typed_candidate, findings=tuple(findings), cycle=cycle + 1)
         )

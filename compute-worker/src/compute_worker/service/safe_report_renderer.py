@@ -1,8 +1,4 @@
-"""Safe offline HTML renderer for canonical v2 Markdown reports.
-
-The renderer accepts only program-generated headings and visual markers. It
-never renders source HTML, external KaTeX assets, scripts, or remote images.
-"""
+"""Renderer HTML offline yang aman untuk laporan Markdown v2 kanonik."""
 
 from __future__ import annotations
 

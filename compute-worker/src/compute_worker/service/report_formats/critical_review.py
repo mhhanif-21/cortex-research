@@ -8,13 +8,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Sequence
 
 from compute_worker.service.report_formats.errors import (
     ReportFormatError,
     SchemaValidationError,
 )
 from compute_worker.service.report_formats.schema import schema_array, schema_object
+from compute_worker.service.report_formats.validation import (
+    require_mapping as _require_mapping,
+    require_text as _require_text,
+)
 
 PIPELINE_VERSION = "critical_review_v1"
 FORMAT_ID = PIPELINE_VERSION
@@ -142,18 +146,6 @@ SECTIONS_SCHEMA = schema_object(
     },
     ["author_limits", "reader_notes", "open_questions", "verdict"],
 )
-
-
-def _require_mapping(payload: Any, label: str) -> Mapping[str, Any]:
-    if not isinstance(payload, Mapping):
-        raise SchemaValidationError(f"{label} harus berupa object JSON")
-    return payload
-
-
-def _require_text(value: Any, label: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise SchemaValidationError(f"{label} harus string tidak kosong")
-    return " ".join(value.split())
 
 
 def validate_claims(payload: Any) -> dict[str, Any]:

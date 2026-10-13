@@ -1,9 +1,4 @@
-"""Deterministic quality gate for the HTML-only report pipeline.
-
-The gate never trusts an evaluator to approve a broken hierarchy, source
-mapping, visual placement, or renderer boundary. Model findings are additive
-only and can request a bounded body repair in the graph.
-"""
+"""Gerbang kualitas deterministik untuk pipeline laporan berbasis HTML."""
 
 from __future__ import annotations
 
@@ -57,6 +52,7 @@ class V2DeterministicQualityGate:
         report: CanonicalMarkdownReport,
         evaluator_findings: Sequence[QualityFindingV2] = (),
     ) -> V2QualityGateResult:
+        """Menjalankan pemeriksaan kualitas deterministik atas rencana laporan v2."""
         findings: list[QualityFindingV2] = []
         reportable_ids = tuple(section.section_id for section in paper.reportable_outline)
         source_by_id = {section.section_id: section for section in paper.reportable_outline}

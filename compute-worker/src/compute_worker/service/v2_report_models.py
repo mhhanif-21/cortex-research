@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import asdict, dataclass
 from typing import Protocol
 from uuid import UUID
 
 from contracts.api.v1.report_pipeline import PIPELINE_VERSION_HTML_SINGLE_PAPER_V2
+from compute_worker.domain.digests import sha256_bytes as _sha256_bytes, sha256_text as _sha256
 from compute_worker.domain.report_asset_identity import report_id_for_job, storage_object_key
 from compute_worker.domain.v2_report_checkpoint import (
     V2_GRAPH_VERSION,
@@ -42,6 +41,7 @@ class PrivateReportAsset:
 
     @property
     def object_key(self) -> str:
+        """Menyusun kunci objek penyimpanan privat untuk aset laporan."""
         return storage_object_key(
             tenant_id=self.tenant_id, user_id=self.user_id, report_id=self.report_id,
             asset_id=self.asset_id, asset_hash=self.content_hash,
@@ -83,6 +83,7 @@ class V2ReportPublication:
     report_id: UUID | None = None
 
     def validate(self) -> None:
+        """Memvalidasi konsistensi lineage dan versi pipeline sebelum publikasi."""
         result = self.result
         if self.paper.pipeline_version != PIPELINE_VERSION_HTML_SINGLE_PAPER_V2:
             raise V2ArtifactValidationError("normalized paper uses an unsupported pipeline version")
@@ -109,9 +110,6 @@ class V2ReportPublication:
             )
         ):
             raise V2ArtifactValidationError("a succeeded v2 result must contain every final artifact")
-        assert result.quality is not None
-        assert result.report is not None
-        assert result.rendered_html is not None
         if not result.quality.passed:
             raise V2ArtifactValidationError("quality gate did not pass")
         if result.quality.materialized_hash != _sha256(result.report.markdown_content):
@@ -125,7 +123,9 @@ class V2ReportPublication:
 
     @property
     def markdown_hash(self) -> str:
-        assert self.result.report is not None
+        """Menghitung hash markdown kanonik dari laporan yang akan dipublikasikan."""
+        if self.result.report is None:
+            raise V2ArtifactValidationError("canonical markdown report is missing")
         return _sha256(self.result.report.markdown_content)
 
     @property
@@ -137,7 +137,8 @@ class V2ReportPublication:
     def private_assets(self) -> tuple[PrivateReportAsset, ...]:
         """Return only selected PDF visual bytes, never arbitrary source assets."""
 
-        assert self.result.report is not None
+        if self.result.report is None:
+            raise V2ArtifactValidationError("canonical markdown report is missing")
         selected = set(self.result.report.visual_ids)
         assets: list[PrivateReportAsset] = []
         for visual in self.paper.visual_manifest:
@@ -165,12 +166,6 @@ class V2ReportPublication:
 
         self.validate()
         result = self.result
-        assert result.content_plan is not None
-        assert result.structure_plan is not None
-        assert result.section_bodies is not None
-        assert result.quality is not None
-        assert result.signal is not None
-        assert result.rendered_html is not None
         return {
             "normalized_paper": _normalized_paper_payload(self.paper),
             "content_plan": result.content_plan.model_dump(mode="json"),
@@ -189,14 +184,6 @@ class V2ReportPublication:
                 "visual_ids": list(self.result.report.visual_ids),
             },
         }
-
-
-def _sha256(value: str) -> str:
-    return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def _sha256_bytes(value: bytes) -> str:
-    return "sha256:" + hashlib.sha256(value).hexdigest()
 
 
 def _normalized_paper_payload(paper: NormalizedPaper) -> dict[str, object]:

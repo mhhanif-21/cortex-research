@@ -1,9 +1,4 @@
-"""Factories for privacy-safe report completion and terminal-failure events.
-
-The factory owns event names, user-facing copy, and deterministic notification
-identity.  Deterministic identity makes a retried completion converge on one
-inbox event without adding a second idempotency column to the current schema.
-"""
+"""Pabrik peristiwa penyelesaian dan kegagalan terminal laporan yang aman privasi."""
 
 from __future__ import annotations
 

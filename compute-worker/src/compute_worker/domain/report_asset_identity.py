@@ -1,8 +1,4 @@
-"""Stable identities for private report visuals.
-
-The Worker and Core share these deterministic values so rendered HTML can refer
-to a Core endpoint before the report transaction publishes its asset manifest.
-"""
+"""Identitas stabil untuk visual laporan privat."""
 
 from __future__ import annotations
 

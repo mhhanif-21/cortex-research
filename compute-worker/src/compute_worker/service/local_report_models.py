@@ -17,6 +17,8 @@ class LocalReportPersistenceError(RuntimeError):
 
 @dataclass(frozen=True)
 class ReportIdentity:
+    """Identitas aman laporan lokal yang berasal dari sumber privat."""
+
     arxiv_id: str
     title: str
 

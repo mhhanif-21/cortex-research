@@ -27,6 +27,10 @@ from compute_worker.service.report_materializer import ReportMaterializationErro
 from compute_worker.service.safe_report_renderer import ReportRenderError
 
 
+class HtmlReportStageContractError(RuntimeError):
+    """Output tahap pipeline tidak sesuai tipe kontraknya saat tidak ada failure."""
+
+
 class HtmlReportGraphExecutionMixin:
     """Menjalankan seluruh tahap v2 dengan batas perbaikan dan tanpa node legacy."""
 
@@ -59,7 +63,8 @@ class HtmlReportGraphExecutionMixin:
         )
         if failure is not None:
             return self._failure_result(events, attempts, effective_models, failure)
-        assert isinstance(content_plan, ContentPlanOutput)
+        if not isinstance(content_plan, ContentPlanOutput):
+            raise HtmlReportStageContractError("content_plan stage returned an unexpected output type")
 
         structure_plan, failure = await self._invoke_stage(
             stage="1b_structure_plan",
@@ -79,7 +84,8 @@ class HtmlReportGraphExecutionMixin:
             return self._failure_result(
                 events, attempts, effective_models, failure, content_plan=content_plan
             )
-        assert isinstance(structure_plan, StructurePlanOutput)
+        if not isinstance(structure_plan, StructurePlanOutput):
+            raise HtmlReportStageContractError("structure_plan stage returned an unexpected output type")
 
         section_bodies, failure = await self._invoke_stage(
             stage="3_write",
@@ -105,7 +111,8 @@ class HtmlReportGraphExecutionMixin:
                 content_plan=content_plan,
                 structure_plan=structure_plan,
             )
-        assert isinstance(section_bodies, SectionBodiesOutput)
+        if not isinstance(section_bodies, SectionBodiesOutput):
+            raise HtmlReportStageContractError("write stage returned an unexpected output type")
 
         repair_cycles = 0
         while True:
@@ -156,7 +163,8 @@ class HtmlReportGraphExecutionMixin:
                     section_bodies=section_bodies,
                     report=report,
                 )
-            assert isinstance(evaluator_output, QualityResultOutput)
+            if not isinstance(evaluator_output, QualityResultOutput):
+                raise HtmlReportStageContractError("evaluate stage returned an unexpected output type")
             evaluator_findings = list(evaluator_output.evaluator_findings)
             if evaluator_output.materialized_hash != _markdown_hash(report.markdown_content):
                 evaluator_findings.append(_quality_finding(
@@ -218,7 +226,8 @@ class HtmlReportGraphExecutionMixin:
                     quality=quality_result.quality,
                     report=report,
                 )
-            assert isinstance(repaired_bodies, SectionBodiesOutput)
+            if not isinstance(repaired_bodies, SectionBodiesOutput):
+                raise HtmlReportStageContractError("repair stage returned an unexpected output type")
             section_bodies = repaired_bodies
 
         signal, failure = await self._invoke_stage(
@@ -248,7 +257,8 @@ class HtmlReportGraphExecutionMixin:
                 report=report,
                 terminal_outcome="failed_quality",
             )
-        assert isinstance(signal, ResearchSignalOutput)
+        if not isinstance(signal, ResearchSignalOutput):
+            raise HtmlReportStageContractError("signal stage returned an unexpected output type")
 
         try:
             rendered_html = self._renderer.render(

@@ -19,6 +19,7 @@ from compute_worker.service.report_quality_gate_models import (
     FindingCategory,
     FindingSeverity,
     QualityGateContext,
+    QualityGateInvariantError,
     QualityGateOutcome,
     QualityGateResult,
     SemanticChecklistPort,
@@ -67,7 +68,8 @@ class ReportQualityGate(_ReportQualityGateChecksMixin):
                     typed_candidate, findings, repair_cycles, current_signal
                 )
 
-            assert typed_candidate is not None
+            if not isinstance(typed_candidate, ReportDraftOutput):
+                raise QualityGateInvariantError("validated candidate is missing despite no schema findings")
             findings = list(self._deterministic_findings(typed_candidate, context))
             if not any(f.hard_block for f in findings):
                 findings.extend(self._signal_findings(current_signal))

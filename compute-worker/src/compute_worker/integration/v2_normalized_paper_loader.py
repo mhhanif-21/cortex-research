@@ -3,19 +3,20 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import os
 from dataclasses import replace
 from io import BytesIO
 from urllib.request import Request, build_opener
 from uuid import UUID
 
+from compute_worker.domain.digests import sha256_bytes
 from compute_worker.domain.job import Job
 from compute_worker.domain.report_asset_identity import (
     asset_id_for_visual,
     core_asset_path,
     report_id_for_job,
 )
+from compute_worker.domain.report_keys import require_report_paper_id
 from compute_worker.integration.arxiv_html_acquirer import (
     ArxivFullTextHtmlAcquirer,
 )
@@ -32,7 +33,7 @@ from compute_worker.service.html_paper_normalizer import (
     SourcePosition,
     VisualRecord,
 )
-from compute_worker.service.v2_report_execution import _paper_id_from_business_key
+
 
 
 class V2SourceStateError(RuntimeError):
@@ -72,7 +73,8 @@ class AsyncpgV2NormalizedPaperLoader:
         )
 
     async def load(self, job: Job) -> tuple[NormalizedPaper, dict[str, str]]:
-        paper_id = _paper_id_from_business_key(job.business_key)
+        """Memuat paper ternormalisasi beserta aset terkontrol untuk job laporan v2."""
+        paper_id = require_report_paper_id(job.business_key)
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -157,7 +159,7 @@ class AsyncpgV2NormalizedPaperLoader:
                     jpeg_payload = buf.getvalue()
                 except Exception:
                     jpeg_payload = payload
-                asset_hash = f"sha256:{hashlib.sha256(jpeg_payload).hexdigest()}"
+                asset_hash = sha256_bytes(jpeg_payload)
                 asset_id = str(asset_id_for_visual(report_id, visual.visual_id, asset_hash)) if report_id else None
                 updated_visuals.append(
                     replace(

@@ -8,6 +8,7 @@ from typing import Any, Mapping, Protocol
 from uuid import UUID
 
 from compute_worker.domain.job import Job, JobExecutionResult, JobOutcome
+from compute_worker.domain.report_keys import require_report_paper_id
 from compute_worker.domain.router import JobContext
 from compute_worker.service.html_paper_normalizer import NormalizedPaper
 from compute_worker.service.report_formats.paper_text import build_paper_text
@@ -90,10 +91,8 @@ def _pipeline_version(value: str | None) -> str:
 def _paper_id(value: str | None) -> UUID:
     """Mengambil paper identifier dari business key job secara aman."""
 
-    if not value:
-        raise ValueError("report job tidak memiliki business key")
     try:
-        return UUID(value.rsplit(":", 1)[-1])
+        return require_report_paper_id(value)
     except ValueError as exc:
         raise ValueError("business key report memuat paper identifier tidak valid") from exc
 

@@ -7,7 +7,7 @@ import inspect
 from typing import Any, Optional, Sequence
 from uuid import UUID
 
-from compute_worker.domain.llm_lineage import LlmCallStatus, ValidationStatus
+from compute_worker.domain.llm_lineage import ValidationStatus
 from compute_worker.domain.llm_port import (
     LlmRequest,
     LlmResponse,

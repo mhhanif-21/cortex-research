@@ -1,10 +1,4 @@
-"""Quality gate and bounded repair coordinator for report candidates.
-
-The gate is intentionally independent from provider clients and persistence. It
-accepts a candidate, validates it in the order defined by AID-007, and returns
-an explicit outcome that the future orchestration layer can persist atomically.
-Untrusted paper text is inspected as data; it is never interpreted as policy.
-"""
+"""Gerbang kualitas dan koordinator perbaikan terbatas untuk kandidat laporan."""
 
 from __future__ import annotations
 

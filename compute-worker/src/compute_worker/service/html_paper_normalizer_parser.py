@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from html.parser import HTMLParser
 
 from compute_worker.service.html_paper_normalizer_models import (
@@ -77,7 +76,8 @@ class _PaperHtmlParserCoreMixin:
         return self._sections_by_id.get(self._current_section_id)
 
     def _finish_heading(self) -> None:
-        assert self._heading is not None
+        if self._heading is None:
+            raise HtmlNormalizationError("heading state is missing")
         heading = self._heading
         text = _normalize_space("".join(heading["parts"]))
         source_level = int(heading["source_level"])
@@ -150,7 +150,8 @@ class _PaperHtmlParserCoreMixin:
                     self._visual["caption_depth"] = int(self._visual["caption_depth"]) + 1
             elif normalized_tag == "img":
                 assets = self._visual["assets"]
-                assert isinstance(assets, list)
+                if not isinstance(assets, list):
+                    raise HtmlNormalizationError("visual asset accumulator is invalid")
                 assets.append(_sanitize_asset_url(self._source_url, attributes.get("src", "")))
             elif normalized_tag == "svg":
                 self._visual["has_inline_svg"] = True
@@ -216,7 +217,8 @@ class _PaperHtmlParserCoreMixin:
                 self._visual["caption_depth"] = max(0, int(self._visual["caption_depth"]) - 1)
             elif normalized_tag in {"td", "th"} and self._visual["cell"] is not None:
                 row = self._visual["row"]
-                assert isinstance(row, list)
+                if not isinstance(row, list):
+                    raise HtmlNormalizationError("visual table row is invalid")
                 row.append(self._visual["cell"])
                 self._visual["cell"] = None
             elif normalized_tag == "tr":
@@ -247,22 +249,26 @@ class _PaperHtmlParserCoreMixin:
         if self._math_capture is not None:
             target_name = "tex" if self._math_capture["annotation_depth"] is not None else "raw"
             target = self._math_capture[target_name]
-            assert isinstance(target, list)
+            if not isinstance(target, list):
+                raise HtmlNormalizationError("math capture target is invalid")
             target.append(data)
             return
         if self._visual is not None:
             if int(self._visual["caption_depth"]) > 0:
                 caption = self._visual["caption_parts"]
-                assert isinstance(caption, list)
+                if not isinstance(caption, list):
+                    raise HtmlNormalizationError("visual caption accumulator is invalid")
                 caption.append(data)
             elif self._visual["cell"] is not None:
                 parts = self._visual["cell"]["parts"]
-                assert isinstance(parts, list)
+                if not isinstance(parts, list):
+                    raise HtmlNormalizationError("visual cell accumulator is invalid")
                 parts.append(data)
             return
         if self._heading is not None:
             parts = self._heading["parts"]
-            assert isinstance(parts, list)
+            if not isinstance(parts, list):
+                raise HtmlNormalizationError("heading accumulator is invalid")
             parts.append(data)
             return
         section = self._current_section()

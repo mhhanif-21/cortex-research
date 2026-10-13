@@ -23,12 +23,18 @@ class QualityGateOutcome(str, enum.Enum):
     FAILED_TERMINAL = "failed_terminal"
 
 
+class QualityGateInvariantError(RuntimeError):
+    """Invariant internal quality gate dilanggar sehingga evaluasi tidak dapat lanjut."""
+
+
 class FindingSeverity(str, enum.Enum):
+    """Tingkat keparahan temuan pada gerbang kualitas laporan v2."""
     ERROR = "error"
     WARNING = "warning"
 
 
 class FindingCategory(str, enum.Enum):
+    """Kategori temuan pada gerbang kualitas laporan v2."""
     SCHEMA = "schema"
     SECURITY = "security"
     SCOPE = "scope"

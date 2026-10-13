@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass
 from uuid import UUID
 
 from contracts.report_schemas import CanonicalReportEnvelope, CanonicalSignalEnvelope
+from compute_worker.domain.digests import sha256_text as _sha256_text
 
 
 class ArtifactValidationError(ValueError):
@@ -103,5 +103,4 @@ class ValidatedReport:
         return _sha256_text(canonical)
 
 
-def _sha256_text(value: str) -> str:
-    return f"sha256:{hashlib.sha256(value.encode('utf-8')).hexdigest()}"
+

@@ -41,7 +41,8 @@ def _apply_content_quality_gate(
 ) -> ReportQualityOutput:
     """Gabungkan temuan section wajib ke dalam output kualitas report."""
 
-    assert report is not None
+    if report is None:
+        raise ValueError("report is required for the content quality gate")
     findings = mandatory_section_findings(
         report.markdown_content,
         comparator_available=comparator_available,

@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from compute_worker.service.html_paper_normalizer_models import (
     AssetReference,
     FormulaRecord,
+    HtmlNormalizationError,
     VisualKind,
     VisualRecord,
     _normalize_space,
@@ -48,14 +49,16 @@ class _PaperHtmlParserVisualMixin:
         if self._visual is None or self._visual["row"] is None:
             return
         row = self._visual["row"]
-        assert isinstance(row, list)
+        if not isinstance(row, list):
+            raise HtmlNormalizationError("visual table row is invalid")
         if self._visual["cell"] is not None:
             row.append(self._visual["cell"])
             self._visual["cell"] = None
 
         occupied: dict[int, str] = {}
         pending = self._visual["pending_rowspans"]
-        assert isinstance(pending, dict)
+        if not isinstance(pending, dict):
+            raise HtmlNormalizationError("visual rowspan accumulator is invalid")
         for column, span in list(pending.items()):
             remaining, value = span
             occupied[column] = value
@@ -66,7 +69,8 @@ class _PaperHtmlParserVisualMixin:
 
         cursor = 0
         for cell in row:
-            assert isinstance(cell, dict)
+            if not isinstance(cell, dict):
+                raise HtmlNormalizationError("visual table cell is invalid")
             while cursor in occupied:
                 cursor += 1
             value = _normalize_space("".join(cell["parts"]))
@@ -78,12 +82,14 @@ class _PaperHtmlParserVisualMixin:
             cursor += cell["colspan"]
         if occupied:
             rows = self._visual["rows"]
-            assert isinstance(rows, list)
+            if not isinstance(rows, list):
+                raise HtmlNormalizationError("visual table row accumulator is invalid")
             rows.append(tuple(occupied.get(index, "") for index in range(max(occupied) + 1)))
         self._visual["row"] = None
 
     def _finish_visual(self) -> None:
-        assert self._visual is not None
+        if self._visual is None:
+            raise HtmlNormalizationError("visual state is missing")
         self._finish_table_row()
         visual = self._visual
         caption = _normalize_space("".join(visual["caption_parts"]))
@@ -127,7 +133,8 @@ class _PaperHtmlParserVisualMixin:
         }
 
     def _continue_math(self, tag: str, attrs: Mapping[str, str]) -> None:
-        assert self._math_capture is not None
+        if self._math_capture is None:
+            raise HtmlNormalizationError("math capture state is missing")
         self._math_capture["depth"] = int(self._math_capture["depth"]) + 1
         if tag == "annotation" and attrs.get("encoding", "").lower() in {
             "application/x-tex",
@@ -136,7 +143,8 @@ class _PaperHtmlParserVisualMixin:
             self._math_capture["annotation_depth"] = self._math_capture["depth"]
 
     def _finish_math(self, tag: str) -> bool:
-        assert self._math_capture is not None
+        if self._math_capture is None:
+            raise HtmlNormalizationError("math capture state is missing")
         capture = self._math_capture
         if tag == "annotation" and capture["annotation_depth"] == capture["depth"]:
             capture["annotation_depth"] = None
@@ -151,7 +159,8 @@ class _PaperHtmlParserVisualMixin:
         )
         if formula:
             target = capture["target"]
-            assert isinstance(target, list)
+            if not isinstance(target, list):
+                raise HtmlNormalizationError("math formula accumulator is invalid")
             target.append(f"\\({formula}\\)")
             self._formulas.append(
                 FormulaRecord(

@@ -1,4 +1,4 @@
-"""Runtime orchestration that connects the isolated v2 graph to atomic publication."""
+"""Orkestrasi runtime yang menghubungkan graf v2 terisolasi ke publikasi atomik."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Mapping, Protocol
 from uuid import uuid4
 
 from compute_worker.domain.job import Job, JobOutcome, JobExecutionResult
+from compute_worker.domain.report_keys import require_report_paper_id
 from compute_worker.domain.router import JobContext
 from compute_worker.domain.v2_report_checkpoint import V2ReportCheckpoint
 from compute_worker.service.html_paper_normalizer import NormalizedPaper
@@ -40,6 +41,7 @@ class V2ReportExecutionService:
         self._artifact_writer = artifact_writer
 
     async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
+        """Menjalankan alur eksekusi laporan v2 dari pemuatan sumber hingga draf."""
         paper, controlled_asset_urls = await self._source_loader.load(job)
         remaining_seconds = (context.deadline - datetime.now(timezone.utc)).total_seconds()
         if remaining_seconds <= 0:
@@ -101,7 +103,7 @@ class V2ReportExecutionService:
         publication = V2ReportPublication(
             tenant_id=job.tenant_id,
             user_id=job.user_id,
-            paper_id=_paper_id_from_business_key(job.business_key),
+            paper_id=require_report_paper_id(job.business_key),
             job_id=job.id,
             run_id=checkpoint.run_id,
             paper=paper,
@@ -109,22 +111,6 @@ class V2ReportExecutionService:
             checkpoint=checkpoint,
         )
         return await self._artifact_writer.persist_result(publication, job, now=now)
-
-
-def _paper_id_from_business_key(value: str | None):
-    """Require a supported Core-created versioned key; never guess a paper identity."""
-
-    from uuid import UUID
-
-    from contracts.report_formats import pipeline_version_from_business_key
-
-    if not value:
-        raise ValueError("report job has no compatible pipeline-version business key")
-    pipeline_version_from_business_key(value)
-    try:
-        return UUID(value.rsplit(":", 1)[-1])
-    except ValueError as exc:
-        raise ValueError("report job has an invalid paper identifier") from exc
 
 
 __all__ = ["V2NormalizedPaperLoader", "V2ReportExecutionService"]
