@@ -1,49 +1,70 @@
+"""Router pembuatan laporan manual arXiv yang memakai satu dependency scope tenant aktif."""
+
 from fastapi import APIRouter, Depends, Header
 from contracts.api.v1.manual_arxiv import (
     ManualArxivPreviewRequest,
     ManualArxivPreviewResponse,
     ManualArxivRequest,
 )
+from contracts.auth import TenantScope
 from contracts.context import RequestContext
-from core_service.api.dependencies import get_request_context
-from core_service.api.reports import get_tenant_id
+from contracts.errors import ErrorCode
+from core_service.api.dependencies import get_request_context, require_active_tenant
 from core_service.infrastructure.manual_arxiv_runtime import ArxivNotFoundError, ManualArxivError, ManualArxivService, WithdrawnConfirmationRequired
 from core_service.middleware.errors import ApplicationError
 
 router = APIRouter(prefix="/v1/papers", tags=["papers"])
 _service: ManualArxivService | None = None
+
+
 def set_manual_arxiv_service(service: ManualArxivService | None) -> None:
-    global _service; _service = service
+    """Menetapkan layanan manual arXiv saat komposisi runtime atau pengujian."""
+
+    global _service
+    _service = service
+
+
 def get_manual_arxiv_service() -> ManualArxivService:
-    if _service is None: raise ApplicationError(code="unavailable",message="Manual Arxiv generation is not configured",status_code=503)
+    """Mengembalikan layanan manual arXiv dan gagal tertutup bila belum dikonfigurasi."""
+
+    if _service is None:
+        raise ApplicationError(code=ErrorCode.UNAVAILABLE, message="Manual Arxiv generation is not configured", status_code=503)
     return _service
+
 
 @router.post("/preview", response_model=ManualArxivPreviewResponse)
 async def preview_manual_arxiv(
     command: ManualArxivPreviewRequest,
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
 ):
+    """Menghasilkan pratinjau metadata arXiv hanya untuk tenant aktif pemanggil."""
+
     try:
-        tenant_id = get_tenant_id(ctx)
         return await get_manual_arxiv_service().preview(
-            tenant_id=tenant_id,
+            tenant_id=scope.tenant_id,
             user_id=ctx.principal.user_id,
             arxiv_input=command.arxiv_input,
             pipeline_version=command.pipeline_version,
         )
-    except ArxivNotFoundError as exc: raise ApplicationError(code="not_found",message=str(exc),status_code=404) from exc
-    except ManualArxivError as exc: raise ApplicationError(code="validation_error",message=str(exc),status_code=422) from exc
+    except ArxivNotFoundError as exc:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message=str(exc), status_code=404) from exc
+    except ManualArxivError as exc:
+        raise ApplicationError(code=ErrorCode.VALIDATION_ERROR, message=str(exc), status_code=422) from exc
+
 
 @router.post("/manual", status_code=202)
 async def submit_manual_arxiv(
     command: ManualArxivRequest,
     x_idempotency_key: str = Header(..., alias="X-Idempotency-Key", min_length=16, max_length=128),
     ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
 ):
+    """Menyerahkan permintaan laporan manual arXiv ke antrean tenant aktif."""
+
     try:
-        tenant_id = get_tenant_id(ctx)
         return await get_manual_arxiv_service().submit(
-            tenant_id=tenant_id,
+            tenant_id=scope.tenant_id,
             user_id=ctx.principal.user_id,
             arxiv_input=command.arxiv_input,
             idempotency_key=x_idempotency_key.strip(),
@@ -51,6 +72,9 @@ async def submit_manual_arxiv(
             pipeline_version=command.pipeline_version,
             correlation_id=ctx.correlation_id,
         )
-    except WithdrawnConfirmationRequired as exc: raise ApplicationError(code="withdrawn_confirmation_required",message=str(exc),status_code=409) from exc
-    except ArxivNotFoundError as exc: raise ApplicationError(code="not_found",message=str(exc),status_code=404) from exc
-    except ManualArxivError as exc: raise ApplicationError(code="validation_error",message=str(exc),status_code=422) from exc
+    except WithdrawnConfirmationRequired as exc:
+        raise ApplicationError(code=ErrorCode.WITHDRAWN_CONFIRMATION_REQUIRED, message=str(exc), status_code=409) from exc
+    except ArxivNotFoundError as exc:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message=str(exc), status_code=404) from exc
+    except ManualArxivError as exc:
+        raise ApplicationError(code=ErrorCode.VALIDATION_ERROR, message=str(exc), status_code=422) from exc
