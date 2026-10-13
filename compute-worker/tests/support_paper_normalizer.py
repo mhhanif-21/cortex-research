@@ -2,7 +2,7 @@ import hashlib
 from uuid import UUID
 from typing import Optional
 from compute_worker.domain.arxiv import RawCandidate
-from compute_worker.domain.paper import Paper, PaperRepository
+from support_paper import Paper, PaperRepository
 
 class PaperNormalizerService:
     def __init__(self, repository: PaperRepository):

@@ -2,9 +2,9 @@ import pytest
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from compute_worker.domain.paper import Paper
-from compute_worker.domain.ranking import RankingInput
-from compute_worker.service.ranking_service import MockLlmRankingStrategy
+from support_paper import Paper
+from support_ranking import RankingInput
+from support_ranking_service import MockLlmRankingStrategy
 
 @pytest.fixture
 def strategy():

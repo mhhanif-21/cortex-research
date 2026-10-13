@@ -3,8 +3,8 @@ from datetime import date
 from uuid import uuid4
 from typing import Optional
 
-from compute_worker.domain.daily_list import DailyList, DailyListItem, DailyListRepository
-from compute_worker.service.daily_list_service import DailyListService
+from support_daily_list import DailyList, DailyListItem, DailyListRepository
+from support_daily_list_service import DailyListService
 
 class FakeDailyListRepository(DailyListRepository):
     def __init__(self):

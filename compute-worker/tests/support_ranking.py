@@ -2,7 +2,7 @@ from typing import List
 from pydantic import BaseModel, ConfigDict
 from abc import ABC, abstractmethod
 
-from compute_worker.domain.paper import Paper
+from support_paper import Paper
 
 class RankedCandidate(BaseModel):
     """

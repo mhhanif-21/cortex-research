@@ -6,7 +6,7 @@ from compute_worker.domain.arxiv import (
     SearchInput, ArxivFetchInput,
     ArxivTimeoutError, ArxivMalformedDataError, ArxivUpstreamError
 )
-from compute_worker.integration.fake_arxiv_adapter import FakeArxivAdapter
+from support_fake_arxiv_adapter import FakeArxivAdapter
 
 @pytest.fixture
 def adapter():

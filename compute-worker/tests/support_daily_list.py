@@ -43,12 +43,10 @@ class DailyListRepository(ABC):
     @abstractmethod
     async def get_by_date(self, user_id: UUID, local_date: date) -> Optional[DailyList]:
         """Fetch the daily list for a user on a specific date."""
-        pass
 
     @abstractmethod
     async def save_daily_list(self, daily_list: DailyList) -> DailyList:
         """Create or update a DailyList aggregate (idempotent for user/date)."""
-        pass
 
     @abstractmethod
     async def add_item(self, item: DailyListItem) -> bool:
@@ -56,4 +54,3 @@ class DailyListRepository(ABC):
         Add a candidate item to the list.
         Returns True if added successfully, False if a duplicate (daily_list_id, paper_id) exists.
         """
-        pass

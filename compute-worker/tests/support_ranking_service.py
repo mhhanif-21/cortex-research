@@ -1,6 +1,6 @@
 from typing import List
-from compute_worker.domain.paper import Paper
-from compute_worker.domain.ranking import RankingInput, RankedCandidateList, RankedCandidate, RankingStrategy
+from support_paper import Paper
+from support_ranking import RankingInput, RankedCandidateList, RankedCandidate, RankingStrategy
 
 class MockLlmRankingStrategy(RankingStrategy):
     """

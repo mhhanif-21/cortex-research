@@ -39,7 +39,7 @@ from compute_worker.domain.llm_port import (
     is_retryable,
     is_terminal,
 )
-from compute_worker.adapters.fake_llm_provider import (
+from support_fake_llm_provider import (
     FakeLlmProvider,
     ReplayLlmProvider,
     _load_fixture,
@@ -89,14 +89,9 @@ def _get_fixtures_dir() -> Path:
     """
     Resolve fixtures directory dari posisi test file.
 
-    Inside Docker: test file di /app/tests/, fixtures di /app/src/compute_worker/adapters/fixtures/
-    Di host: test file di compute-worker/tests/, fixtures di compute-worker/src/compute_worker/adapters/fixtures/
+    Fixtures saat ini berada di dalam paket test, yaitu tests/fixtures.
     """
-    # __file__ = /app/tests/test_llm_provider_port.py (Docker)
-    # atau compute-worker/tests/test_llm_provider_port.py (host)
-    test_dir = Path(__file__).parent          # /app/tests atau compute-worker/tests
-    app_root = test_dir.parent                # /app atau compute-worker
-    return app_root / "src" / "compute_worker" / "adapters" / "fixtures"
+    return Path(__file__).parent / "fixtures"
 
 
 # ---------------------------------------------------------------------------

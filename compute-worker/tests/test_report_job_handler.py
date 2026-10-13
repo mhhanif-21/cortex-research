@@ -37,7 +37,7 @@ from compute_worker.domain.report_run import (
     ATTEMPT_TIMEOUT_MINUTES,
 )
 from compute_worker.domain.router import JobContext
-from compute_worker.service.report_job_handler import ReportJobHandler
+from support_report_job_handler import ReportJobHandler
 
 
 # ---------------------------------------------------------------------------

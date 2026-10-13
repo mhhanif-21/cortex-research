@@ -4,8 +4,8 @@ from uuid import uuid4
 from datetime import datetime, timezone
 
 from compute_worker.domain.arxiv import RawCandidate
-from compute_worker.domain.paper import Paper, PaperRepository
-from compute_worker.service.paper_normalizer import PaperNormalizerService
+from support_paper import Paper, PaperRepository
+from support_paper_normalizer import PaperNormalizerService
 
 class FakePaperRepository(PaperRepository):
     def __init__(self):

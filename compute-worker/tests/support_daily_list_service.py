@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from uuid import UUID
 from typing import List, Optional
 
-from compute_worker.domain.daily_list import DailyList, DailyListItem, DailyListRepository
+from support_daily_list import DailyList, DailyListItem, DailyListRepository
 
 class DailyListService:
     def __init__(self, repository: DailyListRepository):

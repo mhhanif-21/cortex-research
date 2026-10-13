@@ -14,7 +14,7 @@ from compute_worker.domain.report_checkpoint import (
 )
 from compute_worker.domain.report_run import ReportRun, ReportRunStatus
 from compute_worker.domain.router import JobContext
-from compute_worker.service.report_job_handler_graph import (
+from support_report_job_handler_graph import (
     NODE_EXTRACT,
     NODE_PREFLIGHT,
     logger,

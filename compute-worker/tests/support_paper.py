@@ -43,4 +43,3 @@ class PaperRepository(ABC):
         Returns True if saved successfully.
         Returns False if a duplicate (tenant_id, arxiv_id, source_revision) already exists.
         """
-        pass

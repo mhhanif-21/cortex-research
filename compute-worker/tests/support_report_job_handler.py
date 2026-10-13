@@ -45,7 +45,7 @@ from compute_worker.domain.report_run import (
     InvalidStatusTransitionError,
 )
 from compute_worker.domain.router import JobContext, JobHandler
-from compute_worker.service.report_job_handler_graph import (
+from support_report_job_handler_graph import (
     NODE_EVALUATE,
     NODE_EXTRACT,
     NODE_FILTER,
@@ -61,7 +61,7 @@ from compute_worker.service.report_job_handler_graph import (
     ReportJobGraphMixin,
     logger,
 )
-from compute_worker.service.report_job_handler_resume import ReportJobResumeMixin
+from support_report_job_handler_resume import ReportJobResumeMixin
 
 
 class ReportJobHandler(ReportJobResumeMixin, ReportJobGraphMixin):
