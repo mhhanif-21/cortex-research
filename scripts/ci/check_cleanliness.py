@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 import sys
 from pathlib import Path
@@ -13,8 +14,17 @@ DEFAULT_SCAN_DIRS = [
     "core-service/src",
     "compute-worker/src",
     "client/lib",
+    "client/test",
     "scripts",
 ]
+
+DOCSTRING_SCAN_DIRS = [
+    "contracts",
+    "core-service/src",
+    "compute-worker/src",
+]
+
+DOCSTRING_BASELINE_PATH = Path("scripts/ci/docstring_baseline.txt")
 
 SIZE_RULES = [
     ("core-service/src", ".py", 350),
@@ -22,6 +32,7 @@ SIZE_RULES = [
     ("contracts", ".py", 350),
     ("scripts", ".py", 350),
     ("client/lib", ".dart", 500),
+    ("client/test", ".dart", 500),
 ]
 
 SKIP_DIR_NAMES = {
@@ -47,6 +58,10 @@ EMOJI_PATTERN = re.compile(
 SEPARATOR_PATTERN = re.compile(
     r"^\s*(?:#|//|;|/\*|\*|<!--)?\s*([=\-_*~#+])\1{5,}\s*(?:\*/|-->)?\s*$"
 )
+
+BOX_DRAWING_PATTERN = re.compile(r"[\u2500-\u257F]{4,}")
+
+BOX_ONLY_LINE_PATTERN = re.compile(r"^\s*[\u2500-\u257F\s]+$")
 
 
 def iter_files(scan_dirs: list[str]) -> list[Path]:
@@ -79,6 +94,8 @@ def check_cleanliness(path: Path) -> list[str]:
             findings.append(f"{path}:{number}: emoji terdeteksi")
         if SEPARATOR_PATTERN.match(line):
             findings.append(f"{path}:{number}: garis pembatas dekoratif terdeteksi")
+        if BOX_DRAWING_PATTERN.search(line) and not BOX_ONLY_LINE_PATTERN.match(line):
+            findings.append(f"{path}:{number}: garis pembatas kotak terdeteksi")
     return findings
 
 
@@ -101,6 +118,46 @@ def check_file_size(path: Path) -> list[str]:
     return []
 
 
+def collect_missing_docstrings(path: Path) -> list[str]:
+    """Mengumpulkan penanda docstring modul, kelas publik, dan fungsi publik yang hilang."""
+
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (SyntaxError, UnicodeDecodeError, OSError):
+        return []
+
+    markers: list[str] = []
+    rel = str(path)
+
+    def record(node: ast.AST, qualname: str) -> None:
+        if not ast.get_docstring(node, clean=False):
+            markers.append(f"{rel}::{qualname}")
+
+    record(tree, "<module>")
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            if not node.name.startswith("_"):
+                record(node, node.name)
+                for child in node.body:
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and not child.name.startswith("_"):
+                        record(child, f"{node.name}.{child.name}")
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_"):
+            record(node, node.name)
+    return markers
+
+
+def load_docstring_baseline() -> set[str]:
+    """Memuat daftar docstring hilang yang telah dibaselined agar lint tetap lulus."""
+
+    if not DOCSTRING_BASELINE_PATH.exists():
+        return set()
+    return {
+        line.strip()
+        for line in DOCSTRING_BASELINE_PATH.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
+
+
 def main() -> int:
     """Menjalankan seluruh pemeriksaan dan mengembalikan kode keluar proses."""
     parser = argparse.ArgumentParser(description="Pemeriksa kebersihan kode Cortex Research.")
@@ -117,6 +174,13 @@ def main() -> int:
     for path in files:
         findings.extend(check_cleanliness(path))
         findings.extend(check_file_size(path))
+
+    baseline = load_docstring_baseline()
+    docstring_files = [path for path in iter_files(DOCSTRING_SCAN_DIRS) if path.suffix == ".py"]
+    for path in docstring_files:
+        for marker in collect_missing_docstrings(path):
+            if marker not in baseline:
+                findings.append(f"{marker}: docstring publik hilang (pelanggaran baru)")
 
     if findings:
         print("Pemeriksaan kebersihan GAGAL:")

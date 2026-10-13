@@ -43,6 +43,10 @@ jobs:
         run: make test-db && make test-core
       - name: Run compute worker tests
         run: make test-worker && make test-worker-eval
+      - name: Run end-to-end tests
+        run: make test-e2e
+      - name: Run tool tests
+        run: make test-tools
 
   client:
     name: Client tests
@@ -52,3 +56,12 @@ jobs:
         uses: actions/checkout@v4
       - name: Run client tests
         run: make client-test
+
+  client-lint:
+    name: Client lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Run client lint and format check
+        run: make client-lint

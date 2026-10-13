@@ -39,6 +39,8 @@ from compute_worker.service.daily_discovery_handler import (  # noqa: E402
 from compute_worker.service.daily_reminder_handler import (  # noqa: E402
     DailyReminderJobHandler,
 )
+from compute_worker.service.arxiv_daily_counter import ArxivDailyCountJobHandler  # noqa: E402
+from tests.e2e.support_arxiv_count import count_adapter  # noqa: E402
 from compute_worker.service.inactivity_generation_handler import (  # noqa: E402
     InactivityGenerationJobHandler,
 )
@@ -67,6 +69,7 @@ from core_service.infrastructure.supabase_runtime import (  # noqa: E402
 DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@cortex-test-db:5432/cortex")
 JWT_SECRET = "e2e-jwt-secret-value-0123456789abcdef"
 UNDO_SECRET = "e2e-undo-secret-value-0123456789abcdef"
+WORKER_INTERNAL_TOKEN = "e2e-worker-internal-token-0123456789abcdef"
 MANUAL_QUOTA = "50"
 _CORE_CAPABILITIES = (
     "papers,triage,settings,library,model-routes,manual-arxiv,custom-search"
@@ -152,6 +155,7 @@ def _set_worker_env(monkeypatch) -> None:
     monkeypatch.setenv("GEMINI_INACTIVITY_SELECTION_ENABLED", "true")
     monkeypatch.setenv("LLM_MAX_CALLS_PER_RUN", "30")
     monkeypatch.setenv("MAX_WAKE_JOBS", "20")
+    monkeypatch.setenv("WORKER_INTERNAL_TOKEN", WORKER_INTERNAL_TOKEN)
 
 
 def _build_worker_router(
@@ -200,6 +204,7 @@ def _build_worker_router(
     router.register("inactivity_autonomous_generation", inactivity_handler)
     router.register("inactivity_summary", inactivity_handler)
     router.register("daily_reminder", DailyReminderJobHandler(pool_provider))
+    router.register("arxiv_daily_count", ArxivDailyCountJobHandler(pool_provider, adapter=count_adapter()))
     return router
 
 
@@ -239,7 +244,10 @@ class Harness:
         return headers
 
     async def wake(self) -> int:
-        response = await self.worker.post("/v1/internal/wake")
+        response = await self.worker.post(
+            "/v1/internal/wake",
+            headers={"Authorization": f"Bearer {WORKER_INTERNAL_TOKEN}"},
+        )
         assert response.status_code == 202, response.text
         return int(response.json()["processed_count"])
 
