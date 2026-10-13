@@ -1,34 +1,36 @@
-// Purpose: provide the four-tab primary shell with top-bar compass + bell icons.
-// Navigation model: 4 tabs (Today/Pending/Library/Settings) via IndexedStack-
-// equivalent; Explore and Notifications are push routes accessible via top bar.
+// Purpose: menyediakan shell utama empat tab dengan dock melayang dan pintasan utama.
+// Empat tab utama tetap hidup dalam IndexedStack; Explore dan Notifications dibuka dari tombol shell.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../features/notifications/notification_badge.dart';
 import '../navigation/app_routes.dart';
 import '../theme/app_theme.dart';
 
-class PrimaryNavigationShell extends StatelessWidget {
+class PrimaryNavigationShell extends StatefulWidget {
   const PrimaryNavigationShell({
     super.key,
     required this.currentPath,
-    required this.child,
+    required this.tabs,
     required this.onNotificationsRequested,
     this.onExploreRequested,
-    // Legacy callbacks kept for compat but unused in the new design.
-    // ignore: unused_element
-    this.onManualArxivRequested,
-    // ignore: unused_element
-    this.onAuditRequested,
+    this.notificationBadge,
   });
 
   final String currentPath;
-  final Widget child;
+
+  /// Isi keempat tab utama dengan urutan sama seperti daftar path di shell.
+  final List<Widget> tabs;
   final VoidCallback onNotificationsRequested;
   final VoidCallback? onExploreRequested;
-  final VoidCallback? onManualArxivRequested;
-  final VoidCallback? onAuditRequested;
+  final NotificationBadgeController? notificationBadge;
 
+  @override
+  State<PrimaryNavigationShell> createState() => _PrimaryNavigationShellState();
+}
+
+class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
   static const _paths = <String>[
     AppRoutes.today,
     AppRoutes.pending,
@@ -36,24 +38,58 @@ class PrimaryNavigationShell extends StatelessWidget {
     AppRoutes.settings,
   ];
 
-  int get _selectedIndex {
-    final index = _paths.indexOf(currentPath);
-    return index < 0 ? 0 : index;
+  late int _selectedIndex;
+  late List<Widget?> _mountedTabs;
+
+  @override
+  void initState() {
+    super.initState();
+    assert(
+      widget.tabs.length == _paths.length,
+      'PrimaryNavigationShell memerlukan tepat empat tab.',
+    );
+    final initial = _paths.indexOf(widget.currentPath);
+    _selectedIndex = initial < 0 ? 0 : initial;
+    _mountedTabs = List<Widget?>.filled(widget.tabs.length, null);
+    _mountedTabs[_selectedIndex] = widget.tabs[_selectedIndex];
   }
 
-  void _select(BuildContext context, int index) {
+  /// Mengaktifkan tab tujuan tanpa push rute; tab yang belum pernah dibuka dibangun saat itu juga.
+  void _select(int index) {
+    if (index == _selectedIndex) return;
     HapticFeedback.selectionClick();
-    final target = _paths[index];
-    if (target == currentPath) return;
-    Navigator.of(context).pushReplacementNamed(target);
+    setState(() {
+      _selectedIndex = index;
+      _mountedTabs[index] ??= widget.tabs[index];
+    });
+  }
+
+  /// Menangani tombol kembali: kembali ke tab Today, atau keluar bila sudah di Today.
+  void _handleBack() {
+    if (_selectedIndex != 0) {
+      _select(0);
+      return;
+    }
+    SystemNavigator.pop();
+  }
+
+  /// Menyusun IndexedStack lazy: tab yang belum dibuka tetap kosong agar tidak memuat data lebih awal.
+  Widget _buildTabStack() {
+    return IndexedStack(
+      index: _selectedIndex,
+      children: <Widget>[
+        for (var i = 0; i < widget.tabs.length; i++)
+          _mountedTabs[i] ?? const SizedBox.shrink(),
+      ],
+    );
   }
 
   String _tabDisplayLabel(int index) {
     return switch (index) {
-      0 => 'Hari Ini',
-      1 => 'Tertunda',
-      2 => 'Pustaka',
-      3 => 'Pengaturan',
+      0 => 'Today',
+      1 => 'Activity',
+      2 => 'Library',
+      3 => 'Settings',
       _ => '',
     };
   }
@@ -80,6 +116,13 @@ class PrimaryNavigationShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return NotificationBadgeScope(
+      controller: widget.notificationBadge,
+      child: _buildShell(context),
+    );
+  }
+
+  Widget _buildShell(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final useRail = constraints.maxWidth >= 840;
@@ -87,63 +130,23 @@ class PrimaryNavigationShell extends StatelessWidget {
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
-            if (currentPath != AppRoutes.today) {
-              Navigator.of(context).pushReplacementNamed(AppRoutes.today);
-            } else {
-              SystemNavigator.pop();
-            }
+            _handleBack();
           },
           child: Scaffold(
-            body: Stack(
-              children: [
-                SafeArea(
-                  bottom: false,
-                  child: useRail
-                      ? Row(
-                          children: <Widget>[
-                            _buildRail(context),
-                            const VerticalDivider(
-                              width: 1,
-                              color: AppColors.borderSoft,
-                            ),
-                            Expanded(child: child),
-                          ],
-                        )
-                      : child,
-                ),
-                if (onManualArxivRequested != null || onAuditRequested != null)
-                  Positioned(
-                    top: 0,
-                    right: 0,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (onManualArxivRequested != null)
-                          SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: IconButton(
-                              key: const ValueKey('manual-arxiv-entry'),
-                              padding: EdgeInsets.zero,
-                              onPressed: onManualArxivRequested,
-                              icon: const Icon(Icons.add_link, size: 14),
-                            ),
-                          ),
-                        if (onAuditRequested != null)
-                          SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: IconButton(
-                              key: const ValueKey('audit-entry'),
-                              padding: EdgeInsets.zero,
-                              onPressed: onAuditRequested,
-                              icon: const Icon(Icons.history, size: 14),
-                            ),
-                          ),
+            body: SafeArea(
+              bottom: false,
+              child: useRail
+                  ? Row(
+                      children: <Widget>[
+                        _buildRail(context),
+                        const VerticalDivider(
+                          width: 1,
+                          color: AppColors.borderSoft,
+                        ),
+                        Expanded(child: _buildTabStack()),
                       ],
-                    ),
-                  ),
-              ],
+                    )
+                  : _buildTabStack(),
             ),
             bottomNavigationBar: useRail ? null : _buildBottomNav(context),
           ),
@@ -153,24 +156,28 @@ class PrimaryNavigationShell extends StatelessWidget {
   }
 
   Widget _buildRail(BuildContext context) {
+    final hasUnread =
+        NotificationBadgeScope.maybeOf(context)?.hasUnread ?? false;
     return NavigationRail(
       selectedIndex: _selectedIndex,
-      onDestinationSelected: (index) => _select(context, index),
+      onDestinationSelected: _select,
       backgroundColor: AppColors.surface,
       leading: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           const SizedBox(height: 8),
-          if (onExploreRequested != null)
+          if (widget.onExploreRequested != null)
             _TopBarIconButton(
               tooltip: 'Explore',
               icon: Icons.explore_outlined,
-              onPressed: onExploreRequested!,
+              onPressed: widget.onExploreRequested!,
             ),
           _TopBarIconButton(
             tooltip: 'Notifications',
             icon: Icons.notifications_outlined,
-            onPressed: onNotificationsRequested,
+            showBadge: hasUnread,
+            badgeKey: const ValueKey('notification-unread-badge-rail'),
+            onPressed: widget.onNotificationsRequested,
           ),
           const SizedBox(height: 8),
         ],
@@ -180,10 +187,7 @@ class PrimaryNavigationShell extends StatelessWidget {
       indicatorColor: AppColors.copperTint,
       destinations: List.generate(4, (i) {
         return NavigationRailDestination(
-          icon: Icon(
-            _tabIcon(i, selected: false),
-            color: AppColors.inkSoft,
-          ),
+          icon: Icon(_tabIcon(i, selected: false), color: AppColors.inkSoft),
           selectedIcon: Icon(
             _tabIcon(i, selected: true),
             color: AppColors.copper,
@@ -195,23 +199,45 @@ class PrimaryNavigationShell extends StatelessWidget {
   }
 
   Widget _buildBottomNav(BuildContext context) {
-    return NavigationBar(
-      selectedIndex: _selectedIndex,
-      onDestinationSelected: (index) => _select(context, index),
-      backgroundColor: AppColors.surface,
-      indicatorColor: AppColors.copperTint,
-      surfaceTintColor: Colors.transparent,
-      shadowColor: Colors.transparent,
-      elevation: 0,
-      height: 64,
-      destinations: List.generate(4, (i) {
-        return NavigationDestination(
-          key: ValueKey('primary-tab-${_tabKeyName(i)}'),
-          icon: Icon(_tabIcon(i, selected: false)),
-          selectedIcon: Icon(_tabIcon(i, selected: true)),
-          label: _tabDisplayLabel(i),
-        );
-      }),
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        key: const ValueKey('primary-floating-dock'),
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: AppColors.ink.withValues(alpha: 0.12),
+              blurRadius: 20,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: NavigationBar(
+            selectedIndex: _selectedIndex,
+            onDestinationSelected: _select,
+            backgroundColor: AppColors.surface,
+            indicatorColor: AppColors.copperTint,
+            surfaceTintColor: AppColors.transparent,
+            shadowColor: AppColors.transparent,
+            elevation: 0,
+            height: 64,
+            destinations: List.generate(4, (i) {
+              return NavigationDestination(
+                key: ValueKey('primary-tab-${_tabKeyName(i)}'),
+                icon: Icon(_tabIcon(i, selected: false)),
+                selectedIcon: Icon(_tabIcon(i, selected: true)),
+                label: _tabDisplayLabel(i),
+              );
+            }),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -222,13 +248,15 @@ class _TopBarIconButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.tooltip,
-    this.hasNotification = false,
+    this.showBadge = false,
+    this.badgeKey,
   });
 
   final IconData icon;
   final VoidCallback onPressed;
   final String? tooltip;
-  final bool hasNotification;
+  final bool showBadge;
+  final Key? badgeKey;
 
   @override
   Widget build(BuildContext context) {
@@ -254,21 +282,30 @@ class _TopBarIconButton extends StatelessWidget {
               padding: EdgeInsets.zero,
             ),
           ),
-          if (hasNotification)
-            Positioned(
-              top: -2,
-              right: -2,
-              child: Container(
-                width: 9,
-                height: 9,
-                decoration: BoxDecoration(
-                  color: AppColors.terracotta,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.surface, width: 2),
-                ),
-              ),
-            ),
+          if (showBadge)
+            Positioned(top: -2, right: -2, child: _UnreadDot(dotKey: badgeKey)),
         ],
+      ),
+    );
+  }
+}
+
+/// Titik penanda notifikasi belum dibaca yang dipakai ulang lintas header.
+class _UnreadDot extends StatelessWidget {
+  const _UnreadDot({this.dotKey});
+
+  final Key? dotKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: dotKey,
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(
+        color: AppColors.terracotta,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.surface, width: 1.5),
       ),
     );
   }
@@ -281,16 +318,18 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
     super.key,
     required this.title,
     this.onExploreRequested,
-    required this.onNotificationsRequested,
-    this.hasUnreadNotification = false,
+    this.onNotificationsRequested,
+    this.hasUnreadNotification,
     this.bottom,
     this.actions = const [],
   });
 
   final Widget title;
   final VoidCallback? onExploreRequested;
-  final VoidCallback onNotificationsRequested;
-  final bool hasUnreadNotification;
+  final VoidCallback? onNotificationsRequested;
+
+  /// Bila null, status unread diambil dari NotificationBadgeScope terdekat.
+  final bool? hasUnreadNotification;
   final PreferredSizeWidget? bottom;
   final List<Widget> actions;
 
@@ -300,10 +339,14 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasUnread =
+        hasUnreadNotification ??
+        NotificationBadgeScope.maybeOf(context)?.hasUnread ??
+        false;
     return AppBar(
       title: title,
       backgroundColor: AppColors.surface,
-      surfaceTintColor: Colors.transparent,
+      surfaceTintColor: AppColors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
       bottom: bottom,
@@ -319,34 +362,29 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
             },
             icon: const Icon(Icons.explore_outlined, size: 22),
           ),
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            IconButton(
-              key: const ValueKey('notification-bell'),
-              tooltip: 'Notifications',
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                onNotificationsRequested();
-              },
-              icon: const Icon(Icons.notifications_outlined, size: 22),
-            ),
-            if (hasUnreadNotification)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: AppColors.terracotta,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.surface, width: 1.5),
+        if (onNotificationsRequested != null)
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              IconButton(
+                key: const ValueKey('notification-bell'),
+                tooltip: 'Notifications',
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  onNotificationsRequested!();
+                },
+                icon: const Icon(Icons.notifications_outlined, size: 22),
+              ),
+              if (hasUnread)
+                const Positioned(
+                  top: 8,
+                  right: 8,
+                  child: _UnreadDot(
+                    dotKey: ValueKey('notification-unread-badge'),
                   ),
                 ),
-              ),
-          ],
-        ),
+            ],
+          ),
         const SizedBox(width: 4),
       ],
     );

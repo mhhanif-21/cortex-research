@@ -3,13 +3,19 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 
-import 'package:cortex_research_client/app.dart';
+import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
+import 'package:cortex_research_client/core/utils/date_time.dart';
+import 'package:cortex_research_client/core/widgets/primary_navigation_shell.dart';
+import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
+import 'package:cortex_research_client/features/core_workflows/core_workflow_screens.dart';
+import 'support/fake_core_api_client.dart';
 
 void main() {
   final guard = RouteGuard();
   const ownedId = '11111111-1111-1111-1111-111111111111';
   const foreignId = '22222222-2222-2222-2222-222222222222';
+  const paperId = '33333333-3333-3333-3333-333333333333';
 
   test('unauthenticated protected route redirects to login', () {
     final decision = guard.resolve(
@@ -36,24 +42,158 @@ void main() {
   ) async {
     final semantics = tester.ensureSemantics();
     try {
-      await tester.pumpWidget(
-        const CortexResearchApp(
-          session: SessionState(isActive: true),
-          initialPath: AppRoutes.today,
-        ),
+      final client = FakeCoreApiClient()
+        ..respondWith<Object?>(
+          '/v1/daily-lists/${jakartaDate(DateTime.now().toUtc())}',
+          ApiResult<Object?>.success(<String, Object?>{
+            'items': <Object?>[
+              <String, Object?>{
+                'id': paperId,
+                'arxiv_id': '2501.00001',
+                'title': 'Accessible paper',
+                'authors': <String>['A. Author'],
+                'abstract_en': 'Abstract.',
+                'status': 'PENDING_TRIAGE',
+                'version': 1,
+                'updated_at': '2026-08-17T00:00:00Z',
+              },
+            ],
+          }),
+        );
+      final repository = CoreWorkflowRepository(
+        client: client,
+        metadataFactory: ({String? idempotencyKey}) =>
+            const ApiRequestMetadata(correlationId: 'corr-nav'),
       );
 
-      await tester.pumpAndSettle();
-      expect(find.text('Hari Ini'), findsWidgets);
-      expect(find.text('Daftar paper hari ini'), findsOneWidget);
-      expect(
-        tester
-            .getSemantics(find.byKey(const ValueKey('today-sync-message')))
-            .label,
-        contains('Sinkronisasi selesai'),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CoreTodayWorkflowScreen(
+            repository: repository,
+            onTriageRequested: (_) {},
+          ),
+        ),
       );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Today’s offers ·'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('core-today-card-$paperId')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     } finally {
       semantics.dispose();
     }
   });
+
+  testWidgets('primary shell preserves tab state through IndexedStack', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PrimaryNavigationShell(
+          currentPath: AppRoutes.today,
+          onNotificationsRequested: () {},
+          tabs: const <Widget>[
+            _CounterTab(label: 'today'),
+            _CounterTab(label: 'pending'),
+            SizedBox.shrink(),
+            SizedBox.shrink(),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(IndexedStack), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('increment-today')));
+    await tester.pump();
+    expect(find.text('today:1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('primary-tab-pending')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('primary-tab-today')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('today:1'), findsOneWidget);
+    expect(find.text('today:0'), findsNothing);
+  });
+
+  testWidgets(
+    'floating dock shows Activity and preserves wide rail navigation',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PrimaryNavigationShell(
+            currentPath: AppRoutes.today,
+            onNotificationsRequested: () {},
+            tabs: const <Widget>[
+              _CounterTab(label: 'today'),
+              _CounterTab(label: 'activity'),
+              _CounterTab(label: 'library'),
+              _CounterTab(label: 'settings'),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.text('Activity'), findsOneWidget);
+      expect(find.byKey(const ValueKey('primary-floating-dock')), findsNothing);
+      await tester.tap(find.text('Activity'));
+      await tester.pumpAndSettle();
+      expect(find.text('activity:0'), findsOneWidget);
+
+      tester.view.physicalSize = const Size(400, 900);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('primary-floating-dock')),
+        findsOneWidget,
+      );
+      final dock = tester.widget<Container>(
+        find.byKey(const ValueKey('primary-floating-dock')),
+      );
+      expect(dock.margin, const EdgeInsets.symmetric(horizontal: 16));
+      final decoration = dock.decoration! as BoxDecoration;
+      expect(decoration.borderRadius, BorderRadius.circular(24));
+      expect(find.byKey(const ValueKey('primary-tab-pending')), findsOneWidget);
+    },
+  );
+}
+
+/// Tab uji dengan penghitung internal untuk membuktikan state tidak direset antar perpindahan.
+class _CounterTab extends StatefulWidget {
+  const _CounterTab({required this.label});
+
+  final String label;
+
+  @override
+  State<_CounterTab> createState() => _CounterTabState();
+}
+
+class _CounterTabState extends State<_CounterTab> {
+  int _count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Column(
+        children: <Widget>[
+          Text('${widget.label}:$_count'),
+          ElevatedButton(
+            key: ValueKey('increment-${widget.label}'),
+            onPressed: () => setState(() => _count++),
+            child: Text('increment-${widget.label}'),
+          ),
+        ],
+      ),
+    );
+  }
 }

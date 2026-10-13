@@ -1,5 +1,5 @@
-// Purpose: render shared async/status states with accessible text and labels.
-// Boundary: state meaning is never conveyed by color alone.
+// Purpose: merender status asinkron bersama dengan teks dan label yang aksesibel.
+// Makna status tidak pernah disampaikan hanya melalui warna.
 
 import 'package:flutter/material.dart';
 

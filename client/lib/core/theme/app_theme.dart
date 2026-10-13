@@ -1,13 +1,15 @@
-// Purpose: define the single Slate & Copper dark ColorScheme and ThemeData.
-// All hex values come directly from cortex-research-prototype.html CSS vars.
-// Screens import AppColors / AppTheme — never use raw hex outside this file.
+// Purpose: mendefinisikan ColorScheme gelap Slate & Copper tunggal beserta ThemeData.
+// Seluruh nilai hex berasal langsung dari CSS var cortex-research-prototype.html; layar mengimpor AppColors/AppTheme dan tidak memakai hex mentah di luar berkas ini.
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-// ─── Design tokens ───────────────────────────────────────────────────────────
+// Design tokens
 
 abstract final class AppColors {
+  // Nilai transparan bersama agar layar tidak memakai Colors mentah.
+  static const transparent = Color(0x00000000);
+
   // Background & surface
   static const background = Color(0xFF14171C);
   static const surface = Color(0xFF1C2027);
@@ -42,6 +44,12 @@ abstract final class AppColors {
   static const onTerracotta = Color(0xFFFFFFFF);
   static const terracottaTint = Color(0xFF2A1917);
 
+  // Overlay media dan bayangan untuk chrome pembaca (bukan warna semantik).
+  static const overlay = Color(0xFF000000);
+  static const onOverlay = Color(0xFFFFFFFF);
+  static const overlayBorder = Color(0x1FFFFFFF);
+  static const overlayBorderStrong = Color(0x3DFFFFFF);
+
   // Category palette (categorical only — not for semantic use)
   static const catAI = Color(0xFFE0A458);
   static const catAIText = Color(0xFF1C1710);
@@ -70,7 +78,7 @@ abstract final class AppColors {
   }
 }
 
-// ─── Typography ──────────────────────────────────────────────────────────────
+// Typography
 
 abstract final class AppTextStyles {
   // Mono style used for metadata (arXiv ID, dates, timestamps).
@@ -78,27 +86,25 @@ abstract final class AppTextStyles {
     double fontSize = 12,
     Color color = AppColors.inkSoft,
     FontWeight fontWeight = FontWeight.w400,
-  }) =>
-      GoogleFonts.ibmPlexMono(
-        fontSize: fontSize,
-        color: color,
-        fontWeight: fontWeight,
-      );
+  }) => GoogleFonts.ibmPlexMono(
+    fontSize: fontSize,
+    color: color,
+    fontWeight: fontWeight,
+  );
 
   // Serif style used for paper titles and reader content.
   static TextStyle serif({
     double fontSize = 15,
     Color color = AppColors.ink,
     FontWeight fontWeight = FontWeight.w600,
-  }) =>
-      GoogleFonts.sourceSerif4(
-        fontSize: fontSize,
-        color: color,
-        fontWeight: fontWeight,
-      );
+  }) => GoogleFonts.sourceSerif4(
+    fontSize: fontSize,
+    color: color,
+    fontWeight: fontWeight,
+  );
 }
 
-// ─── ThemeData ────────────────────────────────────────────────────────────────
+// ThemeData
 
 abstract final class AppTheme {
   static ThemeData get dark {
@@ -338,7 +344,10 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(color: AppColors.terracotta, width: 1.5),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
         hintStyle: GoogleFonts.ibmPlexSans(
           fontSize: 13,
           color: AppColors.inkFaint,
@@ -425,7 +434,9 @@ abstract final class AppTheme {
           return AppColors.inkSoft;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return AppColors.copperTint;
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.copperTint;
+          }
           return AppColors.surface2;
         }),
         trackOutlineColor: WidgetStateProperty.resolveWith((states) {
@@ -441,7 +452,7 @@ abstract final class AppTheme {
   }
 }
 
-// ─── iOS-style push transition ────────────────────────────────────────────────
+// iOS-style push transition
 
 /// Standard slide-from-right transition matching the prototype's
 /// `cubic-bezier(.32,.72,0,1)` easing.

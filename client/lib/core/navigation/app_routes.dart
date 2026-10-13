@@ -1,6 +1,7 @@
-// Purpose: define the allowlisted mobile route registry and safe route guard.
-// Security boundary: invalid, unauthenticated, or cross-scope resource routes
-// resolve to a generic safe state without revealing resource existence.
+// Purpose: mendefinisikan registri rute mobile yang diizinkan dan penjaga rute aman.
+// Rute tidak valid, belum terautentikasi, atau lintas cakupan diselesaikan ke status aman generik tanpa mengungkap keberadaan sumber daya.
+
+import '../api/request_ids.dart';
 
 class AppRoutes {
   static const login = '/login';
@@ -42,7 +43,14 @@ class SessionState {
 
   final bool isActive;
   final bool isSetupComplete;
+
+  /// Daftar resource id yang boleh diakses klien pada lingkup lokal maupun uji.
   final Set<String> scopedResourceIds;
+
+  /// Menandakan penegakan cakupan resource dilakukan di sisi server. Pada
+  /// runtime produksi, Core menurunkan tenant dari bearer token sehingga klien
+  /// tidak pernah mengeja daftar resource; guard hanya meneruskan permintaan
+  /// setelah sesi aktif dan profil termuat.
   final bool allowServerScopedResources;
 
   bool canAccess(String resourceId) => scopedResourceIds.contains(resourceId);
@@ -73,14 +81,12 @@ class RouteDecision {
 }
 
 class RouteGuard {
-  static final RegExp _reportRoute = RegExp(r'^/reports/([0-9a-fA-F-]{36})$');
+  static final RegExp _reportRoute = RegExp('^/reports/($uuidPattern)\$');
   static final RegExp _reportGenerationRoute = RegExp(
-    r'^/reports/generate/([0-9a-fA-F-]{36})$',
+    '^/reports/generate/($uuidPattern)\$',
   );
-  static final RegExp _exportRoute = RegExp(r'^/export/([0-9a-fA-F-]{36})$');
-  static final RegExp _triageRoute = RegExp(
-    r'^/today/triage/([0-9a-fA-F-]{36})$',
-  );
+  static final RegExp _exportRoute = RegExp('^/export/($uuidPattern)\$');
+  static final RegExp _triageRoute = RegExp('^/today/triage/($uuidPattern)\$');
 
   static const _protectedRoutes = <String>{
     AppRoutes.today,
@@ -123,13 +129,19 @@ class RouteGuard {
         return RouteDecision(kind: RouteDecisionKind.allow, path: path);
       }
       if (path.startsWith(AppRoutes.library)) {
-        return const RouteDecision(kind: RouteDecisionKind.allow, path: AppRoutes.library);
+        return const RouteDecision(
+          kind: RouteDecisionKind.allow,
+          path: AppRoutes.library,
+        );
       }
       if (path.startsWith('/daily-lists/')) {
         return RouteDecision(kind: RouteDecisionKind.allow, path: path);
       }
       if (path.startsWith('/papers/')) {
-        return const RouteDecision(kind: RouteDecisionKind.allow, path: AppRoutes.pending);
+        return const RouteDecision(
+          kind: RouteDecisionKind.allow,
+          path: AppRoutes.pending,
+        );
       }
     }
     if (_protectedRoutes.contains(path)) {

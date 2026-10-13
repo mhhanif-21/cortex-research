@@ -1,23 +1,20 @@
-// Purpose: provide the Flutter app shell and centralized named-route boundary.
-// Security boundary: every protected route is resolved by RouteGuard using the
-// current authenticated/setup session before its screen is constructed.
+// Purpose: menyediakan shell aplikasi Flutter dan batas rute bernama terpusat.
+// Setiap rute terlindungi diselesaikan RouteGuard memakai sesi autentikasi/penyiapan sebelum layarnya dibuat.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import 'core/theme/app_theme.dart';
-import 'features/onboarding/onboarding_controller.dart';
-import 'features/onboarding/onboarding_screen.dart';
+import 'features/core_workflows/core_workflow_repository.dart';
 import 'features/core_workflows/core_workflow_screens.dart';
-import 'features/notifications/notification_models.dart';
-import 'features/notifications/notification_repository.dart';
-import 'features/notifications/notification_screen.dart';
-import 'features/notifications/notification_view_model.dart';
-import 'features/library/library_models.dart';
 import 'features/library/library_screen.dart';
 import 'features/library/library_view_model.dart';
-import 'features/pending/pending_models.dart' hide ReportGenerationState;
+import 'features/notifications/notification_badge.dart';
+import 'features/onboarding/onboarding_controller.dart';
+import 'features/onboarding/onboarding_screen.dart';
+import 'features/explore/explore_screen.dart';
+import 'features/explore/explore_view_model.dart';
 import 'features/pending/pending_screen.dart';
 import 'features/pending/pending_view_model.dart';
 import 'features/reader/reader_models.dart';
@@ -29,26 +26,17 @@ import 'features/report_pipeline/report_generation_screen.dart';
 import 'features/report_pipeline/report_generation_view_model.dart';
 import 'features/report_pipeline/report_pipeline_api.dart';
 import 'features/report_pipeline/report_pipeline_models.dart';
-import 'features/settings/settings_controller.dart';
-import 'features/settings/settings_models.dart';
-import 'features/settings/settings_screen.dart';
 import 'features/settings/settings_workflow_screen.dart';
-import 'features/today/today_repository.dart';
-import 'features/today/today_models.dart';
-import 'features/today/today_screen.dart';
-import 'features/today/today_view_model.dart';
 import 'features/today/daily_list_history_screen.dart';
-import 'features/triage/triage_models.dart';
-import 'features/triage/triage_screen.dart';
-import 'features/triage/triage_view_model.dart';
+import 'features/today/today_dashboard_screen.dart';
 import 'core/navigation/app_routes.dart';
+import 'core/navigation/primary_navigation.dart';
 import 'core/runtime/production_client_runtime.dart';
 import 'core/widgets/primary_navigation_shell.dart';
 import 'core/widgets/status_view.dart';
-import 'features/explore/explore_screen.dart';
-import 'features/explore/explore_view_model.dart';
 
 part 'app_route_surface.dart';
+
 class CortexResearchApp extends StatefulWidget {
   const CortexResearchApp({
     super.key,
@@ -61,7 +49,6 @@ class CortexResearchApp extends StatefulWidget {
     this.legacyReaderRepository,
     this.productionRuntime,
     this.onboardingRepository,
-    this.enableLocalFallback = true,
     this.runtimeConfigurationError,
     this.loginGateMessage,
   });
@@ -75,7 +62,6 @@ class CortexResearchApp extends StatefulWidget {
   final ReaderRepository? legacyReaderRepository;
   final ProductionClientRuntime? productionRuntime;
   final OnboardingRepository? onboardingRepository;
-  final bool enableLocalFallback;
   final String? runtimeConfigurationError;
   final String? loginGateMessage;
 
@@ -85,33 +71,49 @@ class CortexResearchApp extends StatefulWidget {
 
 class _CortexResearchAppState extends State<CortexResearchApp> {
   late SessionState _session;
-  late final NotificationRepository _notificationRepository;
   late final ReaderPreferencesStore _readerPreferences;
   late final ReaderRepository _legacyReaderRepository;
+  NotificationBadgeController? _notificationBadge;
 
   @override
   void initState() {
     super.initState();
     _session = widget.session;
-    _notificationRepository =
-        widget.productionRuntime?.notificationRepository ??
-        (widget.enableLocalFallback
-            ? FakeNotificationRepository()
-            : UnavailableNotificationRepository());
     _readerPreferences = ReaderPreferencesStore(
       repository:
           widget.productionRuntime?.readerPreferencesRepository ??
-          (widget.enableLocalFallback
-              ? FakeReaderPreferencesRepository()
-            : UnavailableReaderPreferencesRepository()),
+          UnavailableReaderPreferencesRepository(),
     );
     unawaited(_readerPreferences.restore());
     _legacyReaderRepository =
         widget.legacyReaderRepository ??
         widget.productionRuntime?.readerRepository ??
-        (widget.enableLocalFallback
-            ? FakeReaderRepository()
-            : UnavailableReaderRepository());
+        UnavailableReaderRepository();
+  }
+
+  @override
+  void dispose() {
+    _notificationBadge?.dispose();
+    super.dispose();
+  }
+
+  NotificationBadgeController? get _notificationBadgeController {
+    final runtime = widget.productionRuntime;
+    if (runtime == null) return null;
+    final existing = _notificationBadge;
+    if (existing != null) return existing;
+    final controller = NotificationBadgeController(
+      loadInbox: runtime.workflowRepository.loadNotifications,
+    );
+    _notificationBadge = controller;
+    unawaited(controller.refresh());
+    return controller;
+  }
+
+  /// Membuka inbox lalu menyegarkan lencana unread dari hasil baca terbaru.
+  Future<void> _openNotifications(BuildContext context) async {
+    await Navigator.of(context).pushNamed(AppRoutes.notifications);
+    await _notificationBadge?.refresh();
   }
 
   @override
@@ -155,10 +157,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
           builder: (context) =>
               _buildRouteSurface(context, path, decision, settings.arguments),
         ),
-        settings: RouteSettings(
-          name: path,
-          arguments: settings.arguments,
-        ),
+        settings: RouteSettings(name: path, arguments: settings.arguments),
       );
     }
 
@@ -177,19 +176,26 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   ReportPipelineApi? get _reportPipelineApi =>
       widget.reportPipelineApi ?? widget.productionRuntime?.reportPipelineApi;
 
+  /// Mengambil kemampuan format hanya dari adaptor laporan yang mendukungnya.
+  ReportFormatsApi? get _reportFormatsApi {
+    final api = _reportPipelineApi;
+    return api is ReportFormatsApi ? api as ReportFormatsApi : null;
+  }
+
   ReportRequestMetadataFactory? get _reportRequestMetadataFactory =>
       widget.reportRequestMetadataFactory ?? widget.productionRuntime?.metadata;
 
   Widget _buildLogin(BuildContext context) {
-    if (!widget.enableLocalFallback && widget.productionRuntime == null) {
-      return _configurationUnavailable();
-    }
     if (_session.isActive && !_session.isSetupComplete) {
       return _ProfileProvisioningError(
         message:
             widget.loginGateMessage ??
             'Owner profile not yet configured. Contact the app operator.',
       );
+    }
+    if (widget.productionRuntime == null &&
+        widget.onboardingRepository == null) {
+      return _configurationUnavailable();
     }
     return OnboardingScreen(
       controller: OnboardingController(
@@ -202,48 +208,53 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     );
   }
 
-  Widget _buildPrimaryArea(
-    BuildContext context,
-    String path,
-    Widget child,
-  ) {
+  Widget _buildPrimaryArea(BuildContext context, String path) {
     return PrimaryNavigationShell(
       currentPath: path,
-      onNotificationsRequested: () =>
-          Navigator.of(context).push(
-            slideRoute(
-              NotificationScreen(
-                viewModel: NotificationViewModel(
-                  repository: _notificationRepository,
-                ),
-                session: _session,
-              ),
-            ),
-          ),
+      tabs: _primaryTabs(context),
+      onNotificationsRequested: () => unawaited(_openNotifications(context)),
       onExploreRequested: widget.productionRuntime == null
           ? null
-          : () => Navigator.of(context).push(
-                slideRoute(
-                  ExploreScreen(
-                    viewModel: ExploreViewModel(
-                      repository: widget.productionRuntime!.exploreRepository,
-                    ),
-                  ),
-                ),
-              ),
-      child: child,
+          : () => openExplore(context),
+      notificationBadge: _notificationBadgeController,
     );
   }
 
-  DailyPaper? _findPaper(String paperId) {
-    if (!widget.enableLocalFallback && widget.productionRuntime == null) {
-      return null;
-    }
-    if (widget.productionRuntime != null) return null;
-    return TodayFixtures.papers().cast<DailyPaper?>().firstWhere(
-      (candidate) => candidate?.id == paperId,
-      orElse: () => null,
-    );
+  /// Membangun tab Today, Activity, Library, dan Settings untuk shell IndexedStack.
+  List<Widget> _primaryTabs(BuildContext context) {
+    final runtime = widget.productionRuntime!;
+    return <Widget>[
+      TodayDashboardScreen(
+        repository: runtime.workflowRepository,
+        onTriageRequested: (paperId) =>
+            Navigator.of(context).pushNamed(AppRoutes.triage(paperId)),
+        onExploreRequested: () => openExplore(context),
+        onNotificationsRequested: () => unawaited(_openNotifications(context)),
+      ),
+      PendingScreen(
+        viewModel: PendingViewModel(repository: runtime.pendingRepository),
+        onReportGenerationRequested: (paperId, jobId) => Navigator.of(
+          context,
+        ).pushNamed(AppRoutes.reportGenerate(paperId), arguments: jobId),
+        onExploreRequested: () => openExplore(context),
+        onNotificationsRequested: () => unawaited(_openNotifications(context)),
+      ),
+      LibraryScreen(
+        viewModel: LibraryViewModel(repository: runtime.libraryRepository),
+        reportFormatsApi: _reportFormatsApi,
+        reportMetadataFactory: _reportRequestMetadataFactory,
+        onGenerateFormatRequested: (paperId, pipelineVersion) =>
+            _generateAnotherFormat(context, paperId, pipelineVersion),
+        onExploreRequested: () => openExplore(context),
+        onNotificationsRequested: () => unawaited(_openNotifications(context)),
+      ),
+      CoreSettingsWorkflowScreen(
+        repository: runtime.settingsWorkflowRepository,
+        readerPreferences: _readerPreferences,
+        onExploreRequested: () => openExplore(context),
+        onNotificationsRequested: () => unawaited(_openNotifications(context)),
+      ),
+    ];
   }
 
   ReportGenerationState? _initialJob(String paperId, Object? arguments) {
@@ -256,7 +267,18 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       paperId: paperId,
       pipelineVersion: htmlSinglePaperV2,
       status: ReportGenerationStatus.queued,
-      updatedAt: DateTime.now().toUtc(),
+    );
+  }
+
+  /// Membuka generasi laporan dengan format yang dipilih pengguna secara eksplisit.
+  void _generateAnotherFormat(
+    BuildContext context,
+    String paperId,
+    String pipelineVersion,
+  ) {
+    Navigator.of(context).pushNamed(
+      AppRoutes.reportGenerate(paperId),
+      arguments: _AutoStartReport(pipelineVersion: pipelineVersion),
     );
   }
 
@@ -281,13 +303,15 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         allowServerScopedResources: widget.productionRuntime != null,
       );
     });
-    Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.today, (_) => false);
+    Navigator.of(
+      context,
+    ).pushNamedAndRemoveUntil(AppRoutes.today, (_) => false);
   }
 
   String _titleFor(String path) {
     if (path == AppRoutes.today) return 'Today';
     if (path == AppRoutes.library) return 'Library';
-    if (path == AppRoutes.pending) return 'Pending';
+    if (path == AppRoutes.pending) return 'Activity';
     if (path == AppRoutes.settings) return 'Settings';
     if (path == AppRoutes.notifications) return 'Notifications';
     if (path == AppRoutes.explore) return 'Explore';
@@ -296,24 +320,13 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
 
   Widget _configurationUnavailable() {
     return Scaffold(
-      body: Stack(
-        children: [
-          StatusView(
-            label: 'Production configuration not ready',
-            message:
-                widget.runtimeConfigurationError ??
-                'Server connection configuration required. Contact your administrator.',
-            icon: Icons.settings_outlined,
-          ),
-          const SizedBox(
-            width: 0,
-            height: 0,
-            child: Text(
-              'Konfigurasi production belum siap',
-              style: TextStyle(fontSize: 0, color: Colors.transparent),
-            ),
-          ),
-        ],
+      body: StatusView(
+        key: const ValueKey('production-config-unavailable'),
+        label: 'Production configuration not ready',
+        message:
+            widget.runtimeConfigurationError ??
+            'Server connection configuration required. Contact your administrator.',
+        icon: Icons.settings_outlined,
       ),
     );
   }
@@ -327,44 +340,21 @@ class _ProfileProvisioningError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
-        children: [
-          StatusView(
-            key: const ValueKey('profile-provisioning-error'),
-            label: 'Profile not ready',
-            message: message,
-            icon: Icons.account_circle_outlined,
-          ),
-          const SizedBox(
-            width: 0,
-            height: 0,
-            child: Text(
-              'Profil belum siap',
-              style: TextStyle(fontSize: 0, color: Colors.transparent),
-            ),
-          ),
-        ],
+      body: StatusView(
+        key: const ValueKey('profile-provisioning-error'),
+        label: 'Profile not ready',
+        message: message,
+        icon: Icons.account_circle_outlined,
       ),
     );
   }
 }
 
+/// Menandai generasi otomatis dengan pilihan format yang opsional.
 class _AutoStartReport {
-  const _AutoStartReport();
-}
+  const _AutoStartReport({this.pipelineVersion});
 
-class UnavailableNotificationRepository implements NotificationRepository {
-  @override
-  Future<List<NotificationEvent>> load() async => const <NotificationEvent>[];
-
-  @override
-  Future<bool> persistBeforePush(
-    NotificationEvent event, {
-    required bool pushSucceeds,
-  }) async => false;
-
-  @override
-  Future<void> markRead(String notificationId) async {}
+  final String? pipelineVersion;
 }
 
 class UnavailableReaderRepository implements ReaderRepository {
