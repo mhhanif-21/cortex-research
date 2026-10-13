@@ -1,5 +1,7 @@
-// Purpose: render local-first report search, filter controls, open-report, and rating actions.
-// Boundary: the reader content itself is implemented by S6-T07; this screen opens its named route.
+// Purpose: merender pencarian laporan, kontrol filter, buka laporan, dan aksi penilaian di layar pustaka.
+// Konten pembaca sendiri diimplementasikan S6-T07; layar ini membuka rute bernamanya.
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,8 +9,13 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/navigation/app_routes.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/date_time.dart';
+import '../../core/widgets/primary_navigation_shell.dart';
+import '../../core/widgets/status_view.dart';
 import 'library_models.dart';
 import 'library_view_model.dart';
+import 'report_format_picker.dart';
+import '../report_pipeline/report_pipeline_api.dart';
 
 part 'library_screen_state.dart';
 part 'library_screen_filter_mixin.dart';
@@ -20,11 +27,18 @@ class LibraryScreen extends StatefulWidget {
     required this.viewModel,
     this.onExploreRequested,
     this.onNotificationsRequested,
+    this.reportFormatsApi,
+    this.reportMetadataFactory,
+    this.onGenerateFormatRequested,
   });
 
   final LibraryViewModel viewModel;
   final VoidCallback? onExploreRequested;
   final VoidCallback? onNotificationsRequested;
+  final ReportFormatsApi? reportFormatsApi;
+  final ReportRequestMetadataFactory? reportMetadataFactory;
+  final void Function(String paperId, String pipelineVersion)?
+  onGenerateFormatRequested;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();

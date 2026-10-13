@@ -1,13 +1,10 @@
 // Bagian komponen tampilan privat layar pustaka: kotak cari, switch, kartu, pil, dan bintang.
 part of 'library_screen.dart';
 
-// ─── Search box with Clear Button (x) ─────────────────────────────────────────
+// Search box with Clear Button (x)
 
 class _SearchBox extends StatelessWidget {
-  const _SearchBox({
-    required this.controller,
-    required this.onChanged,
-  });
+  const _SearchBox({required this.controller, required this.onChanged});
 
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
@@ -24,12 +21,9 @@ class _SearchBox extends StatelessWidget {
         key: const ValueKey('library-search'),
         controller: controller,
         onChanged: onChanged,
-        style: GoogleFonts.ibmPlexSans(
-          fontSize: 13.5,
-          color: AppColors.ink,
-        ),
+        style: GoogleFonts.ibmPlexSans(fontSize: 13.5, color: AppColors.ink),
         decoration: InputDecoration(
-          hintText: 'Cari laporan...',
+          hintText: 'Search reports...',
           hintStyle: GoogleFonts.ibmPlexSans(
             fontSize: 13.5,
             color: AppColors.inkFaint,
@@ -44,7 +38,11 @@ class _SearchBox extends StatelessWidget {
             builder: (context, value, child) {
               if (value.text.isEmpty) return const SizedBox.shrink();
               return IconButton(
-                icon: const Icon(Icons.clear, size: 18, color: AppColors.inkFaint),
+                icon: const Icon(
+                  Icons.clear,
+                  size: 18,
+                  color: AppColors.inkFaint,
+                ),
                 tooltip: 'Clear search',
                 onPressed: () {
                   controller.clear();
@@ -67,13 +65,10 @@ class _SearchBox extends StatelessWidget {
   }
 }
 
-// ─── High-rated switch ────────────────────────────────────────────────────────
+// High-rated switch
 
 class _HighRatedSwitch extends StatelessWidget {
-  const _HighRatedSwitch({
-    required this.value,
-    required this.onChanged,
-  });
+  const _HighRatedSwitch({required this.value, required this.onChanged});
 
   final bool value;
   final ValueChanged<bool> onChanged;
@@ -88,7 +83,7 @@ class _HighRatedSwitch extends StatelessWidget {
       ),
       child: SwitchListTile(
         title: Text(
-          'Hanya rating ≥ 8',
+          'Rating 8 or higher',
           style: GoogleFonts.ibmPlexSans(
             fontSize: 13,
             fontWeight: FontWeight.w500,
@@ -96,14 +91,14 @@ class _HighRatedSwitch extends StatelessWidget {
           ),
         ),
         subtitle: Text(
-          'Tampilkan laporan dengan evaluasi tertinggi',
+          'Show the highest-rated reports',
           style: GoogleFonts.ibmPlexSans(
             fontSize: 11.5,
             color: AppColors.inkFaint,
           ),
         ),
         value: value,
-        activeColor: AppColors.copper,
+        activeThumbColor: AppColors.copper,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
         onChanged: onChanged,
       ),
@@ -111,19 +106,21 @@ class _HighRatedSwitch extends StatelessWidget {
   }
 }
 
-// ─── Report card with 5-star rating & delete confirmation ─────────────────────
+// Report card with 5-star rating & delete confirmation
 
 class _ReportCard extends StatelessWidget {
   const _ReportCard({
     super.key,
     required this.report,
     required this.onOpen,
+    required this.onGenerate,
     required this.onRate,
     required this.onDelete,
   });
 
   final LibraryReport report;
   final VoidCallback onOpen;
+  final VoidCallback onGenerate;
   final VoidCallback onRate;
   final VoidCallback onDelete;
 
@@ -135,21 +132,24 @@ class _ReportCard extends StatelessWidget {
       'ai' || 'cs.ai' || 'artificial-intelligence' => 'AI',
       'information-retrieval' || 'cs.ir' => 'Information Retrieval',
       'statistical-ml' || 'stat.ml' => 'Statistical ML',
-      _ => category
-          .replaceAll('-', ' ')
-          .split(' ')
-          .map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}')
-          .join(' '),
+      _ =>
+        category
+            .replaceAll('-', ' ')
+            .split(' ')
+            .map(
+              (w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}',
+            )
+            .join(' '),
     };
   }
 
   String _humanizeContribution(String contribution) {
     return switch (contribution.toLowerCase()) {
-      'method' || 'metodologis' => 'Metodologis',
-      'empirical' || 'empiris' => 'Empiris',
-      'theoretical' || 'teoretis' => 'Teoretis',
-      'application' || 'aplikasi' => 'Aplikasi',
-      'survey' || 'tinjauan' => 'Survei / Review',
+      'method' || 'metodologis' => 'Methodological',
+      'empirical' || 'empiris' => 'Empirical',
+      'theoretical' || 'teoretis' => 'Theoretical',
+      'application' || 'aplikasi' => 'Application',
+      'survey' || 'tinjauan' => 'Survey / Review',
       _ => contribution,
     };
   }
@@ -164,7 +164,7 @@ class _ReportCard extends StatelessWidget {
           side: const BorderSide(color: AppColors.border),
         ),
         title: Text(
-          'Hapus Laporan?',
+          'Delete report?',
           style: GoogleFonts.sourceSerif4(
             fontSize: 18,
             fontWeight: FontWeight.w600,
@@ -172,7 +172,7 @@ class _ReportCard extends StatelessWidget {
           ),
         ),
         content: Text(
-          'Laporan "${report.title}" akan dihapus dari pustaka lokal.',
+          '"${report.title}" will be removed from your library.',
           style: GoogleFonts.ibmPlexSans(
             fontSize: 13,
             color: AppColors.inkSoft,
@@ -181,15 +181,15 @@ class _ReportCard extends StatelessWidget {
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Batal'),
+            child: const Text('Cancel'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.terracotta,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.onCopper,
             ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Hapus'),
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -204,11 +204,12 @@ class _ReportCard extends StatelessWidget {
     final (catBg, _) = AppColors.categoryColors(report.category);
     final catName = _humanizeCategory(report.category);
     final contribName = _humanizeContribution(report.contributionType);
-    final dateStr = report.publishedAtUtc.toIso8601String().substring(0, 10);
+    final dateStr = formatDateYmd(report.publishedAtUtc);
 
     return Semantics(
       container: true,
-      label: '${report.title}, category ${report.category}, '
+      label:
+          '${report.title}, category ${report.category}, '
           'contribution ${report.contributionType}, '
           'rating ${report.rating ?? 'not rated'}',
       child: Container(
@@ -224,13 +225,10 @@ class _ReportCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // ── Colored swatch ──────────────────────────────────────────
-                Container(
-                  width: 6,
-                  decoration: BoxDecoration(color: catBg),
-                ),
+                // Colored swatch
+                Container(width: 6, decoration: BoxDecoration(color: catBg)),
 
-                // ── Card body ───────────────────────────────────────────────
+                // Card body
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
@@ -312,7 +310,14 @@ class _ReportCard extends StatelessWidget {
                                 size: 15,
                               ),
                               onPressed: onOpen,
-                              label: const Text('Buka Laporan'),
+                              label: const Text('Read report'),
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              key: ValueKey('library-generate-${report.id}'),
+                              tooltip: 'Generate another format',
+                              onPressed: onGenerate,
+                              icon: const Icon(Icons.add_circle_outline),
                             ),
                             const Spacer(),
                             TextButton.icon(
@@ -322,7 +327,7 @@ class _ReportCard extends StatelessWidget {
                                 size: 15,
                               ),
                               onPressed: onRate,
-                              label: const Text('Beri rating'),
+                              label: const Text('Rate'),
                             ),
                             IconButton(
                               key: ValueKey('library-delete-${report.id}'),
@@ -330,7 +335,7 @@ class _ReportCard extends StatelessWidget {
                                 Icons.delete_outline_rounded,
                                 size: 18,
                               ),
-                              tooltip: 'Hapus',
+                              tooltip: 'Delete',
                               color: AppColors.inkSoft,
                               onPressed: () => _confirmDelete(context),
                             ),
@@ -349,7 +354,7 @@ class _ReportCard extends StatelessWidget {
   }
 }
 
-// ── Pill badge ────────────────────────────────────────────────────────────────
+// Pill badge
 
 class _Pill extends StatelessWidget {
   const _Pill({
@@ -385,7 +390,7 @@ class _Pill extends StatelessWidget {
   }
 }
 
-// ── 5-Star rating component ───────────────────────────────────────────────────
+// 5-Star rating component
 
 class _StarRating extends StatelessWidget {
   const _StarRating({required this.rating});
@@ -405,12 +410,14 @@ class _StarRating extends StatelessWidget {
           return Icon(
             isFilled ? Icons.star_rounded : Icons.star_outline_rounded,
             size: 15,
-            color: isFilled ? AppColors.copper : AppColors.inkFaint.withOpacity(0.5),
+            color: isFilled
+                ? AppColors.copper
+                : AppColors.inkFaint.withValues(alpha: 0.5),
           );
         }),
         const SizedBox(width: 4),
         Text(
-          rating != null ? '$rating/10' : 'Belum dinilai',
+          rating != null ? '$rating/10' : 'Not rated',
           style: GoogleFonts.ibmPlexMono(
             fontSize: 10.6,
             fontWeight: FontWeight.w600,

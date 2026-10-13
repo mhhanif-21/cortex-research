@@ -1,7 +1,5 @@
-// Purpose: provide the production Library read path from Core's paginated
-// report summaries.
-// Boundary: only committed public report fields are mapped; prompts, provider
-// lineage, and internal signal payloads never enter the client model.
+// Purpose: menyediakan jalur baca Library produksi dari ringkasan laporan Core berpaginasi dengan filter sisi server dan halaman berbasis kursor.
+// Hanya field laporan publik yang telah dikomit yang dipetakan; prompt, lineage penyedia, dan muatan sinyal internal tidak pernah masuk model klien.
 
 import '../../core/api/api_models.dart';
 import '../report_pipeline/report_pipeline_api.dart';
@@ -26,21 +24,31 @@ class CoreLibraryRepository implements LibraryRepository {
   Future<List<LibraryReport>> loadCached() async => _cache;
 
   @override
-  Future<LibraryRefreshResult> refresh() async {
-    final result = await _api.listReports(metadata: _metadataFactory());
+  Future<LibraryPageResult> fetchPage({
+    String? cursor,
+    LibraryFilters filters = const LibraryFilters(),
+  }) async {
+    final result = await _api.listReports(
+      metadata: _metadataFactory(),
+      cursor: cursor,
+      query: _queryFor(filters),
+    );
     if (!result.isSuccess || result.value == null) {
-      if (_cache.isNotEmpty) {
-        return LibraryRefreshResult.offline(reports: _cache);
-      }
-      return LibraryRefreshResult.failure(
-        result.error?.message ?? 'Library belum dapat dimuat dari Core API.',
-      );
+      final message =
+          result.error?.message ?? 'Library could not be loaded from Core API.';
+      if (cursor != null) return LibraryPageResult.failure(message);
+      if (_cache.isNotEmpty) return LibraryPageResult.offline(reports: _cache);
+      return LibraryPageResult.failure(message);
     }
-    final reports = result.value!.items
-        .map(_toLibraryReport)
-        .toList(growable: false);
-    _cache = List<LibraryReport>.unmodifiable(reports);
-    return LibraryRefreshResult.success(_cache);
+    final page = result.value!;
+    final reports = page.items.map(_toLibraryReport).toList(growable: false);
+    _cache = cursor == null
+        ? List<LibraryReport>.unmodifiable(reports)
+        : List<LibraryReport>.unmodifiable(<LibraryReport>[
+            ..._cache,
+            ...reports,
+          ]);
+    return LibraryPageResult.success(reports, nextCursor: page.nextCursor);
   }
 
   @override
@@ -66,9 +74,9 @@ class CoreLibraryRepository implements LibraryRepository {
       metadata: _metadataFactory(),
     );
     if (result.isSuccess) {
-      _cache = _cache.where((report) => report.id != reportId).toList(
-        growable: false,
-      );
+      _cache = _cache
+          .where((report) => report.id != reportId)
+          .toList(growable: false);
       return LibraryDeleteOutcome.deleted();
     }
     return result.error?.statusCode == 409
@@ -76,9 +84,24 @@ class CoreLibraryRepository implements LibraryRepository {
         : LibraryDeleteOutcome.failed();
   }
 
+  static ReportLibraryQuery _queryFor(LibraryFilters filters) {
+    final keyword = filters.keyword.trim();
+    return ReportLibraryQuery(
+      keyword: keyword.isEmpty ? null : keyword,
+      category: filters.category,
+      relevanceTag: filters.relevanceTag,
+      contributionType: filters.contributionType,
+      minimumRating: filters.minimumRating,
+      generatedFrom: filters.dateFromUtc,
+      generatedTo: filters.dateToUtc,
+    );
+  }
+
   static LibraryReport _toLibraryReport(ReportLibraryItem item) {
     return LibraryReport(
       id: item.reportId,
+      paperId: item.paperId,
+      pipelineVersion: item.pipelineVersion ?? '',
       title: item.title ?? _titleFromMarkdown(item.markdownContent),
       authors: item.authors.join(', '),
       summary: _summaryFromMarkdown(item.markdownContent),

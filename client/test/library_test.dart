@@ -1,34 +1,83 @@
-// Purpose: verify S6-T06 combined filtering, local-first loading, report routing, and rating.
+// Purpose: verify server-driven filtering, cursor pagination, rating, and routing.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:cortex_research_client/app.dart';
+import 'package:cortex_research_client/core/api/api_models.dart';
+import 'package:cortex_research_client/core/api/core_api_client.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
+import 'package:cortex_research_client/core/widgets/primary_navigation_shell.dart';
+import 'package:cortex_research_client/features/library/core_library_repository.dart';
 import 'package:cortex_research_client/features/library/library_models.dart';
+import 'support/fake_repositories.dart';
+import 'support/fixtures.dart';
 import 'package:cortex_research_client/features/library/library_screen.dart';
 import 'package:cortex_research_client/features/library/library_view_model.dart';
+import 'package:cortex_research_client/features/report_pipeline/report_pipeline_api.dart';
 
 void main() {
   final reports = LibraryFixtures.reports();
 
-  test('all six filters combine as an intersection', () {
-    final result = LibraryFilterEngine.apply(
-      reports,
-      LibraryFilters(
+  test(
+    'library filters and cursor are forwarded to the Core report API',
+    () async {
+      final client = _StubCoreClient(<ApiResult<Object?>>[
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[],
+          'next_cursor': 'cursor-2',
+        }),
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[],
+          'next_cursor': null,
+        }),
+      ]);
+      final repository = CoreLibraryRepository(
+        api: CoreReportPipelineApi(client: client),
+        metadataFactory: ({String? idempotencyKey}) =>
+            const ApiRequestMetadata(correlationId: 'corr-library'),
+      );
+      final filters = LibraryFilters(
         keyword: 'retrieval',
         category: 'machine-learning',
         relevanceTag: 'retrieval',
         contributionType: 'method',
-        dateFromUtc: DateTime.utc(2026, 8, 17),
-        dateToUtc: DateTime.utc(2026, 8, 17),
-        minimumRating: 9,
-      ),
+        dateFromUtc: DateTime.utc(2026, 8, 1),
+        dateToUtc: DateTime.utc(2026, 8, 31),
+        minimumRating: 8,
+      );
+
+      final first = await repository.fetchPage(filters: filters);
+      expect(first.nextCursor, 'cursor-2');
+      await repository.fetchPage(cursor: first.nextCursor, filters: filters);
+
+      final firstPath = client.paths.first;
+      expect(firstPath, contains('page_size=25'));
+      expect(firstPath, contains('keyword=retrieval'));
+      expect(firstPath, contains('category=machine-learning'));
+      expect(firstPath, contains('contribution_type=method'));
+      expect(firstPath, contains('min_rating=8'));
+      expect(firstPath, contains('relevance_tag=retrieval'));
+      expect(firstPath, contains('generated_from='));
+      expect(firstPath, contains('generated_to='));
+      expect(client.paths.last, contains('cursor=cursor-2'));
+    },
+  );
+
+  test('filters are applied on the server across loaded pages', () async {
+    final repository = FakeLibraryRepository(cachedReports: reports);
+    final viewModel = LibraryViewModel(repository: repository);
+    await viewModel.load();
+
+    await viewModel.setFilters(
+      const LibraryFilters(category: 'machine-learning'),
     );
 
-    expect(result.map((report) => report.id), <String>[reports.first.id]);
+    expect(viewModel.state.reports, hasLength(2));
+    expect(repository.requestedFilters.last.category, 'machine-learning');
+    expect(viewModel.state.filters.isActive, isTrue);
+    viewModel.dispose();
   });
 
   test('clear all filters restores the unfiltered list', () async {
@@ -36,10 +85,12 @@ void main() {
       repository: FakeLibraryRepository(cachedReports: reports),
     );
     await viewModel.load();
-    viewModel.setFilters(const LibraryFilters(category: 'machine-learning'));
+    await viewModel.setFilters(
+      const LibraryFilters(category: 'machine-learning'),
+    );
     expect(viewModel.state.reports, hasLength(2));
 
-    viewModel.clearFilters();
+    await viewModel.clearFilters();
 
     expect(viewModel.state.reports, hasLength(3));
     expect(viewModel.state.filters.isActive, isFalse);
@@ -47,11 +98,11 @@ void main() {
   });
 
   test('cached library is visible before refresh completes', () async {
-    final completer = Completer<LibraryRefreshResult>();
+    final completer = Completer<LibraryPageResult>();
     final viewModel = LibraryViewModel(
       repository: FakeLibraryRepository(
         cachedReports: reports,
-        refreshHandler: () => completer.future,
+        pageHandler: (_, __) => completer.future,
       ),
     );
 
@@ -61,7 +112,7 @@ void main() {
     expect(viewModel.state.reports, hasLength(3));
     expect(viewModel.state.syncState, LibrarySyncState.stale);
 
-    completer.complete(LibraryRefreshResult.success(reports));
+    completer.complete(LibraryPageResult.success(reports));
     await loadFuture;
     expect(viewModel.state.syncState, LibrarySyncState.synced);
     viewModel.dispose();
@@ -71,18 +122,45 @@ void main() {
     final viewModel = LibraryViewModel(
       repository: FakeLibraryRepository(
         cachedReports: reports,
-        refreshHandler: () async =>
-            LibraryRefreshResult.failure('Refresh gagal; cache lokal dipakai.'),
+        pageHandler: (_, __) async =>
+            LibraryPageResult.failure('Refresh gagal; cache lokal dipakai.'),
       ),
     );
 
     await viewModel.load();
-    viewModel.setFilters(const LibraryFilters(category: 'machine-learning'));
 
-    expect(viewModel.state.reports, hasLength(2));
+    expect(viewModel.state.reports, hasLength(3));
     expect(viewModel.state.syncState, LibrarySyncState.failure);
     expect(viewModel.state.message, 'Refresh gagal; cache lokal dipakai.');
-    expect(viewModel.state.filters.category, 'machine-learning');
+    viewModel.dispose();
+  });
+
+  test('load more appends the next page without duplicates', () async {
+    final firstPage = reports.take(2).toList(growable: false);
+    final secondPage = reports.skip(2).toList(growable: false);
+    final repository = FakeLibraryRepository(
+      cachedReports: reports,
+      pageHandler: (cursor, filters) async {
+        if (cursor == null) {
+          return LibraryPageResult.success(firstPage, nextCursor: 'page-2');
+        }
+        return LibraryPageResult.success(secondPage);
+      },
+    );
+    final viewModel = LibraryViewModel(repository: repository);
+    await viewModel.load();
+    expect(viewModel.state.reports, hasLength(2));
+    expect(viewModel.state.hasMore, isTrue);
+
+    await viewModel.loadMore();
+
+    expect(repository.requestedCursors, <String?>[null, 'page-2']);
+    expect(viewModel.state.reports.map((report) => report.id), <String>[
+      firstPage[0].id,
+      firstPage[1].id,
+      secondPage[0].id,
+    ]);
+    expect(viewModel.state.hasMore, isFalse);
     viewModel.dispose();
   });
 
@@ -103,14 +181,14 @@ void main() {
 
     await viewModel.rateReport(reports.first.id, 11);
     expect(ratedIds, isEmpty);
-    expect(viewModel.state.message, contains('1 dan 10'));
+    expect(viewModel.state.message, contains('between 1 and 10'));
 
     await viewModel.rateReport(reports.first.id, 8);
     expect(ratedIds, <String>['${reports.first.id}:8']);
     expect(viewModel.state.reports.first.rating, 8);
 
     await viewModel.rateReport(reports[1].id, 6);
-    expect(viewModel.state.message, contains('bentrok'));
+    expect(viewModel.state.message, contains('conflicts with a newer change'));
     viewModel.dispose();
   });
 
@@ -120,8 +198,24 @@ void main() {
       final viewModel = LibraryViewModel(
         repository: FakeLibraryRepository(
           cachedReports: reports,
-          refreshHandler: () async =>
-              LibraryRefreshResult.offline(reports: reports),
+          pageHandler: (_, filters) async {
+            if (filters.keyword.trim().isEmpty) {
+              return LibraryPageResult.offline(reports: reports);
+            }
+            return LibraryPageResult.success(
+              reports
+                  .where(
+                    (report) =>
+                        report.title.toLowerCase().contains(
+                          filters.keyword.trim().toLowerCase(),
+                        ) ||
+                        report.summary.toLowerCase().contains(
+                          filters.keyword.trim().toLowerCase(),
+                        ),
+                  )
+                  .toList(growable: false),
+            );
+          },
         ),
       );
       await tester.pumpWidget(
@@ -142,21 +236,59 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Luring - 3 hasil lokal ditampilkan.'), findsOneWidget);
+      expect(find.text('Offline - showing 3 local results.'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const ValueKey('library-search')),
         'retrieval',
       );
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('library-active-filters')),
         findsOneWidget,
       );
-      expect(find.textContaining('1 hasil'), findsOneWidget);
+      expect(find.textContaining('1 results'), findsOneWidget);
       viewModel.dispose();
     },
   );
+
+  testWidgets('library load more reveals the second page', (tester) async {
+    final firstPage = reports.take(2).toList(growable: false);
+    final secondPage = reports.skip(2).toList(growable: false);
+    final viewModel = LibraryViewModel(
+      repository: FakeLibraryRepository(
+        cachedReports: reports,
+        pageHandler: (cursor, filters) async {
+          if (cursor == null) {
+            return LibraryPageResult.success(firstPage, nextCursor: 'page-2');
+          }
+          return LibraryPageResult.success(secondPage);
+        },
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: LibraryScreen(viewModel: viewModel)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(ValueKey('library-card-${secondPage.first.id}')),
+      findsNothing,
+    );
+    final loadMore = find.byKey(const ValueKey('library-load-more'));
+    await tester.ensureVisible(loadMore);
+    await tester.pumpAndSettle();
+    await tester.tap(loadMore);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(ValueKey('library-card-${secondPage.first.id}')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('library-load-more')), findsNothing);
+    viewModel.dispose();
+  });
 
   testWidgets('library opens report through the named reader route', (
     tester,
@@ -192,20 +324,51 @@ void main() {
     viewModel.dispose();
   });
 
-  testWidgets('library route renders through the guarded app shell', (
+  testWidgets('library screen renders through the primary shell', (
     tester,
   ) async {
+    final viewModel = LibraryViewModel(
+      repository: FakeLibraryRepository(cachedReports: reports),
+    );
     await tester.pumpWidget(
-      const CortexResearchApp(
-        session: SessionState(isActive: true),
-        initialPath: AppRoutes.library,
+      MaterialApp(
+        home: PrimaryNavigationShell(
+          currentPath: AppRoutes.library,
+          onNotificationsRequested: () {},
+          tabs: <Widget>[
+            const SizedBox.shrink(),
+            const SizedBox.shrink(),
+            LibraryScreen(viewModel: viewModel),
+            const SizedBox.shrink(),
+          ],
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Pustaka Laporan'), findsOneWidget);
-    expect(find.textContaining('hasil ditemukan'), findsOneWidget);
+    expect(find.text('Library'), findsNWidgets(2));
+    expect(find.textContaining('results found'), findsOneWidget);
+    viewModel.dispose();
   });
+}
+
+class _StubCoreClient implements CoreApiClient {
+  _StubCoreClient(this.results);
+
+  final List<ApiResult<Object?>> results;
+  final List<String> paths = <String>[];
+
+  @override
+  Future<ApiResult<T>> fetch<T>(ApiQuery<T> query) async {
+    paths.add(query.path);
+    return results.removeAt(0) as ApiResult<T>;
+  }
+
+  @override
+  Future<ApiResult<T>> send<T>(ApiCommand<T> command) async {
+    paths.add(command.path);
+    return results.removeAt(0) as ApiResult<T>;
+  }
 }
 
 class _RecordingNavigatorObserver extends NavigatorObserver {

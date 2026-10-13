@@ -4,48 +4,45 @@ part of 'library_screen.dart';
 mixin _LibraryFilterStateMixin on State<LibraryScreen> {
   LibraryViewModel get viewModel;
 
-  bool _onlyHighRated = false;
+  // Filter pustaka memakai satu sumber kebenaran: viewModel.state.filters.
+  bool get _onlyHighRated => viewModel.state.filters.minimumRating == 8;
 
-  // ── Category chip selection ─────────────────────────────────────────────────
+  String? get _selectedCategory => viewModel.state.filters.category;
 
-  final Set<String> _selectedCategories = {};
-
+  /// Memilih satu kategori; memilih ulang kategori yang sama menghapus filter.
   void _toggleCategory(String category) {
     HapticFeedback.selectionClick();
-    setState(() {
-      if (_selectedCategories.contains(category)) {
-        _selectedCategories.remove(category);
-      } else {
-        _selectedCategories.add(category);
-      }
-    });
-    final next = _selectedCategories.isEmpty ? null : _selectedCategories.first;
-    viewModel.setFilters(LibraryFilters(
-      keyword: viewModel.state.filters.keyword,
-      category: _selectedCategories.length == 1 ? next : null,
-      relevanceTag: viewModel.state.filters.relevanceTag,
-      contributionType: viewModel.state.filters.contributionType,
-      dateFromUtc: viewModel.state.filters.dateFromUtc,
-      dateToUtc: viewModel.state.filters.dateToUtc,
-      minimumRating: _onlyHighRated ? 8 : viewModel.state.filters.minimumRating,
-    ));
+    final current = viewModel.state.filters;
+    viewModel.setFilters(
+      LibraryFilters(
+        keyword: current.keyword,
+        category: _selectedCategory == category ? null : category,
+        relevanceTag: current.relevanceTag,
+        contributionType: current.contributionType,
+        dateFromUtc: current.dateFromUtc,
+        dateToUtc: current.dateToUtc,
+        minimumRating: current.minimumRating,
+      ),
+    );
   }
 
   void _applyHighRatedSwitch(bool value) {
     HapticFeedback.selectionClick();
-    setState(() => _onlyHighRated = value);
-    viewModel.setFilters(LibraryFilters(
-      keyword: viewModel.state.filters.keyword,
-      category: viewModel.state.filters.category,
-      relevanceTag: viewModel.state.filters.relevanceTag,
-      contributionType: viewModel.state.filters.contributionType,
-      dateFromUtc: viewModel.state.filters.dateFromUtc,
-      dateToUtc: viewModel.state.filters.dateToUtc,
-      minimumRating: value ? 8 : null,
-    ));
+    final current = viewModel.state.filters;
+    viewModel.setFilters(
+      LibraryFilters(
+        keyword: current.keyword,
+        category: current.category,
+        relevanceTag: current.relevanceTag,
+        contributionType: current.contributionType,
+        dateFromUtc: current.dateFromUtc,
+        dateToUtc: current.dateToUtc,
+        minimumRating: value ? 8 : null,
+      ),
+    );
   }
 
-  // ── Humanizers ──────────────────────────────────────────────────────────────
+  // Humanizers
 
   String _humanizeCategory(String category) {
     return switch (category.toLowerCase()) {
@@ -55,15 +52,18 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
       'ai' || 'cs.ai' || 'artificial-intelligence' => 'AI',
       'information-retrieval' || 'cs.ir' => 'Information Retrieval',
       'statistical-ml' || 'stat.ml' => 'Statistical ML',
-      _ => category
-          .replaceAll('-', ' ')
-          .split(' ')
-          .map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}')
-          .join(' '),
+      _ =>
+        category
+            .replaceAll('-', ' ')
+            .split(' ')
+            .map(
+              (w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}',
+            )
+            .join(' '),
     };
   }
 
-  // ── Rating dialog ────────────────────────────────────────────────────────────
+  // Rating dialog
 
   Future<void> _showRatingDialog(BuildContext context, String reportId) async {
     final controller = TextEditingController();
@@ -76,7 +76,7 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
           side: const BorderSide(color: AppColors.border),
         ),
         title: Text(
-          'Beri rating 1-10',
+          'Set a rating from 1 to 10',
           style: GoogleFonts.sourceSerif4(
             fontSize: 18,
             fontWeight: FontWeight.w600,
@@ -93,13 +93,14 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Batal'),
+            child: const Text('Cancel'),
           ),
           FilledButton(
             key: const ValueKey('library-rating-save'),
-            onPressed: () => Navigator.of(dialogContext)
-                .pop(int.tryParse(controller.text.trim())),
-            child: const Text('Simpan'),
+            onPressed: () => Navigator.of(
+              dialogContext,
+            ).pop(int.tryParse(controller.text.trim())),
+            child: const Text('Save'),
           ),
         ],
       ),
@@ -108,7 +109,7 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
     if (value != null) await viewModel.rateReport(reportId, value);
   }
 
-  // ── Filter bottom sheet ──────────────────────────────────────────────────────
+  // Filter bottom sheet
 
   Future<void> _showFilterSheet(BuildContext context) async {
     final current = viewModel.state.filters;
@@ -142,7 +143,7 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
               Row(
                 children: [
                   Text(
-                    'Filter laporan',
+                    'Filter reports',
                     style: GoogleFonts.sourceSerif4(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
@@ -159,25 +160,25 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
               const SizedBox(height: 16),
               TextField(
                 controller: keyword,
-                decoration: const InputDecoration(labelText: 'Kata kunci'),
+                decoration: const InputDecoration(labelText: 'Keyword'),
               ),
               const SizedBox(height: 12),
               _dropdown(
-                'Kategori',
+                'Category',
                 viewModel.categories,
                 category,
                 (value) => setSheetState(() => category = value),
               ),
               const SizedBox(height: 12),
               _dropdown(
-                'Tag Relevansi',
+                'Relevance tag',
                 viewModel.relevanceTags,
                 relevanceTag,
                 (value) => setSheetState(() => relevanceTag = value),
               ),
               const SizedBox(height: 12),
               _dropdown(
-                'Tipe kontribusi',
+                'Contribution type',
                 viewModel.contributionTypes,
                 contributionType,
                 (value) => setSheetState(() => contributionType = value),
@@ -186,24 +187,24 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
               TextField(
                 controller: from,
                 decoration: const InputDecoration(
-                  labelText: 'Dari tanggal YYYY-MM-DD',
+                  labelText: 'From date YYYY-MM-DD',
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: to,
                 decoration: const InputDecoration(
-                  labelText: 'Sampai tanggal YYYY-MM-DD',
+                  labelText: 'To date YYYY-MM-DD',
                 ),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<int?>(
                 initialValue: minimumRating,
-                decoration: const InputDecoration(labelText: 'Rating minimum'),
+                decoration: const InputDecoration(labelText: 'Minimum rating'),
                 items: <DropdownMenuItem<int?>>[
                   const DropdownMenuItem<int?>(
                     value: null,
-                    child: Text('Semua rating'),
+                    child: Text('Any rating'),
                   ),
                   ...List<int>.generate(10, (index) => index + 1).map(
                     (value) => DropdownMenuItem<int?>(
@@ -237,7 +238,7 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
                     minimumRating: minimumRating,
                   ),
                 ),
-                child: const Text('Terapkan'),
+                child: const Text('Apply filters'),
               ),
             ],
           ),
@@ -270,12 +271,7 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
   }
 
   String _dateLabel(DateTime? value) =>
-      value == null ? '' : value.toIso8601String().substring(0, 10);
+      value == null ? '' : formatDateYmd(value);
 
-  DateTime? _parseDate(String value) {
-    final parsed = DateTime.tryParse(value.trim());
-    return parsed == null
-        ? null
-        : DateTime.utc(parsed.year, parsed.month, parsed.day);
-  }
+  DateTime? _parseDate(String value) => parseDateUtc(value);
 }

@@ -1,5 +1,5 @@
-// Purpose: coordinate local-first library loading, combined filters, and rating mutations.
-// Boundary: repository outcomes are typed; no raw transport/provider payload reaches the UI.
+// Purpose: mengoordinasikan halaman library berbasis server, filter gabungan, dan mutasi penilaian.
+// Filter dan kursor dikirim ke repositori; hanya hasil bertipe yang mencapai UI.
 
 import 'package:flutter/foundation.dart';
 
@@ -10,18 +10,20 @@ class LibraryViewModel extends ChangeNotifier {
 
   final LibraryRepository repository;
   LibraryViewState state = const LibraryViewState();
-  List<LibraryReport> _allReports = const <LibraryReport>[];
   bool _hasLoaded = false;
 
+  /// Nomor urut permintaan agar respons lama tidak menimpa filter terbaru.
+  int _requestEpoch = 0;
+
   List<String> get categories =>
-      _allReports.map((report) => report.category).toSet().toList()..sort();
+      state.reports.map((report) => report.category).toSet().toList()..sort();
 
   List<String> get relevanceTags =>
-      _allReports.expand((report) => report.relevanceTags).toSet().toList()
+      state.reports.expand((report) => report.relevanceTags).toSet().toList()
         ..sort();
 
   List<String> get contributionTypes =>
-      _allReports.map((report) => report.contributionType).toSet().toList()
+      state.reports.map((report) => report.contributionType).toSet().toList()
         ..sort();
 
   Future<void> load({bool forceRefresh = false}) async {
@@ -29,60 +31,98 @@ class LibraryViewModel extends ChangeNotifier {
     _hasLoaded = true;
     final cached = await repository.loadCached();
     if (cached.isNotEmpty) {
-      _allReports = List<LibraryReport>.from(cached);
-      _publish(
+      state = state.copyWith(
+        reports: cached,
         syncState: LibrarySyncState.stale,
-        message: 'Data library lokal ditampilkan sebelum refresh.',
+        message: 'Showing local library data while refreshing.',
       );
+      notifyListeners();
     }
     await refresh();
   }
 
   Future<void> refresh() async {
-    final refreshed = await repository.refresh();
-    // Failure/offline-without-payload is non-authoritative: the last known
-    // local cache remains the usable source and must not be erased by an
-    // empty transport result (FR-UI-009, UI-SYNC-001).
-    final keepsLocalCache =
-        refreshed.syncState == LibrarySyncState.failure ||
-        (refreshed.syncState == LibrarySyncState.offline &&
-            refreshed.reports.isEmpty);
-    if (keepsLocalCache) {
-      _publish(syncState: refreshed.syncState, message: refreshed.message);
-      return;
-    }
-    _allReports = List<LibraryReport>.from(refreshed.reports);
-    _publish(syncState: refreshed.syncState, message: refreshed.message);
+    final epoch = ++_requestEpoch;
+    final result = await repository.fetchPage(filters: state.filters);
+    if (epoch != _requestEpoch) return;
+    _publishFirstPage(result);
   }
 
-  void setFilters(LibraryFilters filters) {
-    _publish(filters: filters, message: _filterMessage(filters));
+  Future<void> setFilters(LibraryFilters filters) async {
+    final epoch = ++_requestEpoch;
+    state = state.copyWith(
+      filters: filters,
+      message: filters.isActive
+          ? '${filters.activeLabels.length} filters active; loading results from server...'
+          : 'Loading all reports from server...',
+      clearRatingReport: true,
+    );
+    notifyListeners();
+    final result = await repository.fetchPage(filters: filters);
+    if (epoch != _requestEpoch) return;
+    _publishFirstPage(result);
   }
 
   void setKeyword(String keyword) {
+    final current = state.filters;
     setFilters(
       LibraryFilters(
         keyword: keyword,
-        category: state.filters.category,
-        relevanceTag: state.filters.relevanceTag,
-        contributionType: state.filters.contributionType,
-        dateFromUtc: state.filters.dateFromUtc,
-        dateToUtc: state.filters.dateToUtc,
-        minimumRating: state.filters.minimumRating,
+        category: current.category,
+        relevanceTag: current.relevanceTag,
+        contributionType: current.contributionType,
+        dateFromUtc: current.dateFromUtc,
+        dateToUtc: current.dateToUtc,
+        minimumRating: current.minimumRating,
       ),
     );
   }
 
-  void clearFilters() => setFilters(const LibraryFilters());
+  Future<void> clearFilters() => setFilters(const LibraryFilters());
+
+  Future<void> loadMore() async {
+    final cursor = state.nextCursor;
+    if (cursor == null || state.isLoadingMore) return;
+    final epoch = _requestEpoch;
+    final filters = state.filters;
+    state = state.copyWith(
+      isLoadingMore: true,
+      message: 'Loading the next page...',
+    );
+    notifyListeners();
+    final result = await repository.fetchPage(cursor: cursor, filters: filters);
+    if (epoch != _requestEpoch) return;
+    if (_keepsLocalCache(result)) {
+      state = state.copyWith(isLoadingMore: false, message: result.message);
+      notifyListeners();
+      return;
+    }
+    final seen = state.reports.map((report) => report.id).toSet();
+    final merged = <LibraryReport>[
+      ...state.reports,
+      ...result.reports.where((report) => !seen.contains(report.id)),
+    ];
+    state = state.copyWith(
+      reports: merged,
+      syncState: merged.isEmpty
+          ? LibrarySyncState.empty
+          : LibrarySyncState.synced,
+      nextCursor: result.nextCursor,
+      clearNextCursor: result.nextCursor == null,
+      isLoadingMore: false,
+      message: '${merged.length} reports loaded.',
+    );
+    notifyListeners();
+  }
 
   Future<void> rateReport(String reportId, int rating) async {
     if (rating < 1 || rating > 10) {
-      _publish(message: 'Rating harus berada di antara 1 dan 10.');
+      _publishMessage('Rating must be between 1 and 10.');
       return;
     }
     state = state.copyWith(
       ratingReportId: reportId,
-      message: 'Menyimpan rating...',
+      message: 'Saving rating...',
     );
     notifyListeners();
     final outcome = await repository.rateReport(
@@ -90,53 +130,60 @@ class LibraryViewModel extends ChangeNotifier {
       rating: rating,
     );
     if (outcome.state == RatingOutcomeState.saved) {
-      _allReports = _allReports
-          .map(
-            (report) => report.id == reportId
-                ? report.copyWith(rating: rating)
-                : report,
-          )
-          .toList(growable: false);
+      state = state.copyWith(
+        reports: state.reports
+            .map(
+              (report) => report.id == reportId
+                  ? report.copyWith(rating: rating)
+                  : report,
+            )
+            .toList(growable: false),
+        clearRatingReport: true,
+      );
     }
-    _publish(message: outcome.message, clearRatingReport: true);
+    _publishMessage(outcome.message);
   }
 
   Future<void> deleteReport(String reportId) async {
     final outcome = await repository.deleteReport(reportId: reportId);
     if (outcome.state == LibraryDeleteOutcomeState.deleted) {
-      _allReports = _allReports
-          .where((report) => report.id != reportId)
-          .toList(growable: false);
+      state = state.copyWith(
+        reports: state.reports
+            .where((report) => report.id != reportId)
+            .toList(growable: false),
+      );
     }
-    _publish(message: outcome.message);
+    _publishMessage(outcome.message);
   }
 
-  void _publish({
-    LibrarySyncState? syncState,
-    LibraryFilters? filters,
-    String? message,
-    bool clearRatingReport = false,
-  }) {
-    final nextFilters = filters ?? state.filters;
+  void _publishFirstPage(LibraryPageResult result) {
+    // Kegagalan tanpa payload bersifat non-otoritatif: cache lokal terakhir
+    // tetap dipakai dan tidak boleh dihapus oleh hasil transport kosong.
+    if (_keepsLocalCache(result)) {
+      state = state.copyWith(
+        syncState: result.syncState,
+        message: result.message,
+      );
+      notifyListeners();
+      return;
+    }
     state = state.copyWith(
-      reports: LibraryFilterEngine.apply(_allReports, nextFilters),
-      syncState: syncState ?? state.syncState,
-      filters: nextFilters,
-      message: message ?? state.message,
-      clearRatingReport: clearRatingReport,
+      reports: result.reports,
+      syncState: result.syncState,
+      nextCursor: result.nextCursor,
+      clearNextCursor: result.nextCursor == null,
+      isLoadingMore: false,
+      message: result.message,
     );
     notifyListeners();
   }
 
-  String _filterMessage(LibraryFilters filters) {
-    // Filtering is local-only. Do not replace a refresh failure message with
-    // filter copy, otherwise the user loses the sync/last-known-cache context.
-    if (state.syncState == LibrarySyncState.failure &&
-        state.message.isNotEmpty) {
-      return state.message;
-    }
-    return filters.isActive
-        ? '${filters.activeLabels.length} filter aktif.'
-        : 'Semua report ditampilkan.';
+  bool _keepsLocalCache(LibraryPageResult result) =>
+      result.syncState == LibrarySyncState.failure ||
+      (result.syncState == LibrarySyncState.offline && result.reports.isEmpty);
+
+  void _publishMessage(String message) {
+    state = state.copyWith(message: message);
+    notifyListeners();
   }
 }
