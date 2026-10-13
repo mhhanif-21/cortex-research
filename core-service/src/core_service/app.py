@@ -1,9 +1,10 @@
+"""Factory aplikasi FastAPI layanan inti dan komposisi router."""
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.middleware.base import BaseHTTPMiddleware
 
 from .middleware.context import ContextMiddleware
 from .middleware.errors import (
@@ -71,6 +72,12 @@ def create_app() -> FastAPI:
         # own task binds a PostgreSQL adapter and enables them explicitly.
         if "papers" in enabled_core_capabilities():
             app.include_router(paper_reads.router)
+            from .api import dashboard
+
+            app.include_router(dashboard.router)
+            from .api import daily_generation
+
+            app.include_router(daily_generation.router)
         if "triage" in enabled_core_capabilities():
             from .api import papers
 
@@ -94,9 +101,10 @@ def create_app() -> FastAPI:
             from .api import custom_search
             app.include_router(custom_search.router)
         if "library" in enabled_core_capabilities():
-            from .api import reports, notifications
+            from .api import reports, notifications, report_formats
             app.include_router(reports.router)
             app.include_router(notifications.router)
+            app.include_router(report_formats.router)
     else:
         from .api import (
             settings,
@@ -109,14 +117,21 @@ def create_app() -> FastAPI:
             custom_search,
             manual_arxiv,
             notifications,
+            daily_generation,
+            report_formats,
         )
 
         app.include_router(settings.router)
         app.include_router(paper_reads.router)
+        from .api import dashboard
+
+        app.include_router(dashboard.router)
         app.include_router(papers.router)
+        app.include_router(daily_generation.router)
         app.include_router(sync.router)
         app.include_router(jobs.router)
         app.include_router(reports.router)
+        app.include_router(report_formats.router)
         app.include_router(model_routes.router)
         app.include_router(personalization_models.router)
         app.include_router(custom_search.router)

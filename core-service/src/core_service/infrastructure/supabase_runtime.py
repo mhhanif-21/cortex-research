@@ -1,9 +1,4 @@
-"""Supabase/PostgreSQL runtime composition for the Core service.
-
-The Core uses the database as its source of truth and resolves tenant scope
-from server-side memberships. Client keys are intentionally not used by
-this adapter; the database URL and JWT secret are runtime secrets.
-"""
+"""Komposisi runtime Supabase/PostgreSQL untuk layanan Core."""
 
 from __future__ import annotations
 
@@ -30,8 +25,11 @@ from core_service.domain.report_pipeline_repository import (
 )
 from core_service.domain.settings_repository import set_settings_repo
 from core_service.domain.paper_repository import set_paper_read_repo
+from core_service.domain.daily_list_generation import set_daily_list_generation_repo
+from core_service.infrastructure.daily_list_generation_runtime import AsyncpgDailyListGenerationRepository
 from core_service.domain.triage_service import PersistentTriageService, set_triage_service
 from core_service.infrastructure.paper_runtime import AsyncpgPaperRepository
+from core_service.infrastructure.dashboard_runtime import AsyncpgDashboardRepository, set_dashboard_repo
 from core_service.infrastructure.triage_runtime import AsyncpgTriageRepository
 from core_service.infrastructure.settings_runtime import AsyncpgSettingsRepository
 from core_service.infrastructure.configuration_runtime import (
@@ -68,6 +66,7 @@ class AsyncpgMembershipRepository(MembershipRepository):
         self._pool = pool
 
     async def get_principal(self, user_id: str) -> Principal | None:
+        """Mengambil principal beserta cakupan tenant dari database."""
         try:
             user_uuid = UUID(user_id)
         except (TypeError, ValueError):
@@ -223,6 +222,8 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
     pool = await asyncpg.create_pool(database_url, min_size=1, max_size=3)
     if "papers" in enabled_core_capabilities():
         set_paper_read_repo(AsyncpgPaperRepository(pool))
+        set_dashboard_repo(AsyncpgDashboardRepository(pool))
+        set_daily_list_generation_repo(AsyncpgDailyListGenerationRepository(pool))
     if "triage" in enabled_core_capabilities():
         triage_repository = AsyncpgTriageRepository(pool, _required_setting("UNDO_SECRET_KEY"))
         set_triage_service(PersistentTriageService(triage_repository, uuid4))
@@ -276,6 +277,8 @@ def reset_core_runtime() -> None:
 
     set_auth_deps(None, None)
     set_paper_read_repo(None)
+    set_dashboard_repo(None)
+    set_daily_list_generation_repo(None)
     set_triage_service(None)
     set_report_pipeline_repo(None)
     set_notification_repo(None)

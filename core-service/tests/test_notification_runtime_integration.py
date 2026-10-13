@@ -1,18 +1,150 @@
-from uuid import uuid4
-import asyncpg, os, pytest
+"""PostgreSQL proof that the durable inbox routes by age and stays tenant scoped."""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
+import asyncpg
+import pytest
+
 from core_service.infrastructure.notification_runtime import AsyncpgNotificationRepository
+
+
+async def _insert_notification(
+    pool,
+    tenant: UUID,
+    user: UUID,
+    *,
+    event_type: str,
+    deep_link: str | None,
+    created_at: datetime,
+    title: str = "title",
+    body: str = "body",
+    correlation_id: UUID | None = None,
+) -> UUID:
+    """Menyisipkan satu notifikasi dengan waktu terbuat yang dapat dikendalikan."""
+
+    notification_id = uuid4()
+    await pool.execute(
+        """INSERT INTO notifications
+        (id,tenant_id,user_id,event_type,title,body,deep_link,correlation_id,created_at,updated_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)""",
+        notification_id, tenant, user, event_type, title, body, deep_link, correlation_id, created_at,
+    )
+    return notification_id
+
 
 @pytest.mark.asyncio
 async def test_persisted_inbox_survives_push_boundary_and_is_tenant_scoped():
-    pool = await asyncpg.create_pool(os.environ['DATABASE_URL'])
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
     try:
-        await pool.execute('TRUNCATE notifications RESTART IDENTITY CASCADE')
+        await pool.execute(
+            "TRUNCATE notifications, inactivity_generation_items, inactivity_generation_runs, "
+            "job_queue, papers RESTART IDENTITY CASCADE"
+        )
         tenant, user, other = uuid4(), uuid4(), uuid4()
         repo = AsyncpgNotificationRepository(pool)
-        notification_id = await repo.persist_before_push(str(tenant), str(user), event_type='report_complete', title='ready', body='safe', deep_link=None, correlation_id=None)
-        assert len(await repo.list(str(tenant), str(user))) == 1
-        assert await repo.list(str(tenant), str(other)) == []
+        notification_id = await repo.persist_before_push(str(tenant), str(user), event_type="report_complete", title="ready", body="safe", deep_link=None, correlation_id=None)
+        page = await repo.list_page(str(tenant), str(user))
+        assert len(page["items"]) == 1
+        assert page["items"][0]["id"] == str(notification_id)
+        assert (await repo.list_page(str(tenant), str(other)))["items"] == []
         await repo.mark_read(str(tenant), str(user), notification_id)
-        assert (await repo.list(str(tenant), str(user)))[0]['read_at'] is not None
-        with pytest.raises(LookupError): await repo.mark_read(str(tenant), str(other), notification_id)
-    finally: await pool.close()
+        assert (await repo.list_page(str(tenant), str(user)))["items"][0]["read_at"] is not None
+        with pytest.raises(LookupError):
+            await repo.mark_read(str(tenant), str(other), notification_id)
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_inbox_routes_by_age_retains_history_and_lists_all_llm_titles():
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    try:
+        await pool.execute(
+            "TRUNCATE notifications, inactivity_generation_items, inactivity_generation_runs, "
+            "job_queue, papers RESTART IDENTITY CASCADE"
+        )
+        tenant, user = uuid4(), uuid4()
+        repo = AsyncpgNotificationRepository(pool)
+        now = datetime.now(timezone.utc)
+        fresh_id = await repo.persist_before_push(
+            str(tenant), str(user), event_type="report_complete", title="fresh",
+            body="fresh", deep_link="/reports/abc", correlation_id=None,
+        )
+        old_id = await _insert_notification(
+            pool, tenant, user, event_type="daily_reminder",
+            deep_link="/daily-lists/2026-01-01", created_at=now - timedelta(hours=30),
+        )
+        newest_reminder = await _insert_notification(
+            pool, tenant, user, event_type="daily_reminder",
+            deep_link="/daily-lists/2026-10-08", created_at=now - timedelta(hours=2),
+        )
+        await _insert_notification(
+            pool, tenant, user, event_type="daily_reminder",
+            deep_link="/daily-lists/2026-10-08", created_at=now - timedelta(hours=3),
+        )
+
+        run_id, job_id, correlation = uuid4(), uuid4(), uuid4()
+        local_date = (now - timedelta(hours=2)).date()
+        await pool.execute(
+            """INSERT INTO job_queue
+            (job_id,tenant_id,user_id,job_type,business_key,idempotency_key,contract_version,status)
+            VALUES($1,$2,$3,'report_generation_v2',$4,'llm-title-test','2.0','queued')""",
+            job_id, tenant, user, f"report:html_single_paper_v2:{job_id}",
+        )
+        await pool.execute(
+            """INSERT INTO inactivity_generation_runs
+            (id,tenant_id,user_id,local_date,status,correlation_id)
+            VALUES($1,$2,$3,$4,'selected',$5)""",
+            run_id, tenant, user, local_date, correlation,
+        )
+        for rank in range(1, 5):
+            paper_id = uuid4()
+            await pool.execute(
+                """INSERT INTO papers
+                (id,tenant_id,user_id,arxiv_id,source_revision,title,abstract_en,published_at,status)
+                VALUES($1,$2,$3,$4,'v1',$5,'abstract',now(),'processing')""",
+                paper_id, tenant, user, f"2603.{rank:05d}", f"LLM selected title {rank}",
+            )
+            await pool.execute(
+                """INSERT INTO inactivity_generation_items
+                (id,run_id,tenant_id,user_id,paper_id,selected,selection_rank,rationale,report_job_id)
+                VALUES($1,$2,$3,$4,$5,true,$6,'selected by test',$7)""",
+                uuid4(), run_id, tenant, user, paper_id, rank, job_id,
+            )
+        await _insert_notification(
+            pool, tenant, user, event_type="inactivity_papers_selected",
+            deep_link=f"/daily-lists/{local_date.isoformat()}",
+            created_at=now - timedelta(hours=2), title="LLM memilih 4 paper",
+            body="Termasuk 'LLM selected title 1' dan 3 paper lainnya.",
+            correlation_id=correlation,
+        )
+
+        page = await repo.list_page(str(tenant), str(user), None, 50)
+        items = page["items"]
+        by_id = {item["id"]: item for item in items}
+        assert page["next_cursor"] is None
+        assert by_id[str(fresh_id)]["is_expired"] is False
+        assert by_id[str(old_id)]["is_expired"] is True
+        assert by_id[str(old_id)]["age_hours"] >= 24
+        assert str(newest_reminder) in by_id
+        reminders = [item for item in items if item["event_type"] == "daily_reminder"]
+        assert len(reminders) == 2
+        assert len([item for item in reminders if item["deep_link"] == "/daily-lists/2026-10-08"]) == 1
+        llm = [item for item in items if item["event_type"] == "inactivity_papers_selected"][0]
+        assert llm["paper_titles"] == [f"LLM selected title {rank}" for rank in range(1, 5)]
+
+        first = await repo.list_page(str(tenant), str(user), None, 2)
+        second = await repo.list_page(str(tenant), str(user), first["next_cursor"], 2)
+        first_ids = [item["id"] for item in first["items"]]
+        second_ids = [item["id"] for item in second["items"]]
+        assert len(first_ids) == 2 and len(second_ids) == 2
+        assert set(first_ids).isdisjoint(second_ids)
+
+        with pytest.raises(ValueError):
+            await repo.list_page(str(tenant), str(user), None, 0)
+    finally:
+        await pool.close()
