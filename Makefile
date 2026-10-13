@@ -30,7 +30,7 @@ test-db:
 
 .PHONY: test-core
 test-core:
-	bash scripts/ci/test_db.sh ../core-service/tests/
+	bash scripts/ci/test_db.sh $(if $(TEST_TARGET),$(TEST_TARGET),../core-service/tests/)
 
 .PHONY: test-worker
 test-worker:
@@ -42,7 +42,7 @@ test-worker-eval:
 
 .PHONY: test-e2e
 test-e2e:
-	bash scripts/ci/test_compute_worker_db.sh ../tests/e2e/
+	bash scripts/ci/test_compute_worker_db.sh $(if $(TEST_TARGET),$(TEST_TARGET),../tests/e2e/)
 
 .PHONY: test-tools
 test-tools:
@@ -91,10 +91,22 @@ terminal-readiness:
 terminal-e2e:
 	docker compose run --rm --build -e TERMINAL_EXECUTION_BOUNDARY=docker -e TERMINAL_LIVE_ARXIV_APPROVED=yes -e TERMINAL_LIVE_TRANSLATOR_APPROVED=yes -e TERMINAL_LIVE_GEMINI_APPROVED=yes -v "$$(pwd)/scripts/tools:/app/scripts/tools:ro" compute-worker python /app/scripts/tools/terminal_pipeline_e2e.py
 
+CLIENT_TEST_IMAGE ?= cortex-research-client-test
+
 .PHONY: client-test
 client-test:
-	docker build -f client/Dockerfile -t cortex-research-client-test client
-	docker run --rm cortex-research-client-test
+	docker build -f client/Dockerfile -t $(CLIENT_TEST_IMAGE) client
+	docker run --rm $(CLIENT_TEST_IMAGE) flutter test --reporter expanded $(TEST_FILES)
+
+.PHONY: client-format
+client-format:
+	docker build -f client/Dockerfile -t $(CLIENT_TEST_IMAGE) client
+	docker run --rm -v "$$(pwd)/client:/workspace" -w /workspace $(CLIENT_TEST_IMAGE) dart format $(if $(FORMAT_FILES),$(FORMAT_FILES),lib test)
+
+.PHONY: client-lint
+client-lint:
+	docker build -f client/Dockerfile -t $(CLIENT_TEST_IMAGE) client
+	docker run --rm $(CLIENT_TEST_IMAGE) sh -c "flutter analyze --fatal-infos --fatal-warnings && dart format --output=none --set-exit-if-changed lib test"
 
 .PHONY: client-apk-debug
 client-apk-debug:
