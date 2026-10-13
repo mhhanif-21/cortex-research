@@ -1,4 +1,4 @@
-"""Read-side mixin for the asyncpg v2 report pipeline adapter."""
+"""Mixin sisi baca untuk adapter pipeline laporan v2 asyncpg."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from uuid import UUID
 
 from contracts.api.v1.report_pipeline import (
     ReportArtifactRead,
+    ReportFormatItem,
+    ReportFormats,
     ReportListItem,
     ReportPage,
     ReportPipelineStatus,
@@ -23,10 +25,10 @@ from core_service.domain.report_pipeline_base import (
     get_max_attempts_per_day,
     ReportPipelineNotFoundError,
 )
+from core_service.domain.json_lists import string_list
 from core_service.domain.report_pipeline_helpers import (
     public_failure_code,
     public_job_status,
-    string_list,
 )
 
 
@@ -36,6 +38,7 @@ class ReportAsyncpgReadMixin:
     async def get_status(
         self, *, tenant_id: str, user_id: str, report_id: UUID
     ) -> ReportPipelineStatus:
+        """Mengambil status pipeline laporan berdasarkan id laporan."""
         tenant_uuid = UUID(tenant_id)
         user_uuid = UUID(user_id)
         now = datetime.now(timezone.utc)
@@ -100,11 +103,14 @@ class ReportAsyncpgReadMixin:
     async def get_report(
         self, *, tenant_id: str, user_id: str, report_id: UUID
     ) -> ReportArtifactRead:
+        """Mengambil artefak laporan beserta statusnya dari database."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
                 SELECT r.id, r.paper_id, r.pipeline_version, r.content_markdown, r.generated_at,
-                       a.rendered_html, a.rendered_html_hash, a.signal_json
+                       a.rendered_html, a.rendered_html_hash, a.signal_json,
+                       (SELECT rt.score FROM ratings rt
+                        WHERE rt.report_id = r.id AND rt.tenant_id = $2 AND rt.user_id = $3) AS rating
                 FROM reports r JOIN report_pipeline_artifacts a ON a.report_id = r.id
                 WHERE r.id = $1 AND r.tenant_id = $2 AND r.user_id = $3
                   AND r.deleted_at IS NULL AND r.status = 'report_ready'
@@ -122,18 +128,59 @@ class ReportAsyncpgReadMixin:
             format_label=format_label(str(row["pipeline_version"])),
             markdown_content=row["content_markdown"],
             html_content=row["rendered_html"], rendered_html_hash=row["rendered_html_hash"],
-            signal=signal if isinstance(signal, dict) else {}, generated_at=row["generated_at"],
+            signal=signal if isinstance(signal, dict) else {}, rating=row["rating"],
+            generated_at=row["generated_at"],
+        )
+
+    async def list_paper_formats(
+        self, *, tenant_id: str, user_id: str, paper_id: UUID
+    ) -> ReportFormats:
+        """Mendaftar format report siap milik paper dalam scope pemanggil."""
+        async with self._pool.acquire() as conn:
+            paper = await conn.fetchval(
+                """SELECT 1 FROM papers WHERE id=$1 AND tenant_id=$2 AND user_id=$3""",
+                paper_id, UUID(tenant_id), UUID(user_id),
+            )
+            if paper is None:
+                raise ReportPipelineNotFoundError("paper not found")
+            rows = await conn.fetch(
+                """
+                SELECT r.id AS report_id, r.pipeline_version, r.generated_at
+                FROM reports r
+                JOIN papers p ON p.id = r.paper_id
+                  AND p.tenant_id = r.tenant_id AND p.user_id = r.user_id
+                JOIN report_pipeline_artifacts a ON a.report_id = r.id
+                WHERE r.paper_id = $1 AND r.tenant_id = $2 AND r.user_id = $3
+                  AND r.deleted_at IS NULL AND r.status = 'report_ready'
+                  AND r.pipeline_version = ANY($4::text[])
+                ORDER BY r.generated_at DESC, r.id
+                """,
+                paper_id, UUID(tenant_id), UUID(user_id), list(SUPPORTED_PIPELINE_VERSIONS),
+            )
+        return ReportFormats(
+            items=[
+                ReportFormatItem(
+                    report_id=row["report_id"],
+                    pipeline_version=row["pipeline_version"],
+                    format_label=format_label(str(row["pipeline_version"])),
+                    generated_at=row["generated_at"],
+                )
+                for row in rows
+            ]
         )
 
     async def list_reports(
         self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int,
         keyword: str | None = None, contribution_type: str | None = None, min_rating: int | None = None,
-        category: str | None = None, generated_from: datetime | None = None,
+        category: str | None = None, relevance_tag: str | None = None, status: str | None = None,
+        generated_from: datetime | None = None,
         generated_to: datetime | None = None,
     ) -> ReportPage:
+        """Mendaftar laporan pengguna dengan filter dan paginasi."""
         cursor_value = decode_report_cursor(cursor)
         tenant_uuid = UUID(tenant_id)
         user_uuid = UUID(user_id)
+        report_status = status or "report_ready"
 
         query = """
             SELECT r.id, r.paper_id, r.status, r.pipeline_version, r.content_markdown,
@@ -166,17 +213,23 @@ class ReportAsyncpgReadMixin:
             LEFT JOIN report_signals rs ON rs.report_id = r.id
             WHERE r.tenant_id = $1 AND r.user_id = $2
               AND r.deleted_at IS NULL
-              AND r.status = 'report_ready'
-              AND r.pipeline_version = ANY($3::text[])
+              AND r.status = $3
+              AND r.pipeline_version = ANY($4::text[])
               AND r.content_markdown IS NOT NULL
         """
-        args: list[object] = [tenant_uuid, user_uuid, list(SUPPORTED_PIPELINE_VERSIONS)]
+        args: list[object] = [
+            tenant_uuid, user_uuid, report_status, list(SUPPORTED_PIPELINE_VERSIONS)
+        ]
         if keyword:
-            query += f" AND r.content_markdown ILIKE ${len(args)+1}\n"; args.append(f"%{keyword.strip()}%")
+            # Kata kunci menjangkau judul paper maupun isi laporan yang sudah tersimpan.
+            query += f" AND (p.title ILIKE ${len(args)+1} OR r.content_markdown ILIKE ${len(args)+1})\n"
+            args.append(f"%{keyword.strip()}%")
         if contribution_type:
             query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='contribution_type' AND ct.tag_code=${len(args)+1})\n"; args.append(contribution_type)
         if category:
             query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='category' AND ct.tag_code=${len(args)+1})\n"; args.append(category)
+        if relevance_tag:
+            query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='relevance' AND ct.tag_code=${len(args)+1})\n"; args.append(relevance_tag)
         if min_rating is not None:
             query += f" AND EXISTS (SELECT 1 FROM ratings rt WHERE rt.report_id=r.id AND rt.user_id=$2 AND rt.score >= ${len(args)+1})\n"; args.append(min_rating)
         if generated_from is not None:

@@ -1,4 +1,4 @@
-"""Supabase/PostgreSQL adapter for the Core v2 report submission and read surface."""
+"""Adapter Supabase/PostgreSQL untuk permukaan kirim dan baca laporan Core v2."""
 
 from __future__ import annotations
 
@@ -16,8 +16,9 @@ from core_service.domain.report_pipeline_base import (
     get_max_attempts_per_day,
     report_business_key,
 )
+from core_service.domain.job_queue_enqueue import enqueue_job
 from core_service.domain.report_pipeline_helpers import public_job_status
-from core_service.infrastructure.report_format_settings import resolve_pipeline_version
+from core_service.domain.report_format_settings import resolve_pipeline_version
 
 
 class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepository):
@@ -37,6 +38,7 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
         idempotency_key: str,
         correlation_id: UUID,
     ) -> ReportGenerationSubmission:
+        """Mengirim permintaan laporan baru ke pipeline asyncpg."""
         tenant_uuid = UUID(tenant_id)
         user_uuid = UUID(user_id)
         async with self._pool.acquire() as conn:
@@ -127,20 +129,17 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
                     paper_id, tenant_uuid, user_uuid,
                 )
 
-                job_id = uuid4()
-                row = await conn.fetchrow(
-                    """
-                    INSERT INTO job_queue
-                        (job_id, tenant_id, user_id, job_type, business_key,
-                         idempotency_key, contract_version, status, priority,
-                         correlation_id, created_at, updated_at, version)
-                    VALUES ($1, $2, $3, 'report_generation_v2', $4, $5, '2.0',
-                            'queued', 0, $6, now(), now(), 1)
-                    ON CONFLICT (user_id, job_type, business_key, idempotency_key)
-                    DO UPDATE SET updated_at = job_queue.updated_at
-                    RETURNING job_id, status
-                    """,
-                    job_id, tenant_uuid, user_uuid, business_key, idempotency_key, correlation_id,
+                row = await enqueue_job(
+                    conn,
+                    tenant_id=tenant_uuid,
+                    user_id=user_uuid,
+                    job_type="report_generation_v2",
+                    business_key=business_key,
+                    idempotency_key=idempotency_key,
+                    contract_version="2.0",
+                    correlation_id=correlation_id,
+                    conflict="touch",
+                    returning="status",
                 )
         return ReportGenerationSubmission(
             job_id=row["job_id"], paper_id=paper_id, pipeline_version=pipeline_version,
@@ -150,6 +149,7 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
     async def retry_job(
         self, *, tenant_id: str, user_id: str, job_id: UUID, correlation_id: UUID | None = None
     ) -> ReportPipelineStatus:
+        """Mencoba ulang job laporan yang gagal pada pipeline asyncpg."""
         tenant_uuid = UUID(tenant_id)
         user_uuid = UUID(user_id)
         now = datetime.now(timezone.utc)

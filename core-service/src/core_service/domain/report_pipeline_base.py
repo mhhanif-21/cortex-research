@@ -1,4 +1,4 @@
-"""Persistence port and shared primitives for versioned report generation."""
+"""Port persistensi dan primitif bersama untuk generasi laporan berversi."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from uuid import UUID
 
 from contracts.api.v1.report_pipeline import (
     ReportArtifactRead,
+    ReportFormats,
     ReportGenerationSubmission,
     ReportPage,
     ReportPipelineStatus,
@@ -72,18 +73,28 @@ class ReportPipelineRepository(ABC):
         idempotency_key: str,
         correlation_id: UUID,
     ) -> ReportGenerationSubmission:
+        """Mengirim permintaan laporan baru ke pipeline."""
         pass
 
     @abstractmethod
     async def get_status(
         self, *, tenant_id: str, user_id: str, report_id: UUID
     ) -> ReportPipelineStatus:
+        """Mengambil status pipeline laporan."""
         pass
 
     @abstractmethod
     async def get_report(
         self, *, tenant_id: str, user_id: str, report_id: UUID
     ) -> ReportArtifactRead:
+        """Mengambil artefak laporan beserta statusnya."""
+        pass
+
+    @abstractmethod
+    async def list_paper_formats(
+        self, *, tenant_id: str, user_id: str, paper_id: UUID
+    ) -> ReportFormats:
+        """List committed report formats for one paper in the caller scope."""
         pass
 
     @abstractmethod
@@ -91,30 +102,28 @@ class ReportPipelineRepository(ABC):
         self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int,
         keyword: str | None = None, contribution_type: str | None = None,
         min_rating: int | None = None, category: str | None = None,
+        relevance_tag: str | None = None, status: str | None = None,
         generated_from: datetime | None = None, generated_to: datetime | None = None,
     ) -> ReportPage:
+        """Mendaftar laporan pengguna dengan filter dan paginasi."""
         pass
 
     @abstractmethod
     async def delete_report(self, *, tenant_id: str, user_id: str, report_id: UUID) -> None:
         """Delete one scoped report and its database dependents."""
-        pass
 
     @abstractmethod
     async def rate_report(self, *, tenant_id: str, user_id: str, report_id: UUID, score: int) -> int:
         """Persist an idempotent score in the inclusive 1..10 range."""
-        pass
 
     @abstractmethod
     async def get_asset_redirect(
         self, *, tenant_id: str, user_id: str, report_id: UUID, asset_id: UUID
     ) -> str:
         """Resolve one authorized private asset to a bounded signed URL."""
-        pass
 
     @abstractmethod
     async def retry_job(
         self, *, tenant_id: str, user_id: str, job_id: UUID, correlation_id: UUID | None = None
     ) -> ReportPipelineStatus:
         """Trigger immediate retry for an eligible retryable job."""
-        pass

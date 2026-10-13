@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from core_service.infrastructure.report_format_settings import (
+from core_service.domain.report_format_settings import (
     fetch_default_pipeline_version,
     resolve_pipeline_version,
 )

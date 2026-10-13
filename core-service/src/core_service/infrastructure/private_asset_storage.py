@@ -1,4 +1,4 @@
-"""Supabase Storage signing/deletion adapter for report-owned private assets."""
+"""Adapter penandatanganan dan penghapusan Supabase Storage untuk aset privat laporan."""
 
 from __future__ import annotations
 

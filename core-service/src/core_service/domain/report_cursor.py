@@ -1,4 +1,4 @@
-"""Stable keyset cursor codec for the report library listing."""
+"""Codec kursor keyset stabil untuk daftar pustaka laporan."""
 
 from __future__ import annotations
 

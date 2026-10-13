@@ -1,8 +1,6 @@
-"""Presentation helpers shared by the report pipeline repository adapters."""
+"""Helper presentasi bersama untuk adapter repositori pipeline laporan."""
 
 from __future__ import annotations
-
-import json
 
 
 def report_title(markdown: str) -> str:
@@ -13,19 +11,6 @@ def report_title(markdown: str) -> str:
         if candidate.startswith("# ") and candidate[2:].strip():
             return candidate[2:].strip()
     return "Untitled report"
-
-
-def string_list(value: object) -> list[str]:
-    """Coerce a JSON/array column into a clean list of non-empty strings."""
-
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except json.JSONDecodeError:
-            return []
-    if not isinstance(value, (list, tuple)):
-        return []
-    return [str(item).strip() for item in value if str(item).strip()]
 
 
 def public_job_status(status: str) -> str:

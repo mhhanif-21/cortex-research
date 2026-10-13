@@ -86,7 +86,9 @@ async def test_delete_and_rating_affect_report(harness):
     assert read.status_code == 200, read.text
 
     rating = await harness.core.put(
-        f"/v1/reports/{report_id}/rating?score=8", headers=harness.auth_headers(user_id)
+        f"/v1/reports/{report_id}/rating",
+        headers=harness.auth_headers(user_id),
+        json={"score": 8},
     )
     assert rating.status_code == 200, rating.text
 

@@ -15,10 +15,8 @@ from core_service.api.dependencies import (
     set_auth_deps,
 )
 from core_service.app import create_app
-from core_service.domain.report_pipeline_repository import (
-    InMemoryReportPipelineRepository,
-    set_report_pipeline_repo,
-)
+from core_service.domain.report_pipeline_repository import set_report_pipeline_repo
+from tests.support_report_pipeline_in_memory import InMemoryReportPipelineRepository
 
 
 class _TokenVerifier(TokenVerifier):
@@ -156,6 +154,134 @@ def test_report_list_rejects_malformed_cursor(client_and_repo):
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
+
+
+def _publish_metadata_report(repo, *, paper_id, generated_at, title, markdown=None, **metadata):
+    report_id = uuid4()
+    repo.publish_for_test(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        report=ReportArtifactRead(
+            report_id=report_id,
+            paper_id=paper_id,
+            pipeline_version="html_single_paper_v2",
+            markdown_content=markdown or f"# {title}",
+            html_content="<article>safe</article>",
+            rendered_html_hash="sha256:" + "c" * 64,
+            signal={},
+            generated_at=generated_at,
+        ),
+        job_id=uuid4(),
+        title=title,
+        **metadata,
+    )
+    return report_id
+
+
+def test_report_list_filters_match_sql_semantics(client_and_repo):
+    client, repo = client_and_repo
+    base = datetime(2026, 2, 10, tzinfo=timezone.utc)
+    matching = _publish_metadata_report(
+        repo, paper_id=uuid4(), generated_at=base, title="Hidden needle title",
+        markdown="# Other heading\n\nBody without the needle.",
+        categories=["ml"], relevance_tags=["retrieval"], contribution_types=["method"],
+        rating=9,
+    )
+    second = _publish_metadata_report(
+        repo, paper_id=uuid4(), generated_at=base, title="Second report",
+        categories=["ml"], relevance_tags=["survey"], contribution_types=["method"],
+        rating=3,
+    )
+    failed = _publish_metadata_report(
+        repo, paper_id=uuid4(), generated_at=base, title="Failed report",
+        categories=["ml"], relevance_tags=["retrieval"], contribution_types=["method"],
+        rating=9, status="failed",
+    )
+
+    keyword_hit = client.get("/v1/reports?keyword=needle", headers=_headers())
+    assert [item["id"] for item in keyword_hit.json()["items"]] == [str(matching)]
+
+    tag_hit = client.get("/v1/reports?relevance_tag=retrieval", headers=_headers())
+    assert {item["id"] for item in tag_hit.json()["items"]} == {str(matching)}
+
+    no_hit = client.get("/v1/reports?relevance_tag=missing", headers=_headers())
+    assert no_hit.json()["items"] == []
+
+    ready_only = client.get("/v1/reports?status=report_ready", headers=_headers())
+    assert {item["id"] for item in ready_only.json()["items"]} == {str(matching), str(second)}
+
+    failed_only = client.get("/v1/reports?status=failed", headers=_headers())
+    assert [item["id"] for item in failed_only.json()["items"]] == [str(failed)]
+
+
+def test_report_list_combined_filters_span_cursor_pages_without_duplicates(client_and_repo):
+    client, repo = client_and_repo
+    matching_ids = set()
+    for index in range(5):
+        matching_ids.add(
+            _publish_metadata_report(
+                repo, paper_id=uuid4(),
+                generated_at=datetime(2026, 3, index + 1, tzinfo=timezone.utc),
+                title=f"Relevance report {index}",
+                categories=["ml"], relevance_tags=["retrieval"],
+                contribution_types=["method"], rating=8 + (index % 2),
+            )
+        )
+    _publish_metadata_report(
+        repo, paper_id=uuid4(), generated_at=datetime(2026, 3, 9, tzinfo=timezone.utc),
+        title="Unrelated report", categories=["physics"], relevance_tags=["survey"],
+        contribution_types=["dataset"], rating=2,
+    )
+
+    collected: list[str] = []
+    cursor = None
+    for _ in range(4):
+        suffix = f"&cursor={cursor}" if cursor else ""
+        page = client.get(
+            "/v1/reports?page_size=2&relevance_tag=retrieval&min_rating=8&category=ml"
+            f"&contribution_type=method{suffix}",
+            headers=_headers(),
+        )
+        assert page.status_code == 200
+        body = page.json()
+        collected.extend(item["id"] for item in body["items"])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+
+    assert len(collected) == len(set(collected))
+    assert set(collected) == {str(report_id) for report_id in matching_ids}
+
+
+def test_rating_requires_json_body_and_bounds_score(client_and_repo):
+    client, repo = client_and_repo
+    report_id = _publish_metadata_report(
+        repo, paper_id=uuid4(), generated_at=datetime(2026, 4, 1, tzinfo=timezone.utc),
+        title="Rated report",
+    )
+
+    missing_body = client.put(f"/v1/reports/{report_id}/rating", headers=_headers())
+    assert missing_body.status_code == 422
+
+    too_low = client.put(f"/v1/reports/{report_id}/rating", json={"score": 0}, headers=_headers())
+    too_high = client.put(f"/v1/reports/{report_id}/rating", json={"score": 11}, headers=_headers())
+    assert too_low.status_code == 422
+    assert too_high.status_code == 422
+
+    saved = client.put(f"/v1/reports/{report_id}/rating", json={"score": 7}, headers=_headers())
+    assert saved.status_code == 200
+    assert saved.json() == {"report_id": str(report_id), "score": 7}
+
+    repeated = client.put(f"/v1/reports/{report_id}/rating", json={"score": 7}, headers=_headers())
+    assert repeated.status_code == 200
+    listed = client.get(f"/v1/reports?min_rating=7", headers=_headers())
+    assert listed.json()["items"][0]["rating"] == 7
+    reloaded = client.get(f"/v1/reports/{report_id}", headers=_headers())
+    assert reloaded.status_code == 200
+    assert reloaded.json()["rating"] == 7
+
+    unknown = client.put(f"/v1/reports/{uuid4()}/rating", json={"score": 7}, headers=_headers())
+    assert unknown.status_code == 404
 
 
 def test_get_status_returns_retryable_status_with_retry_metadata(client_and_repo):

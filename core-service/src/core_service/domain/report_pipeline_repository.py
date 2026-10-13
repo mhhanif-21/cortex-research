@@ -1,8 +1,4 @@
-"""Persistence port for versioned report generation and safe report reads.
-
-This module is the public facade: it aggregates the base port, cursor codec,
-in-memory adapter, and asyncpg adapter under one import path.
-"""
+"""Port persistensi untuk generasi laporan berversi dan pembacaan laporan yang aman."""
 
 from __future__ import annotations
 
@@ -24,23 +20,24 @@ from core_service.domain.report_pipeline_base import (
     get_max_attempts_per_day,
     report_business_key,
 )
-from core_service.domain.report_pipeline_in_memory import InMemoryReportPipelineRepository
 
 
-_report_pipeline_repo: ReportPipelineRepository = InMemoryReportPipelineRepository()
+_report_pipeline_repo: Optional[ReportPipelineRepository] = None
 
 
 def get_report_pipeline_repo() -> ReportPipelineRepository:
-    """Return the process-bound report pipeline repository."""
+    """Return the process-bound repository and fail closed when unbound."""
 
+    if _report_pipeline_repo is None:
+        raise RuntimeError("ReportPipelineRepository not configured")
     return _report_pipeline_repo
 
 
 def set_report_pipeline_repo(repo: Optional[ReportPipelineRepository]) -> None:
-    """Bind the production adapter, or reset to the deterministic in-memory default."""
+    """Bind the production adapter or clear the binding fail-closed."""
 
     global _report_pipeline_repo
-    _report_pipeline_repo = repo if repo is not None else InMemoryReportPipelineRepository()
+    _report_pipeline_repo = repo
 
 
 async def configure_report_pipeline_repo_from_environment() -> object | None:
@@ -59,7 +56,6 @@ async def configure_report_pipeline_repo_from_environment() -> object | None:
 __all__ = [
     "AsyncpgReportPipelineRepository",
     "InvalidReportCursorError",
-    "InMemoryReportPipelineRepository",
     "PrivateAssetGateway",
     "ReportPipelineConflictError",
     "ReportPipelineNotFoundError",

@@ -17,10 +17,8 @@ from core_service.api.dependencies import (
     set_auth_deps,
 )
 from core_service.app import create_app
-from core_service.domain.report_pipeline_repository import (
-    InMemoryReportPipelineRepository,
-    set_report_pipeline_repo,
-)
+from core_service.domain.report_pipeline_repository import set_report_pipeline_repo
+from tests.support_report_pipeline_in_memory import InMemoryReportPipelineRepository
 
 
 class _TokenVerifier(TokenVerifier):

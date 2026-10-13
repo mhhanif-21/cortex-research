@@ -98,6 +98,65 @@ async def test_paper_can_hold_multiple_formats_sequentially(harness):
 
 
 @pytest.mark.asyncio
+async def test_format_list_returns_only_committed_formats_for_owned_paper(harness):
+    tenant_id, user_id, papers = await _prepare(harness)
+    first = await _generate(harness, user_id, papers[0], "prose_summary_v1", "e2e-list-prose-0001")
+    assert first.status_code == 202
+    await harness.drain()
+    second = await _generate(harness, user_id, papers[0], "aspect_matrix_v1", "e2e-list-matrix-0001")
+    assert second.status_code == 202
+    await harness.drain()
+
+    response = await harness.core.get(
+        f"/v1/papers/{papers[0]}/report-formats", headers=harness.auth_headers(user_id)
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert {item["pipeline_version"] for item in items} == {
+        "prose_summary_v1", "aspect_matrix_v1"
+    }
+    assert all(item["report_id"] and item["format_label"] and item["generated_at"] for item in items)
+
+    report_id = items[0]["report_id"]
+    rated = await harness.core.put(
+        f"/v1/reports/{report_id}/rating",
+        json={"score": 8},
+        headers=harness.auth_headers(user_id),
+    )
+    assert rated.status_code == 200
+    reloaded = await harness.core.get(
+        f"/v1/reports/{report_id}", headers=harness.auth_headers(user_id)
+    )
+    assert reloaded.status_code == 200
+    assert reloaded.json()["rating"] == 8
+
+    async with harness.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE reports SET deleted_at=now() WHERE id=$1", report_id
+        )
+    after_delete = await harness.core.get(
+        f"/v1/papers/{papers[0]}/report-formats", headers=harness.auth_headers(user_id)
+    )
+    assert after_delete.status_code == 200
+    assert len(after_delete.json()["items"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_format_list_hides_papers_from_other_user_and_invalid_ids(harness):
+    _, owner_id, papers = await _prepare(harness)
+    _, other_id, _ = await _prepare(harness)
+    response = await harness.core.get(
+        f"/v1/papers/{papers[0]}/report-formats", headers=harness.auth_headers(other_id)
+    )
+    assert response.status_code == 404
+
+    invalid = await harness.core.get(
+        "/v1/papers/not-a-uuid/report-formats", headers=harness.auth_headers(owner_id)
+    )
+    assert invalid.status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_same_format_repeat_conflicts_after_commit(harness):
     tenant_id, user_id, papers = await _prepare(harness)
 
