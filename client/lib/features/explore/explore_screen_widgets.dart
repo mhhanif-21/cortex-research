@@ -1,7 +1,7 @@
 // Bagian komponen tampilan privat layar explore: kartu aksi, chip, label, dan tile kandidat.
 part of 'explore_screen.dart';
 
-// ─── Action card ──────────────────────────────────────────────────────────────
+// Action card
 
 class _ActionCard extends StatefulWidget {
   const _ActionCard({
@@ -46,7 +46,7 @@ class _ActionCardState extends State<_ActionCard>
           ),
           child: Row(
             children: [
-              // ── Icon container ──
+              // Icon container
               Container(
                 width: 46,
                 height: 46,
@@ -57,7 +57,7 @@ class _ActionCardState extends State<_ActionCard>
                 child: Icon(widget.icon, color: AppColors.copper, size: 22),
               ),
               const SizedBox(width: 16),
-              // ── Text ──
+              // Text
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -95,7 +95,7 @@ class _ActionCardState extends State<_ActionCard>
   }
 }
 
-// ─── Info chip (skipped / no-html) ───────────────────────────────────────────
+// Info chip (skipped / no-html)
 
 class _InfoChip extends StatelessWidget {
   const _InfoChip(this.label);
@@ -122,7 +122,7 @@ class _InfoChip extends StatelessWidget {
   }
 }
 
-// ─── Section label ────────────────────────────────────────────────────────────
+// Section label
 
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel(this.text);
@@ -142,7 +142,7 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-// ─── Candidate tile ───────────────────────────────────────────────────────────
+// Candidate tile
 
 class _CandidateTile extends StatelessWidget {
   const _CandidateTile({
@@ -168,7 +168,7 @@ class _CandidateTile extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Checkbox ──
+              // Checkbox
               Padding(
                 padding: const EdgeInsets.only(top: 1),
                 child: Checkbox(
@@ -186,7 +186,7 @@ class _CandidateTile extends StatelessWidget {
               ),
               const SizedBox(width: 10),
 
-              // ── Paper details ──
+              // Paper details
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -209,17 +209,22 @@ class _CandidateTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    _ExpandableAbstract(text: candidate.abstractId ?? candidate.abstractEn),
+                    _ExpandableAbstract(
+                      text: candidate.abstractId ?? candidate.abstractEn,
+                    ),
                     const SizedBox(height: 8),
-                    // ── arXiv ID pill ──
+                    // arXiv ID pill
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.copperTint,
                         borderRadius: BorderRadius.circular(6),
-                        border:
-                            Border.all(color: AppColors.copper.withAlpha(60)),
+                        border: Border.all(
+                          color: AppColors.copper.withAlpha(60),
+                        ),
                       ),
                       child: Text(
                         'arXiv:${candidate.arxivId}',
@@ -243,13 +248,12 @@ class _CandidateTile extends StatelessWidget {
   String _formatAuthors(ExploreCandidate c) {
     final names = c.authors.take(3).join(', ');
     final suffix = c.authors.length > 3 ? ' et al.' : '';
-    final date =
-        '${c.publishedAt.year}-${c.publishedAt.month.toString().padLeft(2, '0')}-${c.publishedAt.day.toString().padLeft(2, '0')}';
+    final date = formatDateYmd(c.publishedAt);
     return '$names$suffix · $date';
   }
 }
 
-// ─── Expandable abstract ──────────────────────────────────────────────────────
+// Expandable abstract
 
 class _ExpandableAbstract extends StatefulWidget {
   const _ExpandableAbstract({required this.text});

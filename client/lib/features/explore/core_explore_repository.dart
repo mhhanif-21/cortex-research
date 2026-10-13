@@ -1,11 +1,11 @@
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
+import '../../core/api/json_codec.dart';
 import '../../core/api/request_ids.dart';
 import 'explore_models.dart';
 
-typedef ExploreMetadataFactory = ApiRequestMetadata Function({
-  String? idempotencyKey,
-});
+typedef ExploreMetadataFactory =
+    ApiRequestMetadata Function({String? idempotencyKey});
 
 class CoreExploreRepository {
   CoreExploreRepository({
@@ -16,6 +16,30 @@ class CoreExploreRepository {
 
   final CoreApiClient _client;
   final ExploreMetadataFactory _metadataFactory;
+
+  // Holding area disimpan per repositori agar bertahan saat layar dibangun ulang.
+  ExploreSearchResult? _holdingArea;
+  final Set<String> _holdingSelection = <String>{};
+
+  /// Hasil pencarian aktif dari sesi backend yang belum dikonsumsi generate.
+  ExploreSearchResult? get holdingArea => _holdingArea;
+
+  /// Kandidat terpilih pada holding area aktif.
+  Set<String> get holdingSelection =>
+      Set<String>.unmodifiable(_holdingSelection);
+
+  /// Menyelaraskan pilihan lokal dengan holding area sesi backend.
+  void syncHoldingSelection(Set<String> candidateIds) {
+    _holdingSelection
+      ..clear()
+      ..addAll(candidateIds);
+  }
+
+  /// Menghapus holding area setelah sesi backend selesai dipakai.
+  void clearHoldingArea() {
+    _holdingArea = null;
+    _holdingSelection.clear();
+  }
 
   Future<ExploreSearchResult> search({
     required String categoryKey,
@@ -34,18 +58,18 @@ class CoreExploreRepository {
     );
     if (!result.isSuccess) {
       throw ExploreRepositoryError(
-        result.error?.message ?? 'Gagal mencari paper.',
+        result.error?.message ?? 'Paper search failed.',
       );
     }
-    final data = _toMap(result.value);
+    final data = requireJsonObject(result.value);
     final rawCandidates = (data['candidates'] as List?) ?? const <Object?>[];
-    return ExploreSearchResult(
+    final searchResult = ExploreSearchResult(
       sessionId: data['session_id'] as String,
       categoryKey: data['category_key'] as String,
       categoryName: data['category_name'] as String,
       candidates: rawCandidates
           .map((item) {
-            final c = _toMap(item);
+            final c = requireJsonObject(item);
             return ExploreCandidate(
               candidateId: c['candidate_id'] as String,
               arxivId: c['arxiv_id'] as String,
@@ -55,7 +79,7 @@ class CoreExploreRepository {
                   .cast<String>(),
               abstractEn: c['abstract_en'] as String,
               abstractId: c['abstract_id'] as String?,
-              publishedAt: DateTime.parse(c['published_at'] as String),
+              publishedAt: requireJsonDateTimeUtc(c, 'published_at'),
               sourceUrl: c['source_url'] as String,
               searchRank: c['search_rank'] as int,
             );
@@ -65,6 +89,9 @@ class CoreExploreRepository {
       totalExcluded: (data['total_excluded'] as int?) ?? 0,
       totalNoHtml: (data['total_no_html'] as int?) ?? 0,
     );
+    _holdingArea = searchResult;
+    _holdingSelection.clear();
+    return searchResult;
   }
 
   Future<ExploreGenerateResult> generate({
@@ -73,9 +100,9 @@ class CoreExploreRepository {
     required String pipelineVersion,
   }) async {
     final key = newIdempotencyKey('custom-search');
-    final meta = _metadataFactory(idempotencyKey: key).copyWith(
-      idempotencyHeaderName: 'X-Idempotency-Key',
-    );
+    final meta = _metadataFactory(
+      idempotencyKey: key,
+    ).copyWith(idempotencyHeaderName: 'X-Idempotency-Key');
     final result = await _client.send<Object?>(
       ApiCommand<Object?>(
         path: '/v1/custom-search/$sessionId/generate',
@@ -88,33 +115,28 @@ class CoreExploreRepository {
     );
     if (!result.isSuccess) {
       throw ExploreRepositoryError(
-        result.error?.message ?? 'Gagal membuat laporan.',
+        result.error?.message ?? 'Report generation failed.',
       );
     }
-    final data = _toMap(result.value);
+    final data = requireJsonObject(result.value);
     final rawPapers = (data['generated_papers'] as List?) ?? const <Object?>[];
-    final generatedPapers = rawPapers.map((item) {
-      final p = _toMap(item);
-      return GeneratedPaperItem(
-        paperId: p['paper_id'] as String,
-        jobId: p['job_id'] as String,
-        title: (p['title'] as String?) ?? '',
-      );
-    }).toList(growable: false);
+    final generatedPapers = rawPapers
+        .map((item) {
+          final p = requireJsonObject(item);
+          return GeneratedPaperItem(
+            paperId: p['paper_id'] as String,
+            jobId: p['job_id'] as String,
+            title: (p['title'] as String?) ?? '',
+          );
+        })
+        .toList(growable: false);
 
+    clearHoldingArea();
     return ExploreGenerateResult(
       generatedCount: (data['generated_count'] as int?) ?? 0,
       skippedCount: (data['skipped_count'] as int?) ?? 0,
       generatedPapers: generatedPapers,
     );
-  }
-
-  static Map<String, Object?> _toMap(Object? value) {
-    if (value is Map<String, Object?>) return value;
-    if (value is Map) {
-      return value.map((k, v) => MapEntry(k.toString(), v));
-    }
-    throw const FormatException('Expected JSON object');
   }
 }
 

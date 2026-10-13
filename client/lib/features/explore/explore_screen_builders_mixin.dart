@@ -9,7 +9,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
   // Whether the hub has transitioned to the in-screen category-search form
   bool _showCategoryForm = false;
 
-  // ── 2. Loading ──────────────────────────────────────────────────────────────
+  // 2. Loading
 
   Widget _buildLoadingState() {
     final catName = availableCategories
@@ -51,7 +51,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
     );
   }
 
-  // ── 3. Results ──────────────────────────────────────────────────────────────
+  // 3. Results
 
   Widget _buildResultsState() {
     final result = widget.viewModel.searchResult!;
@@ -59,7 +59,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
 
     return Column(
       children: [
-        // ── Results header ──
+        // Results header
         Container(
           color: AppColors.surface,
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
@@ -132,7 +132,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
         ),
         Divider(height: 1, color: AppColors.borderSoft),
 
-        // ── Paper list ──
+        // Paper list
         Expanded(
           child: ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -141,8 +141,9 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                 Divider(height: 1, color: AppColors.borderSoft),
             itemBuilder: (context, index) {
               final candidate = result.candidates[index];
-              final isSelected =
-                  widget.viewModel.selectedIds.contains(candidate.candidateId);
+              final isSelected = widget.viewModel.selectedIds.contains(
+                candidate.candidateId,
+              );
               return _CandidateTile(
                 candidate: candidate,
                 isSelected: isSelected,
@@ -153,7 +154,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
           ),
         ),
 
-        // ── Sticky footer ──
+        // Sticky footer
         Divider(height: 1, color: AppColors.borderSoft),
         Container(
           color: AppColors.surface,
@@ -167,7 +168,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                 key: const ValueKey('explore-format-dropdown'),
                 isExpanded: true,
                 decoration: const InputDecoration(),
-                value: widget.viewModel.selectedPipelineVersion,
+                initialValue: widget.viewModel.selectedPipelineVersion,
                 dropdownColor: AppColors.surface2,
                 style: GoogleFonts.ibmPlexSans(
                   fontSize: 13.5,
@@ -223,7 +224,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
     );
   }
 
-  // ── 4. Empty ────────────────────────────────────────────────────────────────
+  // 4. Empty
 
   Widget _buildEmptyState() {
     final result = widget.viewModel.searchResult;
@@ -275,7 +276,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
     );
   }
 
-  // ── 5. Generating ───────────────────────────────────────────────────────────
+  // 5. Generating
 
   Widget _buildGeneratingState() {
     return Center(
@@ -301,7 +302,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
     );
   }
 
-  // ── 6. Generated ────────────────────────────────────────────────────────────
+  // 6. Generated
 
   Widget _buildGeneratedState() {
     final result = widget.viewModel.generateResult!;
@@ -337,12 +338,65 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                 textAlign: TextAlign.center,
               ),
             ],
+            if (result.generatedPapers.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Submitted Reports',
+                  style: GoogleFonts.sourceSerif4(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...result.generatedPapers.map(
+                (paper) => Container(
+                  key: ValueKey('explore-generated-paper-${paper.paperId}'),
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border.all(color: AppColors.borderSoft),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        paper.title.isEmpty ? paper.paperId : paper.title,
+                        style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Job: ${paper.jobId}',
+                        style: GoogleFonts.ibmPlexMono(
+                          fontSize: 11,
+                          color: AppColors.inkFaint,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 32),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: () =>
-                    Navigator.of(context).pushReplacementNamed(AppRoutes.pending),
+                onPressed: () => Navigator.of(
+                  context,
+                ).pushReplacementNamed(AppRoutes.pending),
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.copper,
                   foregroundColor: AppColors.onCopper,
@@ -364,7 +418,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
     );
   }
 
-  // ── 7. Error ────────────────────────────────────────────────────────────────
+  // 7. Error
 
   Widget _buildErrorState() {
     return Center(
@@ -390,7 +444,9 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              'An error occurred while processing your request. Please try again.',
+              widget.viewModel.errorMessage.isNotEmpty
+                  ? widget.viewModel.errorMessage
+                  : 'An error occurred while processing your request. Please try again.',
               style: GoogleFonts.ibmPlexSans(
                 fontSize: 13,
                 color: AppColors.inkSoft,

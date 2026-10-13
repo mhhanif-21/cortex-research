@@ -1,4 +1,4 @@
-// Purpose: data models for the on-demand custom paper search feature.
+// Purpose: model data untuk fitur pencarian paper kustom sesuai permintaan.
 
 class ExploreCategory {
   const ExploreCategory({required this.key, required this.name});
@@ -82,4 +82,12 @@ class ExploreGenerateResult {
   final List<GeneratedPaperItem> generatedPapers;
 }
 
-enum ExploreScreenState { initial, loading, results, empty, generating, generated, error }
+enum ExploreScreenState {
+  initial,
+  loading,
+  results,
+  empty,
+  generating,
+  generated,
+  error,
+}

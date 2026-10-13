@@ -22,7 +22,7 @@ class _ExploreScreenState extends State<ExploreScreen>
     if (mounted) setState(() {});
   }
 
-  // ── AppBar helpers ──────────────────────────────────────────────────────────
+  // AppBar helpers
 
   String _appBarTitle() {
     return switch (widget.viewModel.state) {
@@ -83,9 +83,11 @@ class _ExploreScreenState extends State<ExploreScreen>
         switchInCurve: Curves.easeOut,
         switchOutCurve: Curves.easeIn,
         child: KeyedSubtree(
-          key: ValueKey(widget.viewModel.state == ExploreScreenState.initial
-              ? (_showCategoryForm ? 'cat-form' : 'hub')
-              : widget.viewModel.state.name),
+          key: ValueKey(
+            widget.viewModel.state == ExploreScreenState.initial
+                ? (_showCategoryForm ? 'cat-form' : 'hub')
+                : widget.viewModel.state.name,
+          ),
           child: _buildBody(),
         ),
       ),
@@ -105,7 +107,7 @@ class _ExploreScreenState extends State<ExploreScreen>
     };
   }
 
-  // ── 1. HUB ─────────────────────────────────────────────────────────────────
+  // 1. HUB
 
   Widget _buildHub() {
     return Center(
@@ -139,6 +141,18 @@ class _ExploreScreenState extends State<ExploreScreen>
                 subtitle: 'Search arXiv by category and select papers',
                 onTap: () => setState(() => _showCategoryForm = true),
               ),
+              if (widget.viewModel.hasHoldingArea) ...[
+                const SizedBox(height: 18),
+                OutlinedButton.icon(
+                  key: const ValueKey('explore-resume-holding'),
+                  onPressed: () {
+                    setState(() => _showCategoryForm = false);
+                    widget.viewModel.restoreHoldingArea();
+                  },
+                  icon: const Icon(Icons.restore_rounded, size: 18),
+                  label: const Text('Back to search results'),
+                ),
+              ],
             ],
           ),
         ),
@@ -146,7 +160,7 @@ class _ExploreScreenState extends State<ExploreScreen>
     );
   }
 
-  // ── 1b. Category search form (in-screen, pushed from hub card 2) ────────────
+  // 1b. Category search form (in-screen, pushed from hub card 2)
 
   Widget _buildCategoryForm() {
     return Center(
@@ -157,22 +171,19 @@ class _ExploreScreenState extends State<ExploreScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ── Category picker ──
+              // Category picker
               _SectionLabel('Category'),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 decoration: const InputDecoration(),
-                value: _selectedCategory,
+                initialValue: _selectedCategory,
                 dropdownColor: AppColors.surface2,
                 style: GoogleFonts.ibmPlexSans(
                   fontSize: 13.5,
                   color: AppColors.ink,
                 ),
                 items: availableCategories.map((c) {
-                  return DropdownMenuItem(
-                    value: c.key,
-                    child: Text(c.name),
-                  );
+                  return DropdownMenuItem(value: c.key, child: Text(c.name));
                 }).toList(),
                 onChanged: (val) {
                   if (val != null) setState(() => _selectedCategory = val);
@@ -180,14 +191,16 @@ class _ExploreScreenState extends State<ExploreScreen>
               ),
               const SizedBox(height: 28),
 
-              // ── Max papers slider ──
+              // Max papers slider
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   _SectionLabel('Max papers:'),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 3),
+                      horizontal: 10,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.copperTint,
                       borderRadius: BorderRadius.circular(7),
@@ -222,7 +235,7 @@ class _ExploreScreenState extends State<ExploreScreen>
               ),
               const SizedBox(height: 36),
 
-              // ── Search button ──
+              // Search button
               FilledButton.icon(
                 icon: const Icon(Icons.search_rounded, size: 18),
                 label: const Text('Search Papers'),
