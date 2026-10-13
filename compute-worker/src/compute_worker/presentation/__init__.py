@@ -1,1 +1,1 @@
-"""Owner-facing terminal presentation helpers."""
+"""Helper presentasi terminal untuk owner."""

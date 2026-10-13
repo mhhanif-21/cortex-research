@@ -1,3 +1,5 @@
+"""Model domain pekerjaan asinkron beserta statusnya."""
+
 import enum
 from typing import Optional
 from datetime import datetime
@@ -5,6 +7,7 @@ from pydantic import BaseModel, Field, ConfigDict
 import uuid
 
 class JobStatus(str, enum.Enum):
+    """Status daur hidup job pada antrean worker."""
     QUEUED = "queued"
     RUNNING = "running"
     RETRYABLE = "retryable"
@@ -44,6 +47,7 @@ class JobExecutionResult(BaseModel):
 
     @classmethod
     def success(cls, metrics: Optional[dict[str, object]] = None) -> "JobExecutionResult":
+        """Membangun hasil eksekusi job yang berhasil tanpa sifat retryable."""
         return cls(outcome=JobOutcome.SUCCEEDED, retryable=False, metrics=metrics)
 
     @classmethod
@@ -54,6 +58,7 @@ class JobExecutionResult(BaseModel):
         next_attempt_at: Optional[datetime] = None,
         metrics: Optional[dict[str, object]] = None,
     ) -> "JobExecutionResult":
+        """Membangun hasil kegagalan yang dapat dicoba ulang dengan jadwal berikutnya."""
         return cls(
             outcome=JobOutcome.RETRYABLE,
             failure_code=failure_code,
@@ -70,6 +75,7 @@ class JobExecutionResult(BaseModel):
         error_reason: Optional[str] = None,
         metrics: Optional[dict[str, object]] = None,
     ) -> "JobExecutionResult":
+        """Membangun hasil kegagalan permanen yang tidak dapat dicoba ulang."""
         return cls(
             outcome=JobOutcome.FAILED,
             failure_code=failure_code,

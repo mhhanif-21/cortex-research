@@ -1,3 +1,5 @@
+"""Router dispatch tipe pekerjaan ke handler terdaftar."""
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,6 +29,7 @@ class JobContext:
 
 
 class JobHandler(ABC):
+    """Antarmuka penanganan satu job oleh worker."""
     @abstractmethod
     async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
         """
@@ -39,13 +42,14 @@ class JobHandler(ABC):
         Returns:
             JobExecutionResult atau JobOutcome yang akan dipakai LeaseManager untuk update status job_queue.
         """
-        pass
 
 class JobRouter:
+    """Router yang memetakan tipe job ke handler yang sesuai."""
     def __init__(self):
         self._handlers: Dict[str, JobHandler] = {}
 
     def register(self, job_type: str, handler: JobHandler):
+        """Mendaftarkan handler untuk tipe job tertentu."""
         self._handlers[job_type] = handler
 
     async def route_and_handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:

@@ -1,7 +1,10 @@
+"""Factory aplikasi FastAPI compute worker dan registrasi rute pekerjaan."""
+
 from fastapi import FastAPI, Depends, HTTPException, Header, status
 from contextlib import asynccontextmanager
 from pydantic import BaseModel
 import asyncpg
+import hmac
 import os
 import uuid
 
@@ -16,9 +19,11 @@ from compute_worker.service.v2_report_handler import (
     V2ReportFailureNotifier,
     V2ReportJobHandler,
 )
+from compute_worker.service.arxiv_daily_counter import ArxivDailyCountJobHandler
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Mengelola siklus hidup aplikasi dan menutup pool database saat shutdown."""
     yield
     global _db_pool
     if _db_pool:
@@ -31,6 +36,7 @@ app = FastAPI(title="Compute Worker", lifespan=lifespan)
 _db_pool = None
 
 async def get_db_pool():
+    """Menyediakan pool koneksi database bersama untuk worker, membuatnya bila belum ada."""
     global _db_pool
     if _db_pool is None:
         db_url = os.getenv("DATABASE_URL")
@@ -56,6 +62,13 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
         if pool_provider is None:
             async def pool_provider():
                 return await get_db_pool()
+        from compute_worker.service.personalization_scoring_service import (
+            ProxyInterestScoreJobHandler,
+        )
+        from compute_worker.service.personalization_training_handler import (
+            PersonalizationTrainingJobHandler,
+        )
+
         inactivity_handler = InactivityGenerationJobHandler(pool_provider)
         daily_handler = DailyDiscoveryJobHandler(pool_provider)
         reminder_handler = DailyReminderJobHandler(pool_provider)
@@ -66,6 +79,9 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
         router.register("rank_candidates", daily_handler)
         router.register("daily_reminder", reminder_handler)
         router.register("translation_batch", translation_handler)
+        router.register("triage.proxy_interest_score", ProxyInterestScoreJobHandler(pool_provider))
+        router.register("personalization_model_training", PersonalizationTrainingJobHandler(pool_provider))
+        router.register("arxiv_daily_count", ArxivDailyCountJobHandler(pool_provider))
         v2_handler = V2ReportJobHandler(
             pool_provider,
             worker_id=(worker_id or os.getenv("WORKER_ID", "").strip() or "worker-runtime"),
@@ -102,11 +118,18 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
         worker_id=(worker_id or os.getenv("WORKER_ID", "").strip() or "worker-runtime"),
     )
     router.register("report_generation_v2", v2_handler)
+    router.register("arxiv_daily_count", ArxivDailyCountJobHandler(pool_provider))
     router.report_notifier = V2ReportFailureNotifier(v2_handler)
 
     from compute_worker.service.inactivity_generation_handler import InactivityGenerationJobHandler
     from compute_worker.service.daily_discovery_handler import DailyDiscoveryJobHandler
     from compute_worker.service.daily_reminder_handler import DailyReminderJobHandler
+    from compute_worker.service.personalization_scoring_service import (
+        ProxyInterestScoreJobHandler,
+    )
+    from compute_worker.service.personalization_training_handler import (
+        PersonalizationTrainingJobHandler,
+    )
 
     inactivity_handler = InactivityGenerationJobHandler(pool_provider)
     daily_handler = DailyDiscoveryJobHandler(pool_provider)
@@ -117,9 +140,12 @@ def get_job_router(pool_provider=None, worker_id: str | None = None) -> JobRoute
     router.register("daily_fetch", daily_handler)
     router.register("rank_candidates", daily_handler)
     router.register("daily_reminder", reminder_handler)
+    router.register("triage.proxy_interest_score", ProxyInterestScoreJobHandler(pool_provider))
+    router.register("personalization_model_training", PersonalizationTrainingJobHandler(pool_provider))
     return router
 
 async def get_lease_manager(pool=Depends(get_db_pool), router=Depends(get_job_router)):
+    """Membangun lease manager dengan repository job worker dan router yang terdaftar."""
     repo = WorkerJobRepository(pool)
     worker_id = os.getenv("WORKER_ID", "").strip() or "worker-runtime"
     return LeaseManager(
@@ -130,14 +156,46 @@ async def get_lease_manager(pool=Depends(get_db_pool), router=Depends(get_job_ro
     )
 
 class WakeResponse(BaseModel):
+    """Respons endpoint wake yang memuat jumlah job terproses dan correlation id."""
     processed_count: int
     correlation_id: str
+
+
+def _required_internal_token() -> str:
+    """Membaca token internal worker dari environment dan gagal tertutup bila kosong."""
+
+    token = os.getenv("WORKER_INTERNAL_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Worker internal authentication is not configured",
+        )
+    return token
+
+
+async def require_internal_auth(
+    authorization: str | None = Header(None),
+) -> None:
+    """Menolak wake tanpa bearer token internal yang cocok secara konstan."""
+
+    expected = _required_internal_token()
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid internal authorization header",
+        )
+    presented = authorization.split(" ", 1)[1].strip()
+    if not presented or not hmac.compare_digest(presented, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid internal credentials",
+        )
+
 
 @app.post("/v1/internal/wake", response_model=WakeResponse, status_code=status.HTTP_202_ACCEPTED)
 async def wake_worker(
     x_correlation_id: str = Header(default_factory=lambda: str(uuid.uuid4())),
-    # In a real environment, we'd require a Bearer token and validate it.
-    # authorization: str = Header(...)
+    _auth: None = Depends(require_internal_auth),
     lease_manager: LeaseManager = Depends(get_lease_manager)
 ):
     """

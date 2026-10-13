@@ -1,4 +1,5 @@
-import asyncio
+"""Pengelola sewa pekerjaan dan loop eksekusi terbatas."""
+
 import logging
 from datetime import datetime, timedelta, timezone
 import uuid
@@ -18,6 +19,7 @@ class ReportFailureNotifier(Protocol):
         """Persist/deliver a failure event without changing job outcome."""
 
 class LeaseManager:
+    """Pengelola sewa job worker beserta klaim dan pelepasan antrean."""
     def __init__(
         self,
         repository: WorkerJobRepository,

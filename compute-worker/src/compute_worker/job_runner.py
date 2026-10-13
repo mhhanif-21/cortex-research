@@ -1,10 +1,4 @@
-"""Bounded command entrypoint for the Compute Worker Job.
-
-This module is the non-HTTP runtime boundary for local Docker validation and
-the Azure Container Apps Job. It claims at most ``MAX_WAKE_JOBS`` persisted
-jobs, delegates execution to the existing ``LeaseManager``, and exits after
-the bounded batch so the scheduler remains outside the source of truth.
-"""
+"""Titik masuk perintah terbatas untuk job compute worker."""
 
 from __future__ import annotations
 

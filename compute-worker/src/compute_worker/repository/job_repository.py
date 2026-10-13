@@ -11,12 +11,6 @@ import asyncpg
 
 from compute_worker.domain.job import Job, JobStatus, JobOutcome
 from compute_worker.repository.job_retry_policy import (
-    BUSINESS_TIMEZONE,
-    DEFAULT_ATTEMPT_TIMEOUT_MINUTES,
-    DEFAULT_MAX_ATTEMPTS_PER_DAY,
-    DEFAULT_RETRY_DELAY_HOURS,
-    MAX_ATTEMPTS_PER_DAY,
-    RETRY_DELAY_HOURS,
     _utc_business_day_bounds,
     get_attempt_timeout_minutes,
     get_max_attempts_per_day,
@@ -26,6 +20,7 @@ from compute_worker.repository.report_paper_state import mark_report_paper_proce
 
 
 class WorkerJobRepository:
+    """Repository akses database untuk klaim dan pembaruan job worker."""
     def __init__(self, pool: asyncpg.Pool):
         self.pool = pool
 
@@ -261,9 +256,8 @@ class WorkerJobRepository:
 
     async def reclaim_expired(self, now: datetime) -> int:
         """
-        Reclaims jobs that are running but their lease has expired.
-        Uses the current product business-day attempt window and terminalizes
-        the job only after the maximum same-day attempts have been reached.
+        Reclaims expired leases using the same-day attempt window.
+        Jobs that reached the maximum same-day attempts are terminalized.
         """
         if now.tzinfo is None:
             raise ValueError("reclaim timestamp must be timezone-aware")
@@ -280,22 +274,28 @@ class WorkerJobRepository:
                     """,
                     now,
                 )
+                attempt_rows = await conn.fetch(
+                    """
+                    SELECT job_id, count(*) AS attempts_today
+                    FROM job_attempts
+                    WHERE job_id = ANY($1)
+                      AND started_at >= $2
+                      AND started_at < $3
+                    GROUP BY job_id
+                    """,
+                    [row["job_id"] for row in expired_jobs],
+                    day_start,
+                    day_end,
+                )
+                attempts_by_job = {
+                    row["job_id"]: int(row["attempts_today"] or 0) for row in attempt_rows
+                }
+                max_attempts = get_max_attempts_per_day()
+                retry_delay_hours = get_retry_delay_hours()
+                queue_updates: list[tuple] = []
+                attempt_updates: list[tuple] = []
                 for row in expired_jobs:
-                    attempts_today = await conn.fetchval(
-                        """
-                        SELECT count(*)
-                        FROM job_attempts
-                        WHERE job_id = $1
-                          AND started_at >= $2
-                          AND started_at < $3
-                        """,
-                        row["job_id"],
-                        day_start,
-                        day_end,
-                    )
-                    max_attempts = get_max_attempts_per_day()
-                    retry_delay_hours = get_retry_delay_hours()
-                    terminal = int(attempts_today or 0) >= max_attempts
+                    terminal = attempts_by_job.get(row["job_id"], 0) >= max_attempts
                     status = JobStatus.FAILED if terminal else JobStatus.RETRYABLE
                     error_reason = (
                         "Max attempts exceeded due to lease expiration"
@@ -307,42 +307,36 @@ class WorkerJobRepository:
                         if terminal
                         else now + timedelta(hours=retry_delay_hours)
                     )
-                    await conn.execute(
-                        """
-                        UPDATE job_queue
-                        SET status = $2::job_status,
-                            next_attempt_at = $3,
-                            error_reason = $4,
-                            lease_owner = NULL,
-                            lease_expires_at = NULL,
-                            updated_at = $1,
-                            version = version + 1
-                        WHERE job_id = $5
-                        """,
-                        now,
-                        status.value,
-                        next_attempt_at,
-                        error_reason,
-                        row["job_id"],
-                    )
-                    await conn.execute(
-                        """
-                        UPDATE job_attempts
-                        SET status = $3::job_status,
-                            finished_at = $4,
-                            error_code = $5,
-                            updated_at = $4,
-                            version = version + 1
-                        WHERE job_id = $1
-                          AND attempt_number = $2
-                          AND finished_at IS NULL
-                        """,
-                        row["job_id"],
-                        row["attempt_count"],
-                        status.value,
-                        now,
-                        error_reason,
-                    )
+                    queue_updates.append((now, status.value, next_attempt_at, error_reason, row["job_id"]))
+                    attempt_updates.append((row["job_id"], row["attempt_count"], status.value, now, error_reason))
+                await conn.executemany(
+                    """
+                    UPDATE job_queue
+                    SET status = $2::job_status,
+                        next_attempt_at = $3,
+                        error_reason = $4,
+                        lease_owner = NULL,
+                        lease_expires_at = NULL,
+                        updated_at = $1,
+                        version = version + 1
+                    WHERE job_id = $5
+                    """,
+                    queue_updates,
+                )
+                await conn.executemany(
+                    """
+                    UPDATE job_attempts
+                    SET status = $3::job_status,
+                        finished_at = $4,
+                        error_code = $5,
+                        updated_at = $4,
+                        version = version + 1
+                    WHERE job_id = $1
+                      AND attempt_number = $2
+                      AND finished_at IS NULL
+                    """,
+                    attempt_updates,
+                )
                 return len(expired_jobs)
 
     def _map_to_job(self, row: asyncpg.Record) -> Job:

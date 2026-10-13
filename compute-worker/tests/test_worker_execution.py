@@ -9,6 +9,20 @@ from compute_worker.domain.job import JobStatus, JobOutcome
 from compute_worker.domain.router import JobRouter, JobHandler
 from compute_worker.domain.job import Job
 
+INTERNAL_TOKEN = "worker-test-internal-token-0123456789abcdef"
+
+
+@pytest.fixture(autouse=True)
+def internal_token(monkeypatch):
+    """Menyediakan kredensial internal sah untuk seluruh pemanggilan wake di test."""
+
+    monkeypatch.setenv("WORKER_INTERNAL_TOKEN", INTERNAL_TOKEN)
+
+
+def _internal_headers(token: str = INTERNAL_TOKEN) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
 # Helper to setup a job
 async def setup_job(pool: asyncpg.Pool, status: str = 'queued', job_type: str = 'report_generation', next_attempt_at: datetime = None, lease_expires_at: datetime = None):
     job_id = uuid.uuid4()
@@ -63,9 +77,28 @@ async def test_wake_with_no_job_exits_cleanly(override_deps, db_pool):
     """TC-001: wake with no job exits cleanly"""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/v1/internal/wake")
+        response = await client.post("/v1/internal/wake", headers=_internal_headers())
         assert response.status_code == 202
         assert response.json()["processed_count"] == 0
+
+@pytest.mark.asyncio
+async def test_wake_rejects_missing_or_wrong_credentials(override_deps, db_pool):
+    """TC-001b: wake menolak permintaan tanpa kredensial internal yang sah"""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        missing = await client.post("/v1/internal/wake")
+        assert missing.status_code == 401
+        wrong = await client.post("/v1/internal/wake", headers=_internal_headers("wrong-token"))
+        assert wrong.status_code == 401
+
+@pytest.mark.asyncio
+async def test_wake_fails_closed_when_internal_token_unconfigured(override_deps, db_pool, monkeypatch):
+    """TC-001c: wake gagal tertutup ketika token internal belum dikonfigurasi"""
+    monkeypatch.delenv("WORKER_INTERNAL_TOKEN", raising=False)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post("/v1/internal/wake", headers=_internal_headers())
+        assert response.status_code == 503
 
 @pytest.mark.asyncio
 async def test_wake_respects_max_jobs(override_deps, db_pool, monkeypatch):
@@ -78,7 +111,7 @@ async def test_wake_respects_max_jobs(override_deps, db_pool, monkeypatch):
     
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/v1/internal/wake")
+        response = await client.post("/v1/internal/wake", headers=_internal_headers())
         assert response.status_code == 202
         assert response.json()["processed_count"] == 2
     
@@ -95,7 +128,7 @@ async def test_successful_handler_completes_job(override_deps, db_pool):
     
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/v1/internal/wake")
+        response = await client.post("/v1/internal/wake", headers=_internal_headers())
         assert response.status_code == 202
         assert response.json()["processed_count"] == 1
     
@@ -110,7 +143,7 @@ async def test_handler_failure_records_outcome(override_deps, db_pool):
     
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/v1/internal/wake")
+        response = await client.post("/v1/internal/wake", headers=_internal_headers())
         assert response.status_code == 202
         assert response.json()["processed_count"] == 1
     
@@ -126,7 +159,7 @@ async def test_handler_exception_records_outcome(override_deps, db_pool):
     
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/v1/internal/wake")
+        response = await client.post("/v1/internal/wake", headers=_internal_headers())
         assert response.status_code == 202
         assert response.json()["processed_count"] == 1 
     

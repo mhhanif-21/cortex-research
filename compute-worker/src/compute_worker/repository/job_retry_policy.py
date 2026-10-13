@@ -17,6 +17,7 @@ MAX_ATTEMPTS_PER_DAY = DEFAULT_MAX_ATTEMPTS_PER_DAY
 
 
 def get_retry_delay_hours() -> float:
+    """Membaca jeda retry job dalam jam dari environment dengan nilai default."""
     raw = os.getenv("REPORT_RETRY_DELAY_HOURS")
     if raw is not None and raw.strip():
         try:
@@ -29,6 +30,7 @@ def get_retry_delay_hours() -> float:
 
 
 def get_max_attempts_per_day() -> int:
+    """Membaca jumlah maksimum percobaan job per hari dari environment."""
     raw = os.getenv("REPORT_MAX_ATTEMPTS_PER_DAY")
     if raw is not None and raw.strip():
         try:
@@ -41,6 +43,7 @@ def get_max_attempts_per_day() -> int:
 
 
 def get_attempt_timeout_minutes() -> int:
+    """Membaca batas waktu percobaan job dari environment dengan nilai default."""
     raw = os.getenv("REPORT_ATTEMPT_TIMEOUT_MINUTES")
     if raw is not None and raw.strip():
         try:

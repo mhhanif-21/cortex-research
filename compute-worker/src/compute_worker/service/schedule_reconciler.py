@@ -1,123 +1,95 @@
-"""Reconciles upcoming daily jobs into job_queue for all active users.
+"""Rekonsiliasi jadwal harian ke job_queue untuk seluruh pengguna aktif.
 
-Ensures that if the worker wakes up (via KEDA or deployment) and any active user
-is missing upcoming 'inactivity_autonomous_generation', 'daily_fetch', or
-'daily_reminder' rows, those rows are immediately scheduled with the proper
-future next_attempt_at in the user's timezone.
+Jika worker bangun (KEDA atau deployment) dan pengguna aktif kehilangan baris
+'inactivity_autonomous_generation', 'daily_fetch', atau 'daily_reminder',
+baris tersebut langsung dijadwalkan ulang memakai modul penjadwalan kanonik.
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from contracts.daily_scheduling import (
+    DEFAULT_FETCH_TIME,
+    DEFAULT_REMINDER_TIME,
+    calculate_next_schedule_times,
+)
+from compute_worker.repository.job_enqueue import enqueue_job
+from contracts.arxiv_count_scheduling import sync_arxiv_count_schedule
 
 LOGGER = logging.getLogger(__name__)
 
-DEFAULT_TIMEZONE = "Asia/Jakarta"
-DEFAULT_FETCH_TIME = time(6, 0)
-DEFAULT_REMINDER_TIME = time(20, 0)
-INACTIVITY_LEAD_MINUTES = 15
 
+async def reconcile_active_schedules(
+    pool: Any, *, now_utc: datetime | None = None, batch_size: int = 100
+) -> int:
+    """Memastikan jadwal harian mendatang ada di job_queue untuk semua pengguna.
 
-def _resolve_tz(tz_name: str | None) -> ZoneInfo:
-    if not tz_name or not tz_name.strip():
-        return ZoneInfo(DEFAULT_TIMEZONE)
-    try:
-        return ZoneInfo(tz_name.strip())
-    except (ZoneInfoNotFoundError, ValueError):
-        return ZoneInfo(DEFAULT_TIMEZONE)
+    Pemindaian user_settings dilakukan per batch keyset agar tabel tidak pernah
+    dimuat penuh ke memori saat jumlah pengguna aktif bertumbuh.
+    """
 
-
-async def reconcile_active_schedules(pool: Any, *, now_utc: datetime | None = None) -> int:
-    """Ensure upcoming daily jobs exist in job_queue for all configured users."""
     current_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
 
+    synced = 0
+    cursor: tuple[UUID, UUID] | None = None
     async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT tenant_id, user_id, timezone, fetch_time, reminder_time FROM user_settings"
-        )
-        if not rows:
-            return 0
-
-        synced = 0
-        for row in rows:
-            tenant_id = UUID(str(row["tenant_id"]))
-            user_id = UUID(str(row["user_id"]))
-            tz = _resolve_tz(row["timezone"])
-            fetch_time = row["fetch_time"] or DEFAULT_FETCH_TIME
-            reminder_time = row["reminder_time"] or DEFAULT_REMINDER_TIME
-
-            current_local = current_utc.astimezone(tz)
-            today_local_date = current_local.date()
-
-            # 1. Inactivity calculation
-            fetch_today = datetime.combine(today_local_date, fetch_time, tzinfo=tz)
-            inactivity_today = fetch_today - timedelta(minutes=INACTIVITY_LEAD_MINUTES)
-            if inactivity_today <= current_local:
-                inactivity_date = today_local_date + timedelta(days=1)
-                inactivity_dt = datetime.combine(inactivity_date, fetch_time, tzinfo=tz) - timedelta(minutes=INACTIVITY_LEAD_MINUTES)
-            else:
-                inactivity_date = today_local_date
-                inactivity_dt = inactivity_today
-
-            # 2. Daily Fetch calculation
-            if fetch_today <= current_local:
-                fetch_date = today_local_date + timedelta(days=1)
-                fetch_dt = datetime.combine(fetch_date, fetch_time, tzinfo=tz)
-            else:
-                fetch_date = today_local_date
-                fetch_dt = fetch_today
-
-            # 3. Daily Reminder calculation
-            reminder_today = datetime.combine(today_local_date, reminder_time, tzinfo=tz)
-            if reminder_today <= current_local:
-                reminder_date = today_local_date + timedelta(days=1)
-                reminder_dt = datetime.combine(reminder_date, reminder_time, tzinfo=tz)
-            else:
-                reminder_date = today_local_date
-                reminder_dt = reminder_today
-
-            schedule_map = {
-                "inactivity_autonomous_generation": (inactivity_dt.astimezone(timezone.utc), inactivity_date),
-                "daily_fetch": (fetch_dt.astimezone(timezone.utc), fetch_date),
-                "daily_reminder": (reminder_dt.astimezone(timezone.utc), reminder_date),
-            }
-
-            correlation_id = uuid4()
-            for job_type, (next_attempt, target_date) in schedule_map.items():
-                await conn.execute(
-                    """
-                    INSERT INTO job_queue (
-                        job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
-                        payload_ref, contract_version, status, priority, next_attempt_at,
-                        correlation_id, created_at, updated_at, version
-                    ) VALUES (
-                        $1, $2, $3, $4, $5, 'v1',
-                        $6, 'core.v1', 'queued', 0, $7,
-                        $8, now(), now(), 1
-                    )
-                    ON CONFLICT (user_id, job_type, business_key, idempotency_key)
-                    DO UPDATE SET
-                        next_attempt_at = EXCLUDED.next_attempt_at,
-                        updated_at = now(),
-                        version = job_queue.version + 1
-                    WHERE job_queue.status = 'queued'
-                    """,
-                    uuid4(),
-                    tenant_id,
-                    user_id,
-                    job_type,
-                    f"{job_type}:{target_date.isoformat()}",
-                    f"postgres://{job_type}/{target_date.isoformat()}",
-                    next_attempt,
-                    correlation_id,
+        while True:
+            if cursor is None:
+                rows = await conn.fetch(
+                    "SELECT tenant_id, user_id, timezone, fetch_time, reminder_time"
+                    " FROM user_settings ORDER BY tenant_id, user_id LIMIT $1",
+                    batch_size,
                 )
-            synced += 1
+            else:
+                rows = await conn.fetch(
+                    "SELECT tenant_id, user_id, timezone, fetch_time, reminder_time"
+                    " FROM user_settings WHERE (tenant_id, user_id) > ($1, $2)"
+                    " ORDER BY tenant_id, user_id LIMIT $3",
+                    cursor[0],
+                    cursor[1],
+                    batch_size,
+                )
+            if not rows:
+                break
+            for row in rows:
+                tenant_id = UUID(str(row["tenant_id"]))
+                user_id = UUID(str(row["user_id"]))
+                fetch_time = row["fetch_time"] or DEFAULT_FETCH_TIME
+                reminder_time = row["reminder_time"] or DEFAULT_REMINDER_TIME
 
-        return synced
+                schedule_map = calculate_next_schedule_times(
+                    fetch_time=fetch_time,
+                    reminder_time=reminder_time,
+                    user_timezone=row["timezone"],
+                    now_utc=current_utc,
+                )
+
+                correlation_id = uuid4()
+                for job_type, (next_attempt, target_date) in schedule_map.items():
+                    await enqueue_job(
+                        conn,
+                        tenant_id=tenant_id,
+                        user_id=user_id,
+                        job_type=job_type,
+                        business_key=f"{job_type}:{target_date.isoformat()}",
+                        payload_ref=f"postgres://{job_type}/{target_date.isoformat()}",
+                        next_attempt_at=next_attempt,
+                        correlation_id=correlation_id,
+                        conflict="reschedule",
+                    )
+                await sync_arxiv_count_schedule(
+                    conn, tenant_id, user_id, enqueue=enqueue_job, now_utc=now_utc,
+                )
+                synced += 1
+                cursor = (tenant_id, user_id)
+            if len(rows) < batch_size:
+                break
+
+    return synced
 
 
 __all__ = ["reconcile_active_schedules"]

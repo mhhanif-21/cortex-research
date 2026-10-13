@@ -1,9 +1,4 @@
-"""Typed state and command parsing for the owner terminal loop.
-
-The session keeps the selected paper tied to the active query and translation
-batch. Network orchestration remains in the owner script so this module can be
-tested without Arxiv or Azure access.
-"""
+"""State bertipe dan parsing perintah untuk loop terminal owner."""
 
 from __future__ import annotations
 
