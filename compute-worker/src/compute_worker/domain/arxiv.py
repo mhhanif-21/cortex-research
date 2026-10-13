@@ -1,3 +1,5 @@
+"""Model domain permintaan dan hasil akses arXiv."""
+
 from datetime import datetime
 from typing import List, Optional, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -13,24 +15,34 @@ class ArxivError(Exception):
         self.retryable = retryable
 
 class ArxivTimeoutError(ArxivError):
+    """Kesalahan timeout panggilan arXiv yang layak dicoba ulang."""
+
     def __init__(self, message: str = "Arxiv API request timed out"):
         super().__init__(message, retryable=True)
 
 class ArxivRateLimitError(ArxivError):
+    """Kesalahan pembatasan laju arXiv yang layak dicoba ulang."""
+
     def __init__(self, message: str = "Arxiv API rate limit exceeded"):
         super().__init__(message, retryable=True)
 
 class ArxivUpstreamError(ArxivError):
+    """Kesalahan 5xx dari hulu arXiv yang layak dicoba ulang."""
+
     def __init__(self, message: str = "Arxiv API upstream 5xx error"):
         super().__init__(message, retryable=True)
 
 class ArxivMalformedDataError(ArxivError):
+    """Kesalahan data arXiv cacat yang bersifat terminal."""
+
     def __init__(self, message: str = "Arxiv API returned malformed data"):
         super().__init__(message, retryable=False) # Validation error, terminal
 
 # DTOs
 
 class SearchInput(BaseModel):
+    """Permintaan pencarian arXiv beserta parameter halaman dan kategori."""
+
     model_config = ConfigDict(frozen=True)
 
     keyword_variant: Literal["broad", "narrow"]
@@ -50,6 +62,8 @@ class SearchInput(BaseModel):
     sort_order: Literal["ascending", "descending"] = "descending"
 
 class RawCandidate(BaseModel):
+    """Kandidat paper mentah hasil pencarian arXiv sebelum normalisasi."""
+
     model_config = ConfigDict(frozen=True)
     
     arxiv_id: str
@@ -65,6 +79,8 @@ class RawCandidate(BaseModel):
     pdf_url: Optional[str] = None
 
 class SearchOutput(BaseModel):
+    """Hasil pencarian arXiv berisi kandidat beserta hash kueri."""
+
     model_config = ConfigDict(frozen=True)
     
     candidates: List[RawCandidate]
@@ -72,6 +88,8 @@ class SearchOutput(BaseModel):
     fetched_at: datetime
 
 class ArxivFetchInput(BaseModel):
+    """Permintaan pengambilan satu sumber arXiv beserta jenis kontennya."""
+
     model_config = ConfigDict(frozen=True)
     
     arxiv_id: str
@@ -79,6 +97,8 @@ class ArxivFetchInput(BaseModel):
     expected_content: Literal["pdf", "metadata", "full_text"]
 
 class SourceArtifact(BaseModel):
+    """Artefak sumber arXiv tervalidasi beserta rujukan penyimpanan privat."""
+
     model_config = ConfigDict(frozen=True)
     
     source_id: str
@@ -100,6 +120,8 @@ class SourceArtifact(BaseModel):
     @field_validator("pdf_ref", "metadata_ref", "text_ref", "provenance_ref")
     @classmethod
     def private_uri_only(cls, value: Optional[str]) -> Optional[str]:
+        """Menolak rujukan yang bukan URI penyimpanan privat."""
+
         if value is None:
             return None
         if urlsplit(value).scheme not in {"private", "s3", "gs"}:
@@ -108,6 +130,8 @@ class SourceArtifact(BaseModel):
 
     @model_validator(mode="after")
     def ready_artifact_requires_text_reference(self) -> "SourceArtifact":
+        """Menjamin konsistensi rujukan dan kesiapan artefak sumber."""
+
         if self.source_hash_scope == "metadata" and (
             self.pdf_ref or self.text_ref or self.report_ready
         ):
@@ -125,18 +149,12 @@ class SourceArtifact(BaseModel):
 # Port (Interface)
 
 class ArxivPort(ABC):
+    """Port akses arXiv untuk pencarian kandidat dan pengambilan sumber."""
+
     @abstractmethod
     async def search_arxiv(self, request: SearchInput) -> SearchOutput:
-        """
-        Search arxiv based on keywords. 
-        Raises ArxivError subclasses on failure.
-        """
-        pass
+        """Mencari kandidat arXiv dan melempar turunan ArxivError saat gagal."""
 
     @abstractmethod
     async def fetch_arxiv(self, request: ArxivFetchInput) -> SourceArtifact:
-        """
-        Fetch specific arxiv artifact.
-        Raises ArxivError subclasses on failure.
-        """
-        pass
+        """Mengambil satu artefak arXiv dan melempar turunan ArxivError saat gagal."""

@@ -16,9 +16,11 @@ from compute_worker.domain.daily_discovery import (
     DiscoveryTopicSlot,
 )
 from compute_worker.domain.job import Job
+from compute_worker.repository.job_enqueue import enqueue_job
 from compute_worker.service.daily_discovery_common import (
     DISCOVERY_ROUTE_VERSION,
     JAKARTA,
+    MAX_DAILY_OFFERS,
     DailyDiscoveryStateError,
     _parse_authors,
 )
@@ -41,41 +43,46 @@ class DailyDiscoveryPublicationMixin:
         candidates: Sequence[RawCandidate],
         fallback_pointer_month: date | None,
     ) -> int:
+        """Menyimpan kandidat yang belum dikecualikan dan memajukan pointer jendela fallback."""
+
         inserted = 0
-        if not candidates:
-            return 0
         async with self._pool.acquire() as connection:
             async with connection.transaction():
-                candidate_ids = [c.arxiv_id for c in candidates]
-                excluded_rows = await connection.fetch(
-                    """
-                    SELECT DISTINCT paper.arxiv_id FROM exclusions exclusion
-                    JOIN papers paper ON paper.id=exclusion.paper_id
-                    WHERE exclusion.tenant_id=$1 AND exclusion.user_id=$2
-                      AND paper.tenant_id=$1 AND paper.user_id=$2
-                      AND paper.arxiv_id = ANY($3)
-                    """,
-                    job.tenant_id, job.user_id, candidate_ids,
-                )
-                excluded_set = {r["arxiv_id"] for r in excluded_rows}
-
-                for candidate in candidates:
-                    if candidate.arxiv_id in excluded_set:
-                        continue
-                    result = await connection.execute(
-                        """
-                        INSERT INTO daily_discovery_candidates(
-                          id,run_id,tenant_id,user_id,topic_slot_id,search_mode,window_start,window_end,
-                          arxiv_id,source_revision,title,authors,abstract_en,source_url,published_at,search_rank
-                        ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16)
-                        ON CONFLICT(run_id,arxiv_id,source_revision) DO NOTHING
-                        """,
-                        uuid4(), run_id, job.tenant_id, job.user_id, slot.id, mode, window_start,
-                        window_end, candidate.arxiv_id, candidate.revision, candidate.title,
-                        json.dumps(candidate.authors), candidate.abstract, candidate.source_url,
-                        candidate.published_at, candidate.search_rank,
+                if candidates:
+                    excluded_set = await self._excluded_arxiv_ids(
+                        connection, job, [candidate.arxiv_id for candidate in candidates]
                     )
-                    inserted += int(result.endswith("1"))
+                    pending = [c for c in candidates if c.arxiv_id not in excluded_set]
+                    if pending:
+                        result = await connection.execute(
+                            """
+                            INSERT INTO daily_discovery_candidates(
+                              id,run_id,tenant_id,user_id,topic_slot_id,search_mode,window_start,window_end,
+                              arxiv_id,source_revision,title,authors,abstract_en,source_url,published_at,search_rank
+                            )
+                            SELECT item.id,$1,$2,$3,$4,$5,$6,$7,
+                                   item.arxiv_id,item.source_revision,item.title,item.authors::jsonb,
+                                   item.abstract_en,item.source_url,item.published_at,item.search_rank
+                            FROM unnest(
+                              $8::uuid[],$9::text[],$10::text[],$11::text[],$12::text[],
+                              $13::text[],$14::text[],$15::timestamptz[],$16::int[]
+                            ) AS item(id,arxiv_id,source_revision,title,authors,abstract_en,source_url,published_at,search_rank)
+                            ON CONFLICT(run_id,arxiv_id,source_revision) DO NOTHING
+                            """,
+                            run_id, job.tenant_id, job.user_id, slot.id, mode, window_start,
+                            window_end,
+                            [uuid4() for _ in pending],
+                            [c.arxiv_id for c in pending],
+                            [c.revision for c in pending],
+                            [c.title for c in pending],
+                            [json.dumps(c.authors) for c in pending],
+                            [c.abstract for c in pending],
+                            [c.source_url for c in pending],
+                            [c.published_at for c in pending],
+                            [c.search_rank for c in pending],
+                        )
+                        inserted = int(result.split()[-1])
+                # Pointer tetap dipersist saat jendela kosong agar fallback tidak diulang.
                 if fallback_pointer_month is not None:
                     await connection.execute(
                         """UPDATE topic_slots SET historical_pointer_month=$1,updated_at=now(),version=version+1
@@ -84,7 +91,40 @@ class DailyDiscoveryPublicationMixin:
                     )
         return inserted
 
+    async def filter_excluded(
+        self, *, job: Job, candidates: Sequence[DiscoveryCandidate]
+    ) -> list[DiscoveryCandidate]:
+        """Menyaring kandidat yang sudah tercatat pada exclusions saat peringkat ulang."""
+
+        if not candidates:
+            return []
+        async with self._pool.acquire() as connection:
+            excluded_set = await self._excluded_arxiv_ids(
+                connection, job, [candidate.arxiv_id for candidate in candidates]
+            )
+        return [candidate for candidate in candidates if candidate.arxiv_id not in excluded_set]
+
+    @staticmethod
+    async def _excluded_arxiv_ids(connection: Any, job: Job, arxiv_ids: Sequence[str]) -> set[str]:
+        """Membaca arxiv_id yang sudah masuk exclusions permanen milik pengguna."""
+
+        unique_ids = list(dict.fromkeys(arxiv_ids))
+        if not unique_ids:
+            return set()
+        rows = await connection.fetch(
+            """
+            SELECT DISTINCT paper.arxiv_id FROM exclusions exclusion
+            JOIN papers paper ON paper.id=exclusion.paper_id
+            WHERE exclusion.tenant_id=$1 AND exclusion.user_id=$2
+              AND paper.tenant_id=$1 AND paper.user_id=$2
+              AND paper.arxiv_id = ANY($3)
+            """,
+            job.tenant_id, job.user_id, unique_ids,
+        )
+        return {str(row["arxiv_id"]) for row in rows}
+
     async def mark_fetched_and_enqueue_ranking(self, *, run_id: UUID, job: Job, local_date: date) -> None:
+        """Menandai run penemuan selesai fetch dan mengantre job perankingan."""
         async with self._pool.acquire() as connection:
             async with connection.transaction():
                 await connection.execute(
@@ -93,15 +133,15 @@ class DailyDiscoveryPublicationMixin:
                     run_id, job.tenant_id, job.user_id,
                 )
                 key = f"daily-discovery:{local_date.isoformat()}"
-                await connection.execute(
-                    """
-                    INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,
-                                          payload_ref,contract_version,status,correlation_id)
-                    VALUES($1,$2,$3,'rank_candidates',$4,'v1',$5,'core.v1','queued',$6)
-                    ON CONFLICT(user_id,job_type,business_key,idempotency_key) DO NOTHING
-                    """,
-                    uuid4(), job.tenant_id, job.user_id, key, f"postgres://daily-discovery/{run_id}",
-                    job.correlation_id,
+                await enqueue_job(
+                    connection,
+                    tenant_id=job.tenant_id,
+                    user_id=job.user_id,
+                    job_type="rank_candidates",
+                    business_key=key,
+                    payload_ref=f"postgres://daily-discovery/{run_id}",
+                    correlation_id=job.correlation_id,
+                    conflict="nothing",
                 )
 
     async def publish_ranked(
@@ -110,8 +150,10 @@ class DailyDiscoveryPublicationMixin:
         run_id: UUID,
         job: Job,
         local_date: date,
-        selected: Sequence[DiscoveryCandidate],
+        candidates: Sequence[DiscoveryCandidate],
     ) -> DailyDiscoveryResult:
+        """Mempublikasikan kandidat teratas sambil memeriksa ulang exclusion dan melanjutkan peringkat berikutnya."""
+
         async with self._pool.acquire() as connection:
             async with connection.transaction():
                 run = await connection.fetchrow(
@@ -131,6 +173,14 @@ class DailyDiscoveryPublicationMixin:
                     )
                     count = await connection.fetchval("SELECT count(*) FROM daily_list_items WHERE daily_list_id=$1", existing["id"])
                     return DailyDiscoveryResult(local_date=local_date, selected_count=int(count), already_completed=True)
+
+                # Pemeriksaan ulang di dalam transaksi menutup celah exclusion setelah peringkat selesai.
+                excluded_set = await self._excluded_arxiv_ids(
+                    connection, job, [candidate.arxiv_id for candidate in candidates]
+                )
+                selected = [
+                    candidate for candidate in candidates if candidate.arxiv_id not in excluded_set
+                ][:MAX_DAILY_OFFERS]
 
                 daily_list_id = uuid4()
                 await connection.execute(
@@ -178,6 +228,8 @@ class DailyDiscoveryPublicationMixin:
                         daily_list_id, exc,
                     )
 
+                item_rows: list[tuple] = []
+                audit_rows: list[tuple] = []
                 for rank, candidate in enumerate(selected, start=1):
                     abstract_id, tr_status = translated_map.get(
                         candidate.arxiv_id, (None, "translation_pending")
@@ -200,31 +252,43 @@ class DailyDiscoveryPublicationMixin:
                     )
                     if paper is None or paper["tenant_id"] != job.tenant_id or paper["user_id"] != job.user_id:
                         raise DailyDiscoveryStateError("canonical paper belongs to another user scope")
-                    await connection.execute(
-                        """INSERT INTO daily_list_items(id,tenant_id,user_id,daily_list_id,paper_id,topic_slot_id,rank,offered_at,triage_state)
-                           VALUES($1,$2,$3,$4,$5,$6,$7,now(),'offered')""",
-                        uuid4(), job.tenant_id, job.user_id, daily_list_id, paper["id"], candidate.topic_slot_id, rank,
+                    item_rows.append(
+                        (uuid4(), job.tenant_id, job.user_id, daily_list_id, paper["id"],
+                         candidate.topic_slot_id, rank)
                     )
-                    await connection.execute(
-                        """INSERT INTO audit_log(id,tenant_id,user_id,event_type,entity_type,entity_id,reason,metadata,correlation_id)
-                           VALUES($1,$2,$3,'daily_rank_selected','paper',$4,'ranked from original English abstract',$5::jsonb,$6)""",
-                        uuid4(), job.tenant_id, job.user_id, str(paper["id"]), json.dumps({
+                    audit_rows.append(
+                        (uuid4(), job.tenant_id, job.user_id, str(paper["id"]), json.dumps({
                             "route": "daily.ranking", "route_version": DISCOVERY_ROUTE_VERSION,
                             "topic_slot_id": str(candidate.topic_slot_id), "search_mode": candidate.search_mode,
                             "source_rank": candidate.search_rank,
-                        }), job.correlation_id,
+                        }), job.correlation_id)
+                    )
+                if item_rows:
+                    await connection.executemany(
+                        """INSERT INTO daily_list_items(id,tenant_id,user_id,daily_list_id,paper_id,topic_slot_id,rank,offered_at,triage_state)
+                           VALUES($1,$2,$3,$4,$5,$6,$7,now(),'offered')""",
+                        item_rows,
+                    )
+                    await connection.executemany(
+                        """INSERT INTO audit_log(id,tenant_id,user_id,event_type,entity_type,entity_id,reason,metadata,correlation_id)
+                           VALUES($1,$2,$3,'daily_rank_selected','paper',$4,'ranked from original English abstract',$5::jsonb,$6)""",
+                        audit_rows,
                     )
                 # Always enqueue a translation_batch job when papers are selected so that:
                 #  1. Any papers that failed inline translation are retried.
                 #  2. The daily_list_ready notification is sent by the handler AFTER
                 #     abstracts are confirmed ready, not before (Bug #3/#9 fix).
                 if selected:
-                    await connection.execute(
-                        """INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,payload_ref,contract_version,status,correlation_id)
-                           VALUES($1,$2,$3,'translation_batch',$4,'initial',$5,'core.v1','queued',$6)
-                           ON CONFLICT(user_id,job_type,business_key,idempotency_key) DO NOTHING""",
-                        uuid4(), job.tenant_id, job.user_id, f"daily-list:{daily_list_id}",
-                        f"postgres://daily-lists/{daily_list_id}", job.correlation_id,
+                    await enqueue_job(
+                        connection,
+                        tenant_id=job.tenant_id,
+                        user_id=job.user_id,
+                        job_type="translation_batch",
+                        business_key=f"daily-list:{daily_list_id}",
+                        idempotency_key="initial",
+                        payload_ref=f"postgres://daily-lists/{daily_list_id}",
+                        correlation_id=job.correlation_id,
+                        conflict="nothing",
                     )
                     # NOTE: daily_list_ready notification is now sent by TranslationJobHandler
                     # after it finishes updating abstract_ids, ensuring users only see
@@ -242,57 +306,27 @@ class DailyDiscoveryPublicationMixin:
                 fetch_time = settings_row["fetch_time"] if settings_row and settings_row["fetch_time"] is not None else time(6, 0)
                 tomorrow_date = local_date + timedelta(days=1)
                 tomorrow_fetch_utc = datetime.combine(tomorrow_date, fetch_time, tzinfo=tz).astimezone(timezone.utc)
-                await connection.execute(
-                    """
-                    INSERT INTO job_queue (
-                        job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
-                        payload_ref, contract_version, status, priority, next_attempt_at,
-                        correlation_id, created_at, updated_at, version
-                    ) VALUES (
-                        $1, $2, $3, 'daily_fetch', $4, 'v1',
-                        $5, 'core.v1', 'queued', 0, $6,
-                        $7, now(), now(), 1
-                    )
-                    ON CONFLICT (user_id, job_type, business_key, idempotency_key)
-                    DO UPDATE SET
-                        next_attempt_at = EXCLUDED.next_attempt_at,
-                        updated_at = now(),
-                        version = job_queue.version + 1
-                    WHERE job_queue.status = 'queued'
-                    """,
-                    uuid4(),
-                    job.tenant_id,
-                    job.user_id,
-                    f"daily_fetch:{tomorrow_date.isoformat()}",
-                    f"postgres://daily_fetch/{tomorrow_date.isoformat()}",
-                    tomorrow_fetch_utc,
-                    job.correlation_id,
+                await enqueue_job(
+                    connection,
+                    tenant_id=job.tenant_id,
+                    user_id=job.user_id,
+                    job_type="daily_fetch",
+                    business_key=f"daily_fetch:{tomorrow_date.isoformat()}",
+                    payload_ref=f"postgres://daily_fetch/{tomorrow_date.isoformat()}",
+                    next_attempt_at=tomorrow_fetch_utc,
+                    correlation_id=job.correlation_id,
+                    conflict="reschedule",
                 )
                 inactivity_utc = tomorrow_fetch_utc - timedelta(minutes=15)
-                await connection.execute(
-                    """
-                    INSERT INTO job_queue (
-                        job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
-                        payload_ref, contract_version, status, priority, next_attempt_at,
-                        correlation_id, created_at, updated_at, version
-                    ) VALUES (
-                        $1, $2, $3, 'inactivity_autonomous_generation', $4, 'v1',
-                        $5, 'core.v1', 'queued', 0, $6,
-                        $7, now(), now(), 1
-                    )
-                    ON CONFLICT (user_id, job_type, business_key, idempotency_key)
-                    DO UPDATE SET
-                        next_attempt_at = EXCLUDED.next_attempt_at,
-                        updated_at = now(),
-                        version = job_queue.version + 1
-                    WHERE job_queue.status = 'queued'
-                    """,
-                    uuid4(),
-                    job.tenant_id,
-                    job.user_id,
-                    f"inactivity_autonomous_generation:{tomorrow_date.isoformat()}",
-                    f"postgres://inactivity_autonomous_generation/{tomorrow_date.isoformat()}",
-                    inactivity_utc,
-                    job.correlation_id,
+                await enqueue_job(
+                    connection,
+                    tenant_id=job.tenant_id,
+                    user_id=job.user_id,
+                    job_type="inactivity_autonomous_generation",
+                    business_key=f"inactivity_autonomous_generation:{tomorrow_date.isoformat()}",
+                    payload_ref=f"postgres://inactivity_autonomous_generation/{tomorrow_date.isoformat()}",
+                    next_attempt_at=inactivity_utc,
+                    correlation_id=job.correlation_id,
+                    conflict="reschedule",
                 )
                 return DailyDiscoveryResult(local_date=local_date, selected_count=len(selected))

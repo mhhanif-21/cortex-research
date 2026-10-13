@@ -1,4 +1,4 @@
-"""Gemini-backed ranking adapter for the production daily discovery route."""
+"""Adapter perankingan berbasis Gemini untuk rute penemuan harian produksi."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ class GeminiDailyRanker:
     async def rank(
         self, *, job: Job, research_goal: str, candidates: Sequence[DiscoveryCandidate]
     ) -> tuple[str, ...]:
+        """Memeringkat kandidat penemuan menggunakan model Gemini."""
         if not candidates:
             return ()
         result = await self._router.invoke(

@@ -1,9 +1,4 @@
-"""Readable owner-facing rendering for the Arxiv command.
-
-The renderer changes presentation only. It does not alter the policy, provider
-request, candidate count, or error/exit semantics. Long query and metadata
-values are wrapped with stable indentation so WSL terminals remain readable.
-"""
+"""Render yang mudah dibaca owner untuk perintah Arxiv."""
 
 from __future__ import annotations
 

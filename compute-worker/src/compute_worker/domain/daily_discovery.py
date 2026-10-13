@@ -1,4 +1,4 @@
-"""Typed data boundary for the durable daily discovery workflow."""
+"""Batas data bertipe untuk alur penemuan harian persisten."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class DiscoveryTopicSlot(BaseModel):
+    """Slot topik penemuan harian dengan urutan peringkatnya."""
     model_config = ConfigDict(frozen=True)
 
     id: UUID
@@ -19,6 +20,7 @@ class DiscoveryTopicSlot(BaseModel):
 
 
 class DiscoveryCandidate(BaseModel):
+    """Kandidat paper hasil penemuan beserta slot topik dan skor relevansinya."""
     model_config = ConfigDict(frozen=True)
 
     id: UUID
@@ -38,6 +40,7 @@ class DiscoveryCandidate(BaseModel):
 
     @property
     def canonical_id(self) -> str:
+        """Membangun identitas kanonik kandidat dari arxiv id dan revisi sumber."""
         return f"arxiv:{self.arxiv_id}{self.source_revision}"
 
 
@@ -51,12 +54,14 @@ class DailyRankingOutput(BaseModel):
     @field_validator("ranked_candidate_ids")
     @classmethod
     def require_unique_ids(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        """Memvalidasi id kandidat hasil perankingan tidak mengandung duplikat."""
         if len(value) != len(set(value)):
             raise ValueError("ranked_candidate_ids must not contain duplicates")
         return value
 
 
 class DailyDiscoveryResult(BaseModel):
+    """Hasil eksekusi penemuan harian beserta tanggal lokal dan jumlah terpilih."""
     model_config = ConfigDict(frozen=True)
 
     local_date: date

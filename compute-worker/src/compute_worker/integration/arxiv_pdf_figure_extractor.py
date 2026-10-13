@@ -38,6 +38,7 @@ class PdfFigureExtractor:
         self._reader_factory = reader_factory
 
     def extract(self, source: AcquiredPdfSource) -> PdfVisualExtractionResult:
+        """Mengekstrak hasil visual dari sumber PDF yang telah diunduh."""
         try:
             reader = self._reader_factory(BytesIO(source.payload), strict=True)
         except Exception:

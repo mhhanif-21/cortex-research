@@ -9,18 +9,12 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from datetime import datetime, timezone
 from random import uniform
 from typing import Callable
 
 from compute_worker.domain.arxiv import (
     ArxivFetchInput,
-    ArxivMalformedDataError,
     ArxivPort,
-    ArxivRateLimitError,
-    ArxivTimeoutError,
-    ArxivUpstreamError,
-    RawCandidate,
     SearchInput,
     SearchOutput,
     SourceArtifact,
@@ -30,19 +24,10 @@ from compute_worker.integration.arxiv_adapter_artifacts import ArxivArtifactMixi
 from compute_worker.integration.arxiv_adapter_fetch import ArxivFetchMixin
 from compute_worker.integration.arxiv_adapter_search import ArxivSearchMixin
 from compute_worker.integration.arxiv_adapter_support import (
-    ALLOWED_ARXIV_HOSTS,
-    ARXIV_NAMESPACE,
-    ARTIFACT_VERSION,
-    ATOM_NAMESPACE,
     DEFAULT_ARXIV_API_URL,
     DEFAULT_MAX_PDF_BYTES,
     DEFAULT_MAX_TEXT_CHARACTERS,
     DEFAULT_USER_AGENT,
-    EXTRACTOR_VERSION,
-    MAX_METADATA_BYTES,
-    MAX_RESULTS,
-    _ARXIV_ID_ONLY_PATTERN,
-    _ARXIV_ID_PATTERN,
     _AllowlistedRedirectHandler,
     _default_opener,
     _is_allowlisted_https_url,

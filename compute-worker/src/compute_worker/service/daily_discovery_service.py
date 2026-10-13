@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import logging
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
-from compute_worker.domain.arxiv import ArxivPort, RawCandidate
-from compute_worker.domain.arxiv_policy import ALLOWED_CATEGORIES, build_search_plan, execute_search
+from contracts.arxiv import resolve_catalog_entry
+from compute_worker.domain.arxiv import ArxivPort, RawCandidate, SearchInput
 from compute_worker.domain.daily_discovery import DailyDiscoveryResult, DiscoveryCandidate
 from compute_worker.domain.job import Job
 from compute_worker.service.daily_discovery_common import (
@@ -16,7 +18,6 @@ from compute_worker.service.daily_discovery_common import (
     MAX_FALLBACK_WINDOWS,
     DailyDiscoveryStateError,
     DailyRankingPort,
-    _CATEGORY_KEYS,
 )
 from compute_worker.service.daily_discovery_repository import AsyncpgDailyDiscoveryRepository
 
@@ -31,12 +32,15 @@ class DailyDiscoveryService:
 
     @staticmethod
     def local_date(now: datetime | None = None) -> date:
+        """Menghitung tanggal lokal Jakarta dari waktu yang sadar zona waktu."""
         value = now or datetime.now(timezone.utc)
         if value.tzinfo is None:
             raise ValueError("daily discovery clock must be timezone-aware")
         return value.astimezone(JAKARTA).date()
 
     async def fetch(self, job: Job, *, now: datetime | None = None) -> DailyDiscoveryResult:
+        """Mengambil kandidat seluruh slot dengan degradasi terisolasi per slot."""
+
         local_date = self.local_date(now)
         run_id, status = await self._repository.get_or_create_run(job, local_date)
         if status in {"fetched", "ranked"}:
@@ -45,10 +49,16 @@ class DailyDiscoveryService:
         utc_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         local_day_start = datetime.combine(local_date, time.min, tzinfo=JAKARTA).astimezone(timezone.utc)
         for slot in slots:
-            category_key = _CATEGORY_KEYS.get(slot.category_name.strip().casefold())
-            if category_key is None or category_key not in ALLOWED_CATEGORIES:
-                raise DailyDiscoveryStateError("active topic has no approved Arxiv category mapping")
-            current = await self._search(category_key, slot.category_name, local_day_start, utc_now)
+            entry = resolve_catalog_entry(slot.category_name)
+            if entry is None:
+                # Satu kategori tak terpetakan hanya menggagalkan slotnya sendiri.
+                logging.getLogger(__name__).warning(
+                    "Skipping active slot %s: category '%s' has no system taxonomy mapping",
+                    slot.id, slot.category_name,
+                )
+                continue
+            category_key, _, arxiv_category = entry
+            current = await self._search(category_key, slot.category_name, arxiv_category, local_day_start, utc_now)
             inserted = await self._repository.store_slot_candidates(
                 run_id=run_id, job=job, slot=slot, mode="current_day", window_start=local_day_start,
                 window_end=utc_now, candidates=current, fallback_pointer_month=None,
@@ -61,7 +71,7 @@ class DailyDiscoveryService:
                 start_month = (end_month - timedelta(days=1)).replace(day=1)
                 start = datetime.combine(start_month, datetime.min.time(), tzinfo=timezone.utc)
                 end = datetime.combine(end_month, datetime.min.time(), tzinfo=timezone.utc)
-                fallback = await self._search(category_key, slot.category_name, start, end)
+                fallback = await self._search(category_key, slot.category_name, arxiv_category, start, end)
                 inserted = await self._repository.store_slot_candidates(
                     run_id=run_id, job=job, slot=slot, mode="fallback", window_start=start,
                     window_end=end, candidates=fallback, fallback_pointer_month=start_month,
@@ -73,12 +83,15 @@ class DailyDiscoveryService:
         return DailyDiscoveryResult(local_date=local_date, selected_count=0)
 
     async def rank(self, job: Job, *, now: datetime | None = None) -> DailyDiscoveryResult:
+        """Memeringkat kandidat tersisa lalu mempublikasikan daftar harian idempoten."""
+
         local_date = self.local_date(now)
         run_id, status, candidates, goal = await self._repository.candidates_for_ranking(job=job, local_date=local_date)
         if status == "ranked":
             return DailyDiscoveryResult(local_date=local_date, selected_count=0, already_completed=True)
+        eligible = await self._repository.filter_excluded(job=job, candidates=candidates)
         groups: dict[UUID, list[DiscoveryCandidate]] = defaultdict(list)
-        for candidate in candidates:
+        for candidate in eligible:
             groups[candidate.topic_slot_id].append(candidate)
         ranked_by_slot: list[tuple[int, UUID, list[DiscoveryCandidate]]] = []
         for slot_id, group in groups.items():
@@ -89,21 +102,40 @@ class DailyDiscoveryService:
             by_id = {candidate.canonical_id: candidate for candidate in group}
             ranked_by_slot.append((group[0].topic_rank, slot_id, [by_id[item] for item in order]))
         ranked_by_slot.sort(key=lambda item: (item[0], str(item[1])))
-        selected: list[DiscoveryCandidate] = [items[0] for _, _, items in ranked_by_slot if items]
-        for _, _, items in ranked_by_slot:
-            for candidate in items[1:]:
-                if len(selected) >= MAX_DAILY_OFFERS:
-                    break
-                selected.append(candidate)
-            if len(selected) >= MAX_DAILY_OFFERS:
-                break
+        ordered = self._offer_order(ranked_by_slot)
         return await self._repository.publish_ranked(
-            run_id=run_id, job=job, local_date=local_date, selected=tuple(selected[:MAX_DAILY_OFFERS]),
+            run_id=run_id, job=job, local_date=local_date, candidates=tuple(ordered),
         )
 
-    async def _search(self, category_key: str, category_name: str, start: datetime, end: datetime) -> list[RawCandidate]:
-        plan = build_search_plan(
-            category_key=category_key, keyword_variant="broad", keywords=[category_name],
-            limit=10, date_from=start, date_to=end,
+    @staticmethod
+    def _offer_order(
+        ranked_by_slot: list[tuple[int, UUID, list[DiscoveryCandidate]]],
+    ) -> list[DiscoveryCandidate]:
+        """Menyusun tawaran: satu kandidat teratas per slot lalu sisa per peringkat slot."""
+
+        ordered = [items[0] for _, _, items in ranked_by_slot if items]
+        for _, _, items in ranked_by_slot:
+            ordered.extend(items[1:])
+        return ordered
+
+    async def _search(
+        self, category_key: str, category_name: str, arxiv_category: str, start: datetime, end: datetime
+    ) -> list[RawCandidate]:
+        """Menjalankan pencarian kategori sistem melalui port Arxiv bertipe."""
+
+        query = f"cat:{arxiv_category}"
+        request = SearchInput(
+            keyword_variant="broad",
+            keywords=[category_name],
+            page=1,
+            limit=MAX_DAILY_OFFERS,
+            query_hash=hashlib.sha256(query.encode("utf-8")).hexdigest(),
+            query=query,
+            category_key=category_key,
+            arxiv_category=arxiv_category,
+            date_from=start,
+            date_to=end,
+            sort_by="submittedDate",
+            sort_order="descending",
         )
-        return list((await execute_search(self._arxiv, plan)).candidates)
+        return list((await self._arxiv.search_arxiv(request)).candidates)

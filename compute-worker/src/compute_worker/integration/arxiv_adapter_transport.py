@@ -94,7 +94,9 @@ class ArxivTransportMixin:
                 delay = (0.5 * (2**attempt)) + self._jitter(0.0, 0.25)
                 self._sleep(delay)
 
-        assert last_error is not None
+        if last_error is None:
+            # Penjaga defensif: retry hanya berakhir lewat exception yang tercatat.
+            raise ArxivUpstreamError("Arxiv source retry loop exited without a captured error")
         raise last_error
 
     @staticmethod

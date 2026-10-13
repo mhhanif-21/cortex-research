@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -28,6 +28,7 @@ class AsyncpgDailyDiscoveryRepository(DailyDiscoveryPublicationMixin):
         self._pool = pool
 
     async def get_or_create_run(self, job: Job, local_date: date) -> tuple[UUID, str]:
+        """Mengambil atau membuat run penemuan harian untuk tanggal lokal tertentu."""
         async with self._pool.acquire() as connection:
             async with connection.transaction():
                 row = await connection.fetchrow(
@@ -43,6 +44,8 @@ class AsyncpgDailyDiscoveryRepository(DailyDiscoveryPublicationMixin):
                 return UUID(str(row["id"])), str(row["status"])
 
     async def discovery_context(self, job: Job) -> tuple[list[DiscoveryTopicSlot], str]:
+        """Membaca slot aktif dan goal tanpa menyemai kategori default apa pun."""
+
         slots = await self._pool.fetch(
             """
             SELECT slot.id, category.name AS category_name, slot.rank, slot.historical_pointer_month
@@ -54,44 +57,6 @@ class AsyncpgDailyDiscoveryRepository(DailyDiscoveryPublicationMixin):
             """,
             job.tenant_id, job.user_id,
         )
-        if not slots:
-            default_categories = [
-                "Agentic AI",
-                "Machine Learning",
-                "Natural Language Processing",
-                "Computer Vision",
-                "RAG",
-            ]
-            async with self._pool.acquire() as connection:
-                async with connection.transaction():
-                    for rank, name in enumerate(default_categories, start=1):
-                        cat_id = uuid4()
-                        row = await connection.fetchrow(
-                            """INSERT INTO categories(id, tenant_id, user_id, name, created_at, updated_at, version)
-                               VALUES($1, $2, $3, $4, now(), now(), 1)
-                               ON CONFLICT (tenant_id, user_id, name) DO UPDATE SET updated_at=categories.updated_at
-                               RETURNING id""",
-                            cat_id, job.tenant_id, job.user_id, name,
-                        )
-                        final_cat_id = row["id"] if row else cat_id
-                        slot_id = uuid4()
-                        await connection.execute(
-                            """INSERT INTO topic_slots(id, tenant_id, user_id, category_id, rank, is_active, created_at, updated_at, version)
-                               VALUES($1, $2, $3, $4, $5, true, now(), now(), 1)
-                               ON CONFLICT (tenant_id, user_id, category_id) DO NOTHING""",
-                            slot_id, job.tenant_id, job.user_id, final_cat_id, rank,
-                        )
-            slots = await self._pool.fetch(
-                """
-                SELECT slot.id, category.name AS category_name, slot.rank, slot.historical_pointer_month
-                FROM topic_slots slot JOIN categories category ON category.id=slot.category_id
-                WHERE slot.tenant_id=$1 AND slot.user_id=$2 AND slot.is_active=true
-                  AND category.tenant_id=$1 AND category.user_id=$2 AND category.archived_at IS NULL
-                ORDER BY slot.rank,slot.id
-                LIMIT 10
-                """,
-                job.tenant_id, job.user_id,
-            )
         goal = await self._pool.fetchval(
             """SELECT goal_text FROM research_goals
                WHERE tenant_id=$1 AND user_id=$2 AND effective_to IS NULL
@@ -109,6 +74,7 @@ class AsyncpgDailyDiscoveryRepository(DailyDiscoveryPublicationMixin):
         ], str(goal)
 
     async def candidates_for_ranking(self, *, job: Job, local_date: date) -> tuple[UUID, str, list[DiscoveryCandidate], str]:
+        """Mengambil kandidat penemuan yang siap diperingkatkan beserta konteks run."""
         row = await self._pool.fetchrow(
             """SELECT id,status FROM daily_discovery_runs
                WHERE tenant_id=$1 AND user_id=$2 AND local_date=$3""",

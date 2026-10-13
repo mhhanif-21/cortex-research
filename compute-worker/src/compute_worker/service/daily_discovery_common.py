@@ -6,7 +6,6 @@ import json
 from typing import Protocol, Sequence
 from zoneinfo import ZoneInfo
 
-from compute_worker.domain.arxiv_policy import ALLOWED_CATEGORIES
 from compute_worker.domain.daily_discovery import DiscoveryCandidate
 from compute_worker.domain.job import Job
 
@@ -16,27 +15,6 @@ MAX_FALLBACK_WINDOWS = 24
 MAX_DAILY_OFFERS = 10
 DISCOVERY_ROUTE_VERSION = "daily-discovery.v1"
 DEFAULT_RESEARCH_GOAL = "Memantau perkembangan Artificial Intelligence, Machine Learning, dan implementasinya."
-
-_CATEGORY_KEYS: dict[str, str] = {
-    # Direct canonical keys
-    **{k.casefold(): k for k in ALLOWED_CATEGORIES},
-    # Human display names from canonical categories (e.g. "Natural Language Processing" -> "nlp")
-    **{cat.owner_name.strip().casefold(): k for k, cat in ALLOWED_CATEGORIES.items()},
-    # Subtopic aliases mapping to canonical arXiv categories
-    "rag": "information-retrieval",
-    "graph-rag": "information-retrieval",
-    "agentic ai": "ai",
-    "knowledge graphs": "ai",
-    "explainable ai": "ai",
-    "federated learning": "machine-learning",
-    "transfer learning": "machine-learning",
-    "fine-tuning": "machine-learning",
-    "system design": "ai",
-    "ai safety": "ai",
-    "ai evaluation": "ai",
-    "llm": "nlp",
-    "large language models": "nlp",
-}
 
 
 def _parse_authors(raw: object) -> tuple[str, ...]:
@@ -67,6 +45,7 @@ class DailyDiscoveryStateError(RuntimeError):
 
 
 class DailyRankingPort(Protocol):
+    """Antarmuka perankingan kandidat penemuan harian."""
     async def rank(
         self, *, job: Job, research_goal: str, candidates: Sequence[DiscoveryCandidate]
     ) -> tuple[str, ...]:

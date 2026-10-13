@@ -53,6 +53,7 @@ class ArxivPdfAcquirer:
         self._opener = opener or build_opener(_NoRedirectHandler()).open
 
     async def acquire(self, paper_identifier: str) -> AcquiredPdfSource:
+        """Mengunduh sumber PDF arxiv untuk identifikasi paper yang diberikan."""
         identifier = self._normalize_identifier(paper_identifier)
         return await asyncio.to_thread(self._acquire_sync, identifier)
 

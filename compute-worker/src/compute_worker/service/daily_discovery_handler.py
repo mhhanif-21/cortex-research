@@ -1,4 +1,4 @@
-"""Queue handlers for the production daily-fetch and rank-candidates jobs."""
+"""Handler antrean untuk job fetch harian dan rank kandidat produksi."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from compute_worker.domain.arxiv import ArxivError
 from compute_worker.domain.job import Job, JobOutcome
 from compute_worker.domain.router import JobContext, JobHandler
 from compute_worker.integration.arxiv_adapter import ArxivLiveAdapter
-from compute_worker.integration.gemini_stage_transport import configured_gemini_stage_transport
 from compute_worker.service.daily_discovery import (
     AsyncpgDailyDiscoveryRepository,
     DailyDiscoveryService,
@@ -18,13 +17,9 @@ from compute_worker.service.daily_discovery import (
 )
 from compute_worker.service.daily_ranking import GeminiDailyRanker
 from compute_worker.service.gemini_route_router import (
-    AsyncpgLlmRouteLedger,
-    AsyncpgModelRouteResolver,
     GeminiRouteRouter,
-)
-from compute_worker.service.gemini_stage_fallback import (
-    DEFAULT_PROVIDER_REQUEST_CAP,
-    ProviderRequestBudget,
+    build_gemini_route_router,
+    gemini_provider_mode_selected,
 )
 from compute_worker.service.personalization_reranking import PersonalizedDailyRanker
 from compute_worker.service.personalization_scoring import PersonalizationScoringService
@@ -51,6 +46,7 @@ class DailyDiscoveryJobHandler(JobHandler):
         self._router: GeminiRouteRouter | None = None
 
     async def handle(self, job: Job, context: JobContext) -> JobOutcome:
+        """Menangani job penemuan harian untuk tahap fetch dan ranking."""
         try:
             service, router = await self._components()
             if job.type == "daily_fetch":
@@ -78,15 +74,13 @@ class DailyDiscoveryJobHandler(JobHandler):
     async def _components(self) -> tuple[DailyDiscoveryService, GeminiRouteRouter]:
         if self._service is None or self._router is None:
             pool = await self._pool_provider()
-            router = GeminiRouteRouter(
-                resolver=AsyncpgModelRouteResolver(pool), ledger=AsyncpgLlmRouteLedger(pool),
-                transport=(self._transport_factory or configured_gemini_stage_transport)(),
-                api_key=os.getenv("GEMINI_API_KEY", ""),
+            router = build_gemini_route_router(
+                pool,
+                transport_factory=self._transport_factory,
                 live_approved=(
-                    os.getenv("PROVIDER_MODE", "").strip().casefold() == "gemini"
+                    gemini_provider_mode_selected()
                     and os.getenv("GEMINI_DAILY_RANKING_ENABLED", "").strip().casefold() == "true"
                 ),
-                budget=ProviderRequestBudget(_read_positive_int("LLM_MAX_CALLS_PER_RUN", DEFAULT_PROVIDER_REQUEST_CAP)),
             )
             self._router = router
             scorer = (self._scorer_factory or PersonalizationScoringService.production)(pool)
@@ -101,16 +95,6 @@ class DailyDiscoveryJobHandler(JobHandler):
                 ranker=ranker,
             )
         return self._service, self._router
-
-
-def _read_positive_int(name: str, default: int) -> int:
-    try:
-        value = int(os.getenv(name, str(default)))
-    except ValueError as exc:
-        raise ValueError(f"{name} must be an integer") from exc
-    if value <= 0:
-        raise ValueError(f"{name} must be positive")
-    return value
 
 
 __all__ = ["DailyDiscoveryJobHandler"]

@@ -1,10 +1,4 @@
-"""Deterministic Arxiv category and query policy for.
-
-This module prepares and validates the owner-facing search boundary before an
-Arxiv adapter is called. It does not perform network I/O, rank papers, or
-fabricate candidates. The policy is versioned so the exact query semantics can
-be audited and reproduced by later terminal E2E tasks.
-"""
+"""Kebijakan kategori dan kueri Arxiv deterministik."""
 
 from __future__ import annotations
 
