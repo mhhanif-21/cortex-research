@@ -1,24 +1,21 @@
-"""Async PostgreSQL adapter for user settings.
-
-The Core request boundary is asynchronous and the production pool is owned by
-``asyncpg``. Keeping this adapter async prevents the settings endpoint and
-triage path from blocking the event loop or returning an unawaited coroutine.
-"""
+"""Adapter PostgreSQL asinkron untuk pengaturan pengguna."""
 
 from __future__ import annotations
 
 import json
 from datetime import time
 from typing import Any
-from uuid import UUID, uuid4
 
 from contracts.api.v1 import UserSettings, UserSettingsPatch
 from contracts.report_formats import (
     PIPELINE_VERSION_SOURCE_READTHROUGH,
     SUPPORTED_PIPELINE_VERSIONS,
 )
+from core_service.domain.identifier import parse_uuid
 from core_service.domain.settings_repository import ConflictError, SettingsRepository
+from core_service.infrastructure.configuration_runtime import MAX_REPORTS, MIN_REPORTS
 from core_service.infrastructure.daily_schedule_coordinator import sync_user_schedules
+from contracts.arxiv_count_scheduling import lock_arxiv_count_scope
 
 
 DEFAULT_TIMEZONE = "Asia/Jakarta"
@@ -27,13 +24,6 @@ DEFAULT_NOTIFICATION_TIME = "09:00"
 DEFAULT_REMINDER_TIME = "10:00"
 DEFAULT_CATEGORY = "machine-learning"
 DEFAULT_PIPELINE_VERSION = PIPELINE_VERSION_SOURCE_READTHROUGH
-
-
-def _parse_uuid(value: str, field_name: str) -> UUID:
-    try:
-        return UUID(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{field_name} must be a UUID") from exc
 
 
 def _parse_hhmm(value: str, field_name: str) -> time:
@@ -70,7 +60,7 @@ def _json_object(value: Any) -> dict[str, Any] | None:
 
 
 def _validated_generation_config(value: Any) -> dict[str, Any] | None:
-    """Memvalidasi nilai generation_config dan format laporan default di dalamnya."""
+    """Memvalidasi nilai generation_config, format laporan, dan batas jumlah report."""
 
     config = _json_object(value)
     if config is None:
@@ -80,6 +70,16 @@ def _validated_generation_config(value: Any) -> dict[str, Any] | None:
         not isinstance(version, str) or version not in SUPPORTED_PIPELINE_VERSIONS
     ):
         raise ValueError("generation_config.default_pipeline_version is not supported")
+    minimum = config.get("min_reports", MIN_REPORTS)
+    maximum = config.get("max_reports", MAX_REPORTS)
+    if (
+        isinstance(minimum, bool)
+        or isinstance(maximum, bool)
+        or not isinstance(minimum, int)
+        or not isinstance(maximum, int)
+        or not MIN_REPORTS <= minimum <= maximum <= MAX_REPORTS
+    ):
+        raise ValueError("generation_config must satisfy 1 <= min_reports <= max_reports <= 4")
     return config
 
 
@@ -107,7 +107,7 @@ def _default_settings() -> UserSettings:
             "max_reports": 4,
             "default_pipeline_version": DEFAULT_PIPELINE_VERSION,
         },
-        personalization_config={"training_help": True},
+        personalization_config={"training_help": False},
         version=1,
     )
 
@@ -141,21 +141,25 @@ class AsyncpgSettingsRepository(SettingsRepository):
         self._pool = pool
 
     async def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:
+        """Mengambil pengaturan pengguna dari database, mengembalikan default bila kosong."""
         row = await self._pool.fetchrow(
             self._SELECT,
-            _parse_uuid(tenant_id, "tenant_id"),
-            _parse_uuid(user_id, "user_id"),
+            parse_uuid(tenant_id, error_message="tenant_id must be a UUID"),
+            parse_uuid(user_id, error_message="user_id must be a UUID"),
         )
         return _default_settings() if row is None else _settings_from_row(row)
 
     async def update_settings(
         self, tenant_id: str, user_id: str, patch: UserSettingsPatch
     ) -> UserSettings:
-        tenant_uuid = _parse_uuid(tenant_id, "tenant_id")
-        user_uuid = _parse_uuid(user_id, "user_id")
+        """Memperbarui pengaturan pengguna secara parsial di database."""
+        tenant_uuid = parse_uuid(tenant_id, error_message="tenant_id must be a UUID")
+        user_uuid = parse_uuid(user_id, error_message="user_id must be a UUID")
 
         async with self._pool.acquire() as conn:
             async with conn.transaction():
+                # Semua patch mengambil lock scope sebelum lock baris agar urutannya tidak terbalik.
+                await lock_arxiv_count_scope(conn, tenant_uuid, user_uuid)
                 # Materialize version-1 defaults before locking. The unique
                 # constraint makes the first write safe under a race.
                 await conn.execute(
@@ -174,7 +178,7 @@ class AsyncpgSettingsRepository(SettingsRepository):
                     _parse_hhmm(DEFAULT_NOTIFICATION_TIME, "notification_time"),
                     _parse_hhmm(DEFAULT_REMINDER_TIME, "reminder_time"),
                     json.dumps({"category": DEFAULT_CATEGORY, "min_reports": 1, "max_reports": 4, "default_pipeline_version": DEFAULT_PIPELINE_VERSION}),
-                    json.dumps({"training_help": True}),
+                    json.dumps({"training_help": False}),
                 )
                 row = await conn.fetchrow(
                     f"{self._SELECT} FOR UPDATE", tenant_uuid, user_uuid

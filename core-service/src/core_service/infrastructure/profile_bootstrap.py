@@ -1,10 +1,4 @@
-"""Idempotently seed the approved owner profile for an existing Auth UUID.
-
-This is an operator-only command. It never creates credentials and rejects a
-target that is not the explicitly configured owner UUID or that already has an
-unsafe membership shape. The database transaction is intentionally narrow so
-that a failed validation rolls back every domain-row change.
-"""
+"""Menyemai profil owner yang disetujui secara idempoten untuk UUID Auth yang ada."""
 
 from __future__ import annotations
 
@@ -27,7 +21,6 @@ from core_service.infrastructure.profile_seed import (
     DEFAULT_FETCH_TIME,
     DEFAULT_GENERATION_CONFIG,
     DEFAULT_NOTIFICATION_TIME,
-    DEFAULT_PERSONALIZATION_CONFIG,
     DEFAULT_TIMEZONE,
     OWNER_PROFILE_SEED,
     ProfileBootstrapError,

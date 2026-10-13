@@ -1,6 +1,7 @@
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from uuid import uuid4
+from unittest.mock import AsyncMock, patch
 import pytest
 
 from core_service.infrastructure.daily_schedule_coordinator import (
@@ -139,7 +140,12 @@ async def test_sync_user_schedules_mock_conn():
             return None
 
     conn = FakeConn()
-    job_ids = await sync_user_schedules(conn, tenant_id, user_id)
+    with patch(
+        "core_service.infrastructure.daily_schedule_coordinator.sync_arxiv_count_schedule",
+        new_callable=AsyncMock,
+    ) as counter_schedule:
+        job_ids = await sync_user_schedules(conn, tenant_id, user_id)
+    counter_schedule.assert_awaited_once()
     assert len(job_ids) == 3
     assert len(conn.executed_inserts) == 3
     job_types = [args[3] for args in conn.executed_inserts]
@@ -179,14 +185,20 @@ async def test_sync_user_schedules_triggers_catchup_for_expired_daily_list():
 
     conn = FakeConnWithExpiredBatch()
     now_utc = datetime(2026, 9, 22, 10, 0, 0, tzinfo=timezone.utc)
-    job_ids = await sync_user_schedules(conn, tenant_id, user_id, now_utc=now_utc)
+    with patch(
+        "core_service.infrastructure.daily_schedule_coordinator.sync_arxiv_count_schedule",
+        new_callable=AsyncMock,
+    ) as counter_schedule:
+        job_ids = await sync_user_schedules(conn, tenant_id, user_id, now_utc=now_utc)
+    counter_schedule.assert_awaited_once()
     # 3 regular schedules + 1 catchup schedule = 4
     assert len(job_ids) == 4
     assert len(conn.executed_inserts) == 4
 
     catchup_insert = conn.executed_inserts[-1]
-    # args: [job_id, tenant_id, user_id, business_key, payload_ref, next_attempt_utc, correlation_id]
-    assert catchup_insert[3] == f"inactivity_autonomous_generation:{yesterday.isoformat()}"
-    assert catchup_insert[4] == f"postgres://inactivity_autonomous_generation/{yesterday.isoformat()}"
-    assert catchup_insert[5] == now_utc  # next_attempt_at is immediate!
+    # args enqueue kanonik: [job_id, tenant, user, job_type, business_key, idempotency,
+    #                        payload_ref, contract_version, priority, next_attempt_at, correlation]
+    assert catchup_insert[4] == f"inactivity_autonomous_generation:{yesterday.isoformat()}"
+    assert catchup_insert[6] == f"postgres://inactivity_autonomous_generation/{yesterday.isoformat()}"
+    assert catchup_insert[9] == now_utc  # next_attempt_at is immediate!
 

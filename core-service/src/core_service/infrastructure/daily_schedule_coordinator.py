@@ -1,93 +1,25 @@
-"""Durable, timezone-aware coordinator for recurring daily jobs in KEDA job_queue.
+"""Koordinator jadwal harian durable dan sadar zona waktu pada tabel job_queue.
 
-This coordinator computes upcoming execution timestamps based on user_settings
-(timezone, fetch_time, reminder_time) and persists scheduled jobs in job_queue
-with status='queued' and future next_attempt_at timestamps.
+Modul ini menghitung jadwal berikutnya dari user_settings (timezone, fetch_time,
+reminder_time) lalu mempersistensinya sebagai job queued via repository enqueue
+kanonik. Perhitungan jadwal berasal dari contracts.daily_scheduling.
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, time, timezone
 from typing import Any
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-
-DEFAULT_TIMEZONE = "Asia/Jakarta"
-DEFAULT_FETCH_TIME = time(6, 0)
-DEFAULT_REMINDER_TIME = time(20, 0)
-INACTIVITY_LEAD_MINUTES = 15
-
-
-def resolve_user_timezone(tz_name: str | None) -> ZoneInfo:
-    """Safely resolve user timezone with robust fallback."""
-    if not tz_name or not tz_name.strip():
-        return ZoneInfo(DEFAULT_TIMEZONE)
-    try:
-        return ZoneInfo(tz_name.strip())
-    except (ZoneInfoNotFoundError, ValueError):
-        return ZoneInfo(DEFAULT_TIMEZONE)
-
-
-def calculate_next_schedule_times(
-    *,
-    fetch_time: time,
-    reminder_time: time,
-    user_timezone: str | None = None,
-    now_utc: datetime | None = None,
-) -> dict[str, tuple[datetime, date]]:
-    """Calculate upcoming UTC next_attempt_at and target local_date for each daily job.
-
-    Returns:
-        Mapping of job_type -> (utc_next_attempt_at, local_target_date).
-    """
-    tz = resolve_user_timezone(user_timezone)
-    current_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    current_local = current_utc.astimezone(tz)
-    today_local_date = current_local.date()
-
-    # 1. inactivity_autonomous_generation: runs 15 minutes before fetch_time
-    fetch_dt_today = datetime.combine(today_local_date, fetch_time, tzinfo=tz)
-    inactivity_dt_today = fetch_dt_today - timedelta(minutes=INACTIVITY_LEAD_MINUTES)
-    if inactivity_dt_today <= current_local:
-        inactivity_target_date = today_local_date + timedelta(days=1)
-        fetch_dt_target = datetime.combine(inactivity_target_date, fetch_time, tzinfo=tz)
-        inactivity_target_dt = fetch_dt_target - timedelta(minutes=INACTIVITY_LEAD_MINUTES)
-    else:
-        inactivity_target_date = today_local_date
-        inactivity_target_dt = inactivity_dt_today
-
-    # 2. daily_fetch: runs at fetch_time
-    if fetch_dt_today <= current_local:
-        fetch_target_date = today_local_date + timedelta(days=1)
-        fetch_target_dt = datetime.combine(fetch_target_date, fetch_time, tzinfo=tz)
-    else:
-        fetch_target_date = today_local_date
-        fetch_target_dt = fetch_dt_today
-
-    # 3. daily_reminder: runs at reminder_time
-    reminder_dt_today = datetime.combine(today_local_date, reminder_time, tzinfo=tz)
-    if reminder_dt_today <= current_local:
-        reminder_target_date = today_local_date + timedelta(days=1)
-        reminder_target_dt = datetime.combine(reminder_target_date, reminder_time, tzinfo=tz)
-    else:
-        reminder_target_date = today_local_date
-        reminder_target_dt = reminder_dt_today
-
-    return {
-        "inactivity_autonomous_generation": (
-            inactivity_target_dt.astimezone(timezone.utc),
-            inactivity_target_date,
-        ),
-        "daily_fetch": (
-            fetch_target_dt.astimezone(timezone.utc),
-            fetch_target_date,
-        ),
-        "daily_reminder": (
-            reminder_target_dt.astimezone(timezone.utc),
-            reminder_target_date,
-        ),
-    }
+from contracts.daily_scheduling import (
+    DEFAULT_FETCH_TIME,
+    DEFAULT_REMINDER_TIME,
+    DEFAULT_TIMEZONE,
+    calculate_next_schedule_times,
+    resolve_user_timezone,
+)
+from core_service.domain.job_queue_enqueue import enqueue_job
+from contracts.arxiv_count_scheduling import sync_arxiv_count_schedule
 
 
 async def sync_user_schedules(
@@ -97,10 +29,12 @@ async def sync_user_schedules(
     *,
     now_utc: datetime | None = None,
 ) -> list[UUID]:
-    """Ensure upcoming daily jobs exist in job_queue for this user.
+    """Memastikan jadwal harian mendatang ada di job_queue untuk pengguna ini.
 
-    Uses parameterized ON CONFLICT to update future next_attempt_at if still queued.
+    Memakai ON CONFLICT berparameter untuk memperbarui next_attempt_at selama
+    job masih berstatus queued.
     """
+
     row = await conn.fetchrow(
         """
         SELECT timezone, fetch_time, reminder_time
@@ -112,6 +46,10 @@ async def sync_user_schedules(
     )
     if row is None:
         return []
+
+    await sync_arxiv_count_schedule(
+        conn, tenant_id, user_id, enqueue=enqueue_job, now_utc=now_utc,
+    )
 
     fetch_time = row["fetch_time"] or DEFAULT_FETCH_TIME
     reminder_time = row["reminder_time"] or DEFAULT_REMINDER_TIME
@@ -126,20 +64,16 @@ async def sync_user_schedules(
 
     tz = resolve_user_timezone(tz_name)
     current_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    current_local = current_utc.astimezone(tz)
-    today_local_date = current_local.date()
+    today_local_date = current_utc.astimezone(tz).date()
 
     enqueued_job_ids: list[UUID] = []
     correlation_id = uuid4()
 
     for job_type, (next_attempt_utc, target_date) in schedules.items():
-        job_id = uuid4()
         business_key = f"{job_type}:{target_date.isoformat()}"
-        idempotency_key = "v1"
-        contract_version = "core.v1"
         payload_ref = f"postgres://{job_type}/{target_date.isoformat()}"
 
-        # Remove any stale pending future job of the same type for a different target date
+        # Buang job mendatang kedaluwarsa dengan tanggal target berbeda.
         await conn.execute(
             """
             DELETE FROM job_queue
@@ -154,41 +88,22 @@ async def sync_user_schedules(
             current_utc,
         )
 
-        # Insert or update next_attempt_at if the job is still queued
-        persisted = await conn.fetchrow(
-            """
-            INSERT INTO job_queue (
-                job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
-                payload_ref, contract_version, status, priority, next_attempt_at,
-                correlation_id, created_at, updated_at, version
-            ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, 'queued', 0, $9, $10, now(), now(), 1
-            )
-            ON CONFLICT (user_id, job_type, business_key, idempotency_key)
-            DO UPDATE SET
-                next_attempt_at = EXCLUDED.next_attempt_at,
-                updated_at = now(),
-                version = job_queue.version + 1
-            WHERE job_queue.status = 'queued'
-            RETURNING job_id
-            """,
-            job_id,
-            tenant_id,
-            user_id,
-            job_type,
-            business_key,
-            idempotency_key,
-            payload_ref,
-            contract_version,
-            next_attempt_utc,
-            correlation_id,
+        persisted = await enqueue_job(
+            conn,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            job_type=job_type,
+            business_key=business_key,
+            payload_ref=payload_ref,
+            next_attempt_at=next_attempt_utc,
+            correlation_id=correlation_id,
+            conflict="reschedule",
+            returning="job_id",
         )
         if persisted is not None:
             enqueued_job_ids.append(UUID(str(persisted["job_id"])))
 
-    # Immediate Catch-Up: If there is an expired daily list from yesterday or earlier
-    # (>= 24 hours old) that has not yet been processed by inactivity_generation_runs,
-    # enqueue an immediate catch-up job with priority 10.
+    # Catch-up langsung untuk daily list lama yang belum diproses (>= 24 jam).
     expired_row = await conn.fetchrow(
         """
         SELECT dl.local_date
@@ -212,36 +127,20 @@ async def sync_user_schedules(
     )
     if expired_row is not None:
         expired_date = expired_row["local_date"]
-        catchup_job_id = uuid4()
         catchup_business_key = f"inactivity_autonomous_generation:{expired_date.isoformat()}"
-        catchup_payload_ref = f"postgres://inactivity_autonomous_generation/{expired_date.isoformat()}"
-        catchup_persisted = await conn.fetchrow(
-            """
-            INSERT INTO job_queue (
-                job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
-                payload_ref, contract_version, status, priority, next_attempt_at,
-                correlation_id, created_at, updated_at, version
-            ) VALUES (
-                $1, $2, $3, 'inactivity_autonomous_generation', $4, 'v1',
-                $5, 'core.v1', 'queued', 10, $6,
-                $7, now(), now(), 1
-            )
-            ON CONFLICT (user_id, job_type, business_key, idempotency_key)
-            DO UPDATE SET
-                next_attempt_at = EXCLUDED.next_attempt_at,
-                priority = 10,
-                updated_at = now(),
-                version = job_queue.version + 1
-            WHERE job_queue.status = 'queued'
-            RETURNING job_id
-            """,
-            catchup_job_id,
-            tenant_id,
-            user_id,
-            catchup_business_key,
-            catchup_payload_ref,
-            current_utc,
-            correlation_id,
+        catchup_persisted = await enqueue_job(
+            conn,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            job_type="inactivity_autonomous_generation",
+            business_key=catchup_business_key,
+            payload_ref=f"postgres://inactivity_autonomous_generation/{expired_date.isoformat()}",
+            next_attempt_at=current_utc,
+            correlation_id=correlation_id,
+            priority=10,
+            conflict="reschedule",
+            update_priority=True,
+            returning="job_id",
         )
         if catchup_persisted is not None:
             enqueued_job_ids.append(UUID(str(catchup_persisted["job_id"])))
@@ -249,48 +148,94 @@ async def sync_user_schedules(
     return enqueued_job_ids
 
 
-async def reconcile_all_active_schedules(pool: Any) -> int:
-    """Scans all active memberships and user_settings in the database and seeds missing daily jobs."""
-    async with pool.acquire() as conn:
-        # First ensure default user_settings exist for any active memberships lacking them
-        memberships = await conn.fetch(
-            """
-            SELECT m.tenant_id, m.user_id 
-            FROM memberships m
-            WHERE m.status = 'active'
-              AND NOT EXISTS (
-                SELECT 1 FROM user_settings s
-                WHERE s.tenant_id = m.tenant_id AND s.user_id = m.user_id
-              )
-            """
-        )
-        for m in memberships:
-            tenant_id = UUID(str(m["tenant_id"]))
-            user_id = UUID(str(m["user_id"]))
-            await conn.execute(
-                """
-                INSERT INTO user_settings (
-                    id, tenant_id, user_id, timezone, fetch_time, notification_time, reminder_time,
-                    generation_config, personalization_config, created_at, updated_at, version
-                ) VALUES (
-                    $1, $2, $3, $4, $5, $6, $7,
-                    '{"min_reports": 1, "max_reports": 4}'::jsonb,
-                    '{"training_help": true}'::jsonb,
-                    now(), now(), 1
-                ) ON CONFLICT (tenant_id, user_id) DO NOTHING
-                """,
-                uuid4(), tenant_id, user_id, DEFAULT_TIMEZONE, DEFAULT_FETCH_TIME,
-                time(9, 0), DEFAULT_REMINDER_TIME,
-            )
+async def reconcile_all_active_schedules(pool: Any, *, batch_size: int = 100) -> int:
+    """Memindai membership aktif dan menyemai jadwal harian secara terpaginasi.
 
-        rows = await conn.fetch(
-            "SELECT tenant_id, user_id FROM user_settings"
-        )
-        count = 0
-        for row in rows:
-            tenant_id = UUID(str(row["tenant_id"]))
-            user_id = UUID(str(row["user_id"]))
-            async with conn.transaction():
-                await sync_user_schedules(conn, tenant_id, user_id)
-            count += 1
-        return count
+    Setiap batch dibatasi `batch_size` baris dan iterasi berlanjut hingga seluruh
+    pengguna terproses, sehingga pemindaian tidak pernah memuat tabel penuh.
+    """
+
+    count = 0
+    async with pool.acquire() as conn:
+        # Setiap batch menyemai settings sehingga query berikutnya otomatis maju.
+        while True:
+            memberships = await conn.fetch(
+                """
+                SELECT m.tenant_id, m.user_id
+                FROM memberships m
+                WHERE m.status = 'active'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM user_settings s
+                    WHERE s.tenant_id = m.tenant_id AND s.user_id = m.user_id
+                  )
+                ORDER BY m.tenant_id, m.user_id
+                LIMIT $1
+                """,
+                batch_size,
+            )
+            if not memberships:
+                break
+            for m in memberships:
+                tenant_id = UUID(str(m["tenant_id"]))
+                user_id = UUID(str(m["user_id"]))
+                await conn.execute(
+                    """
+                    INSERT INTO user_settings (
+                        id, tenant_id, user_id, timezone, fetch_time, notification_time, reminder_time,
+                        generation_config, personalization_config, created_at, updated_at, version
+                    ) VALUES (
+                        $1, $2, $3, $4, $5, $6, $7,
+                        '{"min_reports": 1, "max_reports": 4}'::jsonb,
+                        '{"training_help": true}'::jsonb,
+                        now(), now(), 1
+                    ) ON CONFLICT (tenant_id, user_id) DO NOTHING
+                    """,
+                    uuid4(), tenant_id, user_id, DEFAULT_TIMEZONE, DEFAULT_FETCH_TIME,
+                    time(9, 0), DEFAULT_REMINDER_TIME,
+                )
+            if len(memberships) < batch_size:
+                break
+
+        cursor: tuple[UUID, UUID] | None = None
+        while True:
+            if cursor is None:
+                rows = await conn.fetch(
+                    """
+                    SELECT tenant_id, user_id FROM user_settings
+                    ORDER BY tenant_id, user_id
+                    LIMIT $1
+                    """,
+                    batch_size,
+                )
+            else:
+                rows = await conn.fetch(
+                    """
+                    SELECT tenant_id, user_id FROM user_settings
+                    WHERE (tenant_id, user_id) > ($1, $2)
+                    ORDER BY tenant_id, user_id
+                    LIMIT $3
+                    """,
+                    cursor[0],
+                    cursor[1],
+                    batch_size,
+                )
+            if not rows:
+                break
+            for row in rows:
+                tenant_id = UUID(str(row["tenant_id"]))
+                user_id = UUID(str(row["user_id"]))
+                async with conn.transaction():
+                    await sync_user_schedules(conn, tenant_id, user_id)
+                count += 1
+                cursor = (tenant_id, user_id)
+            if len(rows) < batch_size:
+                break
+    return count
+
+
+__all__ = [
+    "calculate_next_schedule_times",
+    "reconcile_all_active_schedules",
+    "resolve_user_timezone",
+    "sync_user_schedules",
+]

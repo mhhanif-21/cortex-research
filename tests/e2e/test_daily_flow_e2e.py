@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
+from unittest.mock import Mock
 
 import pytest
 
 from tests.e2e import seed
+from contracts.arxiv_count_scheduling import sync_arxiv_count_schedule
+from compute_worker.integration.arxiv_daily_count_adapter import ArxivDailyCountAdapter
+from compute_worker.repository.job_enqueue import enqueue_job
+from compute_worker.service.arxiv_daily_counter import ArxivDailyCountJobHandler
 
 JAKARTA = ZoneInfo("Asia/Jakarta")
 
@@ -132,3 +137,52 @@ async def test_daily_fetch_without_candidates_publishes_empty_success(harness):
     assert status == "empty_success"
     assert items == 0
     assert notif == 0
+
+
+@pytest.mark.asyncio
+async def test_daily_hourly_counter_persists_and_dashboard_reads_scoped_total(harness):
+    """Memvalidasi antrean, kueri arXiv unik, persistensi, dan dashboard HTTP dalam scope pengguna."""
+    tenant_id, user_id = seed.new_scope()
+    await seed.seed_scope(harness.pool, tenant_id, user_id)
+    await seed.seed_settings(harness.pool, tenant_id, user_id)
+    activated = await harness.core.put(
+        "/v1/settings/categories/selection", headers=harness.auth_headers(user_id),
+        json={"subcategory_keys": ["cs.LG", "cs.CL"]},
+    )
+    assert activated.status_code == 204, activated.text
+    assert await harness.pool.fetchval(
+        "SELECT count(*) FROM job_queue WHERE job_type='arxiv_daily_count' AND tenant_id=$1 AND user_id=$2",
+        tenant_id, user_id,
+    ) == 1
+    transport = Mock(_api_url="https://export.arxiv.org/api/query")
+    transport._request_bytes.return_value = b'<feed xmlns:os="http://a9.com/-/spec/opensearch/1.1/"><os:totalResults>127</os:totalResults></feed>'
+
+    async def pool_provider():
+        """Mengikat pool harness pada handler worker yang benar-benar dieksekusi."""
+        return harness.pool
+
+    harness.router.register(
+        "arxiv_daily_count", ArxivDailyCountJobHandler(
+            pool_provider, adapter=ArxivDailyCountAdapter(transport),
+        ),
+    )
+    async with harness.pool.acquire() as connection:
+        await sync_arxiv_count_schedule(connection, tenant_id, user_id, enqueue=enqueue_job)
+        await sync_arxiv_count_schedule(connection, tenant_id, user_id, enqueue=enqueue_job)
+    assert await harness.drain() == 1
+    assert transport._request_bytes.call_count == 1
+    response = await harness.core.get("/v1/dashboard/summary", headers=harness.auth_headers(user_id))
+    assert response.status_code == 200, response.text
+    count = response.json()["arxiv_today"]
+    assert count["count"] == 127 and count["local_date"] == _today()
+    assert count["timezone"] == "Asia/Jakarta" and count["active"] is True
+    assert datetime.fromisoformat(count["updated_at"].replace("Z", "+00:00")).tzinfo is not None
+    other_tenant, other_user = seed.new_scope()
+    await seed.seed_scope(harness.pool, other_tenant, other_user)
+    await seed.seed_settings(harness.pool, other_tenant, other_user)
+    isolated = await harness.core.get("/v1/dashboard/summary", headers=harness.auth_headers(other_user))
+    assert isolated.status_code == 200 and isolated.json()["arxiv_today"] is None
+    await harness.pool.execute("UPDATE topic_slots SET is_active=false WHERE tenant_id=$1 AND user_id=$2", tenant_id, user_id)
+    stopped = await harness.core.get("/v1/dashboard/summary", headers=harness.auth_headers(user_id))
+    assert stopped.json()["arxiv_today"]["count"] == 127
+    assert stopped.json()["arxiv_today"]["active"] is False

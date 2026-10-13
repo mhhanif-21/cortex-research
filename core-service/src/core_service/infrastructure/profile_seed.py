@@ -1,8 +1,4 @@
-"""Idempotent seed primitives for the approved owner profile.
-
-The seed declaration lives in the versioned contract; this module reconciles the
-database rows without duplicating business data or creating credentials.
-"""
+"""Primitif semai idempoten untuk profil owner yang disetujui."""
 
 from __future__ import annotations
 
@@ -28,7 +24,7 @@ DEFAULT_GENERATION_CONFIG = {
     "max_reports": 4,
     "default_pipeline_version": PIPELINE_VERSION_SOURCE_READTHROUGH,
 }
-DEFAULT_PERSONALIZATION_CONFIG = {"training_help": True}
+DEFAULT_PERSONALIZATION_CONFIG = {"training_help": False}
 
 
 class ProfileBootstrapError(RuntimeError):
