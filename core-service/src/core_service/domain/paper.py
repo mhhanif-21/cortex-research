@@ -1,3 +1,5 @@
+"""Model domain paper dan status alur triage pengguna."""
+
 from enum import Enum
 from typing import Optional, List
 from pydantic import BaseModel, Field
@@ -25,13 +27,21 @@ class PaperStatus(str, Enum):
     REPORT_FAILED = "REPORT_FAILED"
 
 class TriageAction(str, Enum):
+    """Aksi triage yang tersedia untuk sebuah paper."""
     ACCEPT = "accept"
     REJECT = "reject"
     DEFER = "defer"
 
 class ScoreSource(str, Enum):
+    """Sumber label skor kanonik: manual pengguna atau proxy deterministik LLM."""
+
     MANUAL = "manual"
     LLM_PROXY = "llm_proxy"
+
+PROXY_ACCEPT_DEFER_RANGE = (7, 10)
+PROXY_REJECT_RANGE = (1, 6)
+PROXY_ACCEPT_DEFER_SCORE = 8
+PROXY_REJECT_SCORE = 3
 
 class TriageDecision(BaseModel):
     """
@@ -41,6 +51,13 @@ class TriageDecision(BaseModel):
     action: TriageAction
     interest_score: Optional[int] = Field(None, ge=1, le=10)
     score_source: Optional[ScoreSource] = None
+
+    def proxy_range(self) -> tuple[int, int]:
+        """Mengembalikan rentang skor proxy yang diwajibkan untuk aksi triase."""
+
+        if self.action == TriageAction.REJECT:
+            return PROXY_REJECT_RANGE
+        return PROXY_ACCEPT_DEFER_RANGE
 
     def validate_decision(self, training_enabled: bool = False):
         """
@@ -56,11 +73,17 @@ class TriageDecision(BaseModel):
             if self.interest_score is None:
                 self.score_source = ScoreSource.LLM_PROXY
                 if self.action in [TriageAction.ACCEPT, TriageAction.DEFER]:
-                    self.interest_score = 8
+                    self.interest_score = PROXY_ACCEPT_DEFER_SCORE
                 elif self.action == TriageAction.REJECT:
-                    self.interest_score = 3
+                    self.interest_score = PROXY_REJECT_SCORE
+            if self.score_source == ScoreSource.LLM_PROXY and self.interest_score is not None:
+                # Skor proxy wajib konsisten dengan rentang BIZ-013 sebelum dipakai sebagai label.
+                low, high = self.proxy_range()
+                if not low <= self.interest_score <= high:
+                    raise ValueError("Proxy interest score is outside the BIZ-013 range")
 
 class InvalidTransitionError(Exception):
+    """Kesalahan transisi status paper yang tidak sah."""
     def __init__(self, from_status: PaperStatus, action: str):
         super().__init__(f"Invalid transition from {from_status} via {action}")
         self.from_status = from_status
@@ -84,12 +107,14 @@ class Paper(BaseModel):
     abstract_en: str = ""
     
     def offer(self):
+        """Memindahkan paper dari status ditemukan ke status ditawarkan."""
         if self.status != PaperStatus.DISCOVERED:
             raise InvalidTransitionError(self.status, "offer")
         self.status = PaperStatus.OFFERED
         self.version += 1
 
     def mark_pending_triage(self):
+        """Memindahkan paper ke status menunggu triage."""
         if self.status != PaperStatus.OFFERED and self.status != PaperStatus.DEFERRED:
             raise InvalidTransitionError(self.status, "mark_pending_triage")
         self.status = PaperStatus.PENDING_TRIAGE
@@ -127,18 +152,21 @@ class Paper(BaseModel):
         self.version += 1
 
     def mark_processing(self):
+        """Memindahkan paper ke status sedang diproses."""
         if self.status not in [PaperStatus.ACCEPTED, PaperStatus.REPORT_FAILED, PaperStatus.DEFERRED]:
             raise InvalidTransitionError(self.status, "mark_processing")
         self.status = PaperStatus.PROCESSING
         self.version += 1
 
     def mark_report_ready(self):
+        """Memindahkan paper ke status laporan siap."""
         if self.status != PaperStatus.PROCESSING:
             raise InvalidTransitionError(self.status, "mark_report_ready")
         self.status = PaperStatus.REPORT_READY
         self.version += 1
 
     def mark_report_failed(self):
+        """Memindahkan paper ke status laporan gagal."""
         if self.status != PaperStatus.PROCESSING:
             raise InvalidTransitionError(self.status, "mark_report_failed")
         self.status = PaperStatus.REPORT_FAILED

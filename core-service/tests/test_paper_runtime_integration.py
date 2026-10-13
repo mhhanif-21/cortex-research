@@ -114,11 +114,16 @@ async def test_daily_list_is_idempotent_and_contains_only_its_scoped_papers(
     await repo.add_daily_list_item(
         daily_list_id=daily_ids[0], tenant_id=tenant_id, user_id=user_id, paper_id=paper_id, rank=1
     )
+    await database_pool.execute(
+        "UPDATE daily_list_items SET triage_state='offered' WHERE daily_list_id=$1 AND paper_id=$2",
+        daily_ids[0], paper_id,
+    )
 
     daily = await AsyncpgPaperRepository(database_pool).get_daily_list(
         tenant_id, user_id, date(2026, 8, 30)
     )
     assert daily is not None and [paper.id for paper in daily.items] == [paper_id]
+    assert daily.items[0].triage_state == "offered"
     assert await repo.get_daily_list(other_tenant, other_user, date(2026, 8, 30)) is None
 
 
@@ -140,8 +145,10 @@ async def test_pending_rejected_and_cursor_reads_are_stable_and_indexed(
 
     pending = await repo.get_pending_papers(tenant_id, user_id, None, 10)
     assert {paper.id for paper in pending.items} == {first, second}
+    assert all(paper.triage_state is None for paper in pending.items)
     recent_rejected = await repo.get_recent_rejected_papers(tenant_id, user_id, None, 10)
     assert [paper.id for paper in recent_rejected.items] == [rejected_recent]
+    assert recent_rejected.items[0].triage_state is None
 
     page_one = await repo.list_papers(tenant_id, user_id, None, 1)
     assert page_one.next_cursor is not None

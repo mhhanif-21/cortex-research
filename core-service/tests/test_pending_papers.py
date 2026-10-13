@@ -1,7 +1,7 @@
 import pytest
 from core_service.domain.paper import Paper, PaperStatus
-from core_service.domain.paper_repository import MockPaperRepository
-from core_service.domain.pending_service import PendingPaperService
+from tests.support_pending_service import PendingPaperService
+from tests.support_fakes import MockPaperRepository
 
 def create_paper(id: str, status: PaperStatus) -> Paper:
     return Paper(

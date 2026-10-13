@@ -25,11 +25,12 @@ class FakeMembershipRepo(MembershipRepository):
         return None
 
 from core_service.domain.paper import Paper, PaperStatus
-from core_service.domain.paper_repository import set_paper_repo, MockPaperRepository
+from core_service.domain.paper_repository import set_paper_repo
 from core_service.domain.triage_service import set_triage_service, DefaultTriageService
 from core_service.domain.settings_repository import set_settings_repo, SettingsRepository
-from core_service.domain.quota_service import set_quota_service, MockQuotaService
-from core_service.domain.exclusion_repository import set_exclusion_repo, MockExclusionRepository
+from core_service.domain.quota_service import set_quota_service
+from core_service.domain.exclusion_repository import set_exclusion_repo
+from tests.support_fakes import MockExclusionRepository, MockPaperRepository, MockQuotaService
 from contracts.api.v1 import UserSettings
 
 class MockSettingsRepo(SettingsRepository):
@@ -44,7 +45,8 @@ class MockSettingsRepo(SettingsRepository):
         pass
 
 @pytest.fixture(autouse=True)
-def setup_deps():
+def setup_deps(monkeypatch):
+    monkeypatch.setenv("UNDO_SECRET_KEY", "unit-test-undo-secret-0123456789abcdef")
     set_auth_deps(FakeTokenVerifier(), FakeMembershipRepo())
     repo = MockPaperRepository()
     # Seed a pending paper for tests

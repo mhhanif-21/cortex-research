@@ -1,27 +1,34 @@
+"""Port layanan kuota LLM yang wajib diinjeksi secara eksplisit di runtime."""
+
 from abc import ABC, abstractmethod
 from typing import Optional
 
+
+class QuotaServiceNotConfiguredError(RuntimeError):
+    """Dilempar saat layanan kuota belum dibinding pada composition root."""
+
+
 class QuotaService(ABC):
+    """Kontrak pemeriksaan kuota LLM per tenant."""
+
     @abstractmethod
     def has_llm_quota(self, tenant_id: str) -> bool:
-        """Check if the tenant has sufficient LLM quota."""
-        pass
+        """Mengembalikan True bila tenant masih memiliki kuota LLM."""
 
-class MockQuotaService(QuotaService):
-    def __init__(self, has_quota: bool = True):
-        self._has_quota = has_quota
 
-    def has_llm_quota(self, tenant_id: str) -> bool:
-        return self._has_quota
+_quota_service: Optional[QuotaService] = None
 
-    def set_quota(self, has_quota: bool):
-        self._has_quota = has_quota
-
-_quota_service = MockQuotaService()
 
 def get_quota_service() -> QuotaService:
+    """Mengembalikan layanan kuota yang sudah dibinding secara eksplisit."""
+
+    if _quota_service is None:
+        raise QuotaServiceNotConfiguredError("Quota service is not configured")
     return _quota_service
 
-def set_quota_service(service: Optional[QuotaService]):
+
+def set_quota_service(service: Optional[QuotaService]) -> None:
+    """Membinding atau membersihkan layanan kuota pada composition root."""
+
     global _quota_service
-    _quota_service = service if service is not None else MockQuotaService()
+    _quota_service = service

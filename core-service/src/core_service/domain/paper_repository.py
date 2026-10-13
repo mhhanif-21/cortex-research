@@ -1,8 +1,10 @@
+"""Port repository baca paper dan daftar harian."""
+
 from abc import ABC, abstractmethod
 from typing import Optional
 from datetime import date
 from contracts.api.v1.papers import PaperPage, DailyList
-from core_service.domain.paper import Paper, PaperStatus
+from core_service.domain.paper import Paper
 
 
 class PaperRepositoryNotConfiguredError(RuntimeError):
@@ -20,108 +22,97 @@ class AsyncPaperReadRepository(ABC):
     async def list_papers(
         self, tenant_id: str, user_id: str, cursor: Optional[str], page_size: int
     ) -> PaperPage:
+        """Mengembalikan satu halaman paper ter-scope memakai keyset pagination."""
+
         raise NotImplementedError
 
     @abstractmethod
     async def get_paper(self, tenant_id: str, user_id: str, paper_id: str):
+        """Mengembalikan detail satu paper dalam scope tenant dan pengguna."""
+
         raise NotImplementedError
 
     @abstractmethod
     async def get_daily_list(self, tenant_id: str, user_id: str, local_date: date) -> Optional[DailyList]:
+        """Mengembalikan daftar harian pengguna untuk tanggal lokal tertentu."""
+
         raise NotImplementedError
 
     @abstractmethod
     async def get_pending_papers(
         self, tenant_id: str, user_id: str, cursor: Optional[str], page_size: int
     ) -> PaperPage:
+        """Mengembalikan satu halaman paper berstatus menunggu triage."""
+
         raise NotImplementedError
 
     @abstractmethod
     async def get_recent_rejected_papers(
         self, tenant_id: str, user_id: str, cursor: Optional[str], page_size: int
     ) -> PaperPage:
+        """Mengembalikan satu halaman paper yang baru saja ditolak pengguna."""
+
         raise NotImplementedError
 
     @abstractmethod
     async def list_papers_by_status(
         self, tenant_id: str, user_id: str, status: str, cursor: Optional[str] = None, page_size: int = 25
     ) -> PaperPage:
+        """Mengembalikan satu halaman paper yang disaring berdasarkan status."""
+
         raise NotImplementedError
 
 class PaperRepository(ABC):
+    """Port repository paper sinkron warisan yang hanya dipakai runtime lokal."""
+
     @abstractmethod
     def list_papers(self, tenant_id: str, cursor: Optional[str], page_size: int) -> PaperPage:
+        """Mengembalikan satu halaman paper ter-scope memakai keyset pagination."""
+
         pass
 
     @abstractmethod
     def get_paper(self, tenant_id: str, paper_id: str) -> Optional[Paper]:
+        """Mengembalikan satu paper atau None bila tidak ditemukan di scope."""
+
         pass
 
     @abstractmethod
     def save(self, paper: Paper) -> None:
+        """Menyimpan paper baru atau revisi kanonik ke repositori."""
+
         pass
 
     @abstractmethod
     def get_daily_list(self, tenant_id: str, local_date: date) -> Optional[DailyList]:
+        """Mengembalikan daftar harian tenant untuk tanggal lokal tertentu."""
+
         pass
 
     @abstractmethod
     def get_recent_rejected_papers(self, tenant_id: str, user_id: str, days: int = 7) -> list[Paper]:
+        """Mengembalikan paper yang ditolak pengguna dalam rentang hari terakhir."""
+
         pass
 
     @abstractmethod
     def get_pending_papers(self, tenant_id: str, user_id: str) -> list[Paper]:
+        """Mengembalikan seluruh paper berstatus menunggu triage pengguna."""
+
         pass
 
     @abstractmethod
     def get_paper_by_arxiv_id(self, tenant_id: str, arxiv_id: str) -> Optional[Paper]:
+        """Mengembalikan paper berdasarkan identitas arXiv dalam scope tenant."""
+
         pass
-
-class MockPaperRepository(PaperRepository):
-    def __init__(self):
-        self.papers = {}
-        self.daily_lists = {}
-
-    def list_papers(self, tenant_id: str, cursor: Optional[str], page_size: int) -> PaperPage:
-        # Simple mock implementation returning an empty page for now
-        return PaperPage(items=[], next_cursor=None)
-        
-    def get_paper(self, tenant_id: str, paper_id: str) -> Optional[Paper]:
-        return self.papers.get((tenant_id, paper_id))
-
-    def save(self, paper: Paper) -> None:
-        self.papers[(paper.tenant_id, paper.id)] = paper
-
-    def get_daily_list(self, tenant_id: str, local_date: date) -> Optional[DailyList]:
-        return self.daily_lists.get((tenant_id, str(local_date)))
-
-    def get_recent_rejected_papers(self, tenant_id: str, user_id: str, days: int = 7) -> list[Paper]:
-        # Simple mock that just returns all rejected papers for the user
-        rejected = []
-        for (t_id, p_id), paper in self.papers.items():
-            if t_id == tenant_id and paper.user_id == user_id and paper.status == PaperStatus.REJECTED:
-                rejected.append(paper)
-        return rejected
-
-    def get_pending_papers(self, tenant_id: str, user_id: str) -> list[Paper]:
-        deferred = []
-        for (t_id, p_id), paper in self.papers.items():
-            if t_id == tenant_id and paper.user_id == user_id and paper.status == PaperStatus.DEFERRED:
-                deferred.append(paper)
-        # Mocking "newest first" by simply returning the reversed list
-        # since python dicts preserve insertion order (mocking chronological order of saves)
-        return list(reversed(deferred))
-
-    def get_paper_by_arxiv_id(self, tenant_id: str, arxiv_id: str) -> Optional[Paper]:
-        for (t_id, p_id), paper in self.papers.items():
-            if t_id == tenant_id and paper.arxiv_id == arxiv_id:
-                return paper
-        return None
 
 _repo: Optional[PaperRepository] = None
 _paper_read_repo: Optional[AsyncPaperReadRepository] = None
 
 def get_paper_repo() -> PaperRepository:
+    """Mengembalikan repository paper warisan atau gagal bila belum dikonfigurasi."""
+
     if _repo is None:
         raise PaperRepositoryNotConfiguredError("Legacy paper repository is not configured")
     return _repo

@@ -1,15 +1,19 @@
 import pytest
 from core_service.domain.paper import Paper, PaperStatus, TriageDecision, TriageAction, InvalidTransitionError, ScoreSource
 from core_service.domain.triage_service import DefaultTriageService
-from core_service.domain.paper_repository import MockPaperRepository
 from core_service.domain.settings_repository import SettingsRepository
-from core_service.domain.quota_service import MockQuotaService
 from contracts.api.v1 import UserSettings, TriageRequest
-from core_service.domain.exclusion_repository import MockExclusionRepository
+from tests.support_fakes import MockExclusionRepository, MockPaperRepository, MockQuotaService
 from core_service.domain.triage_service import UndoExpiredError
 import time
 import base64
 import json
+
+
+@pytest.fixture(autouse=True)
+def undo_secret(monkeypatch):
+    monkeypatch.setenv("UNDO_SECRET_KEY", "unit-test-undo-secret-0123456789abcdef")
+
 
 def create_paper(status: PaperStatus) -> Paper:
     return Paper(
@@ -76,8 +80,14 @@ async def test_tc004_accept_quota_exhausted_defers():
     repo.save(paper)
     settings_repo = MockSettingsRepo(training_enabled=False)
     quota_service = MockQuotaService(has_quota=False)
-    
-    svc = DefaultTriageService(repo=repo, settings_repo=settings_repo, quota_service=quota_service)
+    exclusion_repo = MockExclusionRepository()
+
+    svc = DefaultTriageService(
+        repo=repo,
+        settings_repo=settings_repo,
+        quota_service=quota_service,
+        exclusion_repo=exclusion_repo,
+    )
     request = TriageRequest(action="accept", interest_score=None)
     
     result = await svc.triage_paper("t1", "u1", "p1", request, "key")

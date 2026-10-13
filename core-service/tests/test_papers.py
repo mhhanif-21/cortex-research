@@ -42,7 +42,7 @@ class FakePaperRepo(AsyncPaperReadRepository):
             id="223e4567-e89b-12d3-a456-426614174001",
             local_date=date(2026, 8, 5),
             status="GENERATED",
-            items=[self.p1]
+            items=[self.p1.model_copy(update={"triage_state": "selected"})]
         )
 
     async def list_papers(self, tenant_id: str, user_id: str, cursor: str | None, page_size: int) -> PaperPage:
@@ -87,6 +87,7 @@ def test_list_papers_success():
     assert resp.status_code == 200
     assert len(resp.json()["items"]) == 1
     assert resp.json()["items"][0]["title"] == "A Test Paper"
+    assert resp.json()["items"][0]["triage_state"] is None
 
 def test_get_paper_not_found():
     resp = client.get(
@@ -102,3 +103,4 @@ def test_get_daily_list_success():
     )
     assert resp.status_code == 200
     assert len(resp.json()["items"]) == 1
+    assert resp.json()["items"][0]["triage_state"] == "selected"

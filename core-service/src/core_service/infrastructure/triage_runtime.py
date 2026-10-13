@@ -1,4 +1,4 @@
-"""Asyncpg transaction boundary for durable T05 triage, labels, exclusions, and audit."""
+"""Batas transaksi asyncpg untuk triage T05 persisten, label, pengecualian, dan audit."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 from uuid import UUID, uuid4
@@ -13,7 +14,27 @@ from uuid import UUID, uuid4
 import asyncpg
 
 from contracts.api.v1.papers import TriageRequest, TriageResult
-from core_service.infrastructure.report_format_settings import resolve_pipeline_version
+from core_service.domain.identifier import parse_uuid
+from core_service.domain.job_queue_enqueue import enqueue_job
+from core_service.domain.report_format_settings import resolve_pipeline_version
+
+
+MANUAL_REPORT_QUOTA_CAPABILITY = "manual-report-generation"
+
+
+def _configured_manual_daily_quota() -> int | None:
+    """Membaca batas laporan manual harian; None berarti pendebitan tidak diaktifkan."""
+
+    raw = os.getenv("MANUAL_REPORT_DAILY_QUOTA", "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError("MANUAL_REPORT_DAILY_QUOTA must be an integer from 1 to 100") from exc
+    if not 1 <= value <= 100:
+        raise ValueError("MANUAL_REPORT_DAILY_QUOTA must be an integer from 1 to 100")
+    return value
 
 
 class TriageNotFoundError(ValueError):
@@ -32,18 +53,24 @@ class AsyncpgTriageRepository:
     """Apply and undo one paper decision atomically; every decision remains append-only."""
 
     def __init__(
-        self, pool: asyncpg.Pool, undo_secret: str, now: Callable[[], datetime] | None = None
+        self,
+        pool: asyncpg.Pool,
+        undo_secret: str,
+        now: Callable[[], datetime] | None = None,
+        manual_daily_quota: int | None = None,
     ) -> None:
         self._pool = pool
         self._secret = undo_secret.encode("utf-8")
         self._now = now or (lambda: datetime.now(timezone.utc))
+        self._manual_daily_quota = (
+            manual_daily_quota if manual_daily_quota is not None else _configured_manual_daily_quota()
+        )
 
     @staticmethod
     def _uuid(value: str) -> UUID:
-        try:
-            return UUID(str(value))
-        except (TypeError, ValueError) as exc:
-            raise ValueError("triage scope identifiers must be UUIDs") from exc
+        """Mengubah identifier scope triase menjadi UUID tervalidasi."""
+
+        return parse_uuid(value, error_message="triage scope identifiers must be UUIDs")
 
     def _token(self, decision_id: UUID, paper_id: UUID, user_id: UUID, expires_at: datetime) -> str:
         payload = {"decision_id": str(decision_id), "paper_id": str(paper_id), "user_id": str(user_id), "exp": expires_at.isoformat()}
@@ -77,12 +104,13 @@ class AsyncpgTriageRepository:
             return request.interest_score, "manual"
         if request.interest_score is not None:
             raise ValueError("interest_score must be omitted when proxy scoring is enabled")
-        return None, "proxy_pending"
+        return None, "llm_proxy"
 
     async def apply(
         self, *, tenant_id: str, user_id: str, paper_id: str, request: TriageRequest,
         idempotency_key: str, correlation_id: UUID,
     ) -> TriageResult:
+        """Menerapkan triage paper secara transaksional beserta token undo."""
         tenant, user, paper = self._uuid(tenant_id), self._uuid(user_id), self._uuid(paper_id)
         now = self._now()
         async with self._pool.acquire() as conn:
@@ -108,8 +136,19 @@ class AsyncpgTriageRepository:
                 if isinstance(config, str):
                     config = json.loads(config)
                 training_help = bool(config.get("training_help", False))
-                score, source = self._score(request, training_help)
                 action = request.action
+                quota_deferred = False
+                if action == "accept" and self._manual_daily_quota is not None:
+                    used = await conn.fetchval(
+                        """SELECT COALESCE(sum(units),0) FROM quota_usage_log
+                           WHERE tenant_id=$1 AND user_id=$2 AND capability=$3 AND period_start=CURRENT_DATE""",
+                        tenant, user, MANUAL_REPORT_QUOTA_CAPABILITY,
+                    )
+                    # FR-TRG-020: kuota manual habis mengalihkan Terima menjadi Tunda.
+                    if int(used or 0) >= self._manual_daily_quota:
+                        action = "defer"
+                        quota_deferred = True
+                score, source = self._score(request, training_help)
                 status = {"accept": "accepted", "reject": "rejected", "defer": "deferred"}[action]
                 item = await conn.fetchrow(
                     "SELECT id FROM daily_list_items WHERE paper_id=$1 AND tenant_id=$2 AND user_id=$3 ORDER BY created_at DESC LIMIT 1",
@@ -140,25 +179,28 @@ class AsyncpgTriageRepository:
                     uuid4(), tenant, user, str(paper), score, source, now,
                 )
                 if action == "accept":
-                    report_job_id = uuid4()
                     pipeline_version = await resolve_pipeline_version(conn, tenant, user, None)
                     business_key = f"report:{pipeline_version}:{paper}"
                     accept_idempotency = f"triage-accept:{paper}"
-                    await conn.execute(
-                        """INSERT INTO job_queue (
-                            job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
-                            payload_ref, contract_version, status, priority, correlation_id,
-                            next_attempt_at, created_at, updated_at, version
-                        ) VALUES (
-                            $1, $2, $3, 'report_generation_v2', $4, $5,
-                            $6, 'core.v1', 'queued', 10, $7,
-                            $8, $8, $8, 1
-                        )
-                        ON CONFLICT (user_id, job_type, business_key, idempotency_key)
-                        DO UPDATE SET updated_at = now()""",
-                        report_job_id, tenant, user, business_key, accept_idempotency,
-                        f"postgres://triage/{decision_id}", correlation_id, now,
+                    await enqueue_job(
+                        conn,
+                        tenant_id=tenant,
+                        user_id=user,
+                        job_type="report_generation_v2",
+                        business_key=business_key,
+                        idempotency_key=accept_idempotency,
+                        payload_ref=f"postgres://triage/{decision_id}",
+                        priority=10,
+                        next_attempt_at=now,
+                        correlation_id=correlation_id,
+                        conflict="touch_now",
                     )
+                    if self._manual_daily_quota is not None:
+                        await conn.execute(
+                            """INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units,correlation_id)
+                               VALUES($1,$2,$3,$4,'gemini',CURRENT_DATE,1,$5)""",
+                            uuid4(), tenant, user, MANUAL_REPORT_QUOTA_CAPABILITY, correlation_id,
+                        )
                 if action == "reject":
                     await conn.execute(
                         "INSERT INTO exclusions (id, tenant_id, user_id, paper_id, reason, created_at, updated_at) VALUES ($1,$2,$3,$4,'user_rejected',$5,$5) ON CONFLICT (user_id,paper_id) DO NOTHING",
@@ -166,23 +208,30 @@ class AsyncpgTriageRepository:
                     )
                 if not training_help:
                     proxy_range = [1, 6] if action == "reject" else [7, 10]
-                    await conn.execute(
-                        """INSERT INTO job_queue (job_id, tenant_id, user_id, job_type, business_key, idempotency_key, payload_ref, contract_version, status, correlation_id, created_at, updated_at)
-                           VALUES ($1,$2,$3,'triage.proxy_interest_score',$4,$5,$6,'1.0','queued',$7,$8,$8)
-                           ON CONFLICT (user_id,job_type,business_key,idempotency_key) DO NOTHING""",
-                        uuid4(), tenant, user, f"triage-score:{decision_id}", idempotency_key,
-                        json.dumps({"decision_id": str(decision_id), "score_range": proxy_range}),
-                        correlation_id, now,
+                    await enqueue_job(
+                        conn,
+                        tenant_id=tenant,
+                        user_id=user,
+                        job_type="triage.proxy_interest_score",
+                        business_key=f"triage-score:{decision_id}",
+                        idempotency_key=idempotency_key,
+                        payload_ref=json.dumps(
+                            {"decision_id": str(decision_id), "score_range": proxy_range}
+                        ),
+                        contract_version="1.0",
+                        correlation_id=correlation_id,
+                        conflict="nothing",
                     )
                 await conn.execute(
                     """INSERT INTO audit_log (id, tenant_id, user_id, event_type, entity_type, entity_id, reason, metadata, correlation_id, created_at, updated_at)
                        VALUES ($1,$2,$3,'triage_applied','paper',$4,$5,$6::jsonb,$7,$8,$8)""",
-                    uuid4(), tenant, user, str(paper), action, json.dumps({"score_source": source, "decision_id": str(decision_id)}), correlation_id, now,
+                    uuid4(), tenant, user, str(paper), action, json.dumps({"score_source": source, "decision_id": str(decision_id), "quota_deferred": quota_deferred}), correlation_id, now,
                 )
                 await conn.execute("DELETE FROM audit_log WHERE tenant_id=$1 AND user_id=$2 AND created_at < $3", tenant, user, now - timedelta(days=30))
         return TriageResult(paper_id=paper_id, action=action, interest_score=score, score_source=source, version=version, undo_token=self._token(decision_id, paper, user, now + timedelta(seconds=60)))
 
     async def undo(self, *, tenant_id: str, user_id: str, paper_id: str, undo_token: str, correlation_id: UUID) -> None:
+        """Membatalkan triage paper secara transaksional berdasarkan token undo."""
         tenant, user, paper = self._uuid(tenant_id), self._uuid(user_id), self._uuid(paper_id)
         decision_id = self._verify_token(undo_token, paper, user)
         now = self._now()
@@ -202,5 +251,6 @@ class AsyncpgTriageRepository:
                 await conn.execute("INSERT INTO audit_log (id,tenant_id,user_id,event_type,entity_type,entity_id,correlation_id,created_at,updated_at) VALUES ($1,$2,$3,'triage_undone','paper',$4,$5,$6,$6)", uuid4(), tenant, user, str(paper), correlation_id, now)
 
     async def list_audit(self, *, tenant_id: str, user_id: str) -> list[dict[str, object]]:
+        """Mendaftar catatan audit triage pengguna dalam 30 hari terakhir."""
         rows = await self._pool.fetch("SELECT id,event_type,entity_type,entity_id,reason,metadata,created_at FROM audit_log WHERE tenant_id=$1 AND user_id=$2 AND created_at >= $3 ORDER BY created_at DESC,id DESC", self._uuid(tenant_id), self._uuid(user_id), self._now() - timedelta(days=30))
         return [dict(row) for row in rows]

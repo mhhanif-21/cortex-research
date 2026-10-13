@@ -1,4 +1,4 @@
-"""Write operations for canonical papers, daily lists, and exclusions."""
+"""Operasi tulis untuk paper kanonik, daftar harian, dan pengecualian."""
 
 from __future__ import annotations
 

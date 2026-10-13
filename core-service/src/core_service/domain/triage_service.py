@@ -1,3 +1,5 @@
+"""Layanan domain triage paper beserta aturan kuota dan pengecualian."""
+
 from abc import ABC, abstractmethod
 from typing import Optional
 import time
@@ -14,17 +16,28 @@ from core_service.domain.quota_service import get_quota_service, QuotaService
 from core_service.domain.exclusion_repository import get_exclusion_repo, ExclusionRepository
 
 UNDO_WINDOW_SECONDS = 60
-UNDO_SECRET_KEY = os.environ.get("UNDO_SECRET_KEY", "default-secret-key-for-local-dev").encode()
+
+
+def _undo_secret_key() -> bytes:
+    """Membaca kunci HMAC undo dari environment dan gagal tertutup bila kosong."""
+
+    secret = os.environ.get("UNDO_SECRET_KEY", "").strip()
+    if not secret:
+        raise RuntimeError("UNDO_SECRET_KEY must be configured for undo token signing")
+    return secret.encode()
 
 class PaperNotFoundError(Exception):
+    """Kesalahan saat paper tidak ditemukan."""
     def __init__(self, paper_id: str):
         super().__init__(f"Paper not found: {paper_id}")
 
 class UndoExpiredError(Exception):
+    """Kesalahan saat jendela pembatalan triage telah kedaluwarsa."""
     def __init__(self):
         super().__init__("Undo window has expired")
 
 class TriageService(ABC):
+    """Antarmuka layanan triage paper."""
     @abstractmethod
     async def triage_paper(
         self, 
@@ -34,6 +47,7 @@ class TriageService(ABC):
         request: TriageRequest,
         idempotency_key: str
     ) -> TriageResult:
+        """Menerapkan keputusan triage pada sebuah paper."""
         pass
 
     @abstractmethod
@@ -44,9 +58,11 @@ class TriageService(ABC):
         paper_id: str, 
         undo_token: str
     ) -> None:
+        """Membatalkan keputusan triage pada sebuah paper."""
         pass
 
 class DefaultTriageService(TriageService):
+    """Implementasi triage default dengan repo in-memory dan kuota."""
     def __init__(
         self, 
         repo: Optional[PaperRepository] = None,
@@ -60,9 +76,11 @@ class DefaultTriageService(TriageService):
         self.exclusion_repo = exclusion_repo or get_exclusion_repo()
 
     def _sign_payload(self, payload: dict) -> str:
+        """Menandatangani payload undo dengan kunci HMAC dari environment."""
+
         # Sort keys to ensure consistent JSON representation for signing
         msg = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()
-        return hmac.new(UNDO_SECRET_KEY, msg, hashlib.sha256).hexdigest()
+        return hmac.new(_undo_secret_key(), msg, hashlib.sha256).hexdigest()
 
     async def triage_paper(
         self, 
@@ -72,6 +90,7 @@ class DefaultTriageService(TriageService):
         request: TriageRequest,
         idempotency_key: str
     ) -> TriageResult:
+        """Menerapkan triage pada paper beserta validasi kuota dan pembuatan token undo."""
         paper = self.repo.get_paper(tenant_id, paper_id)
         if not paper:
             raise PaperNotFoundError(paper_id)
@@ -133,6 +152,7 @@ class DefaultTriageService(TriageService):
         paper_id: str, 
         undo_token: str
     ) -> None:
+        """Membatalkan triage paper berdasarkan token undo yang valid."""
         paper = self.repo.get_paper(tenant_id, paper_id)
         if not paper:
             raise PaperNotFoundError(paper_id)
@@ -180,11 +200,13 @@ class DefaultTriageService(TriageService):
 _triage_service: Optional[TriageService] = None
 
 def get_triage_service() -> TriageService:
+    """Mengambil layanan triage yang aktif."""
     if _triage_service is None:
         raise RuntimeError("TriageService is not configured")
     return _triage_service
 
 def set_triage_service(service: Optional[TriageService]):
+    """Menetapkan layanan triage yang aktif."""
     global _triage_service
     _triage_service = service
 
@@ -197,12 +219,14 @@ class PersistentTriageService(TriageService):
         self._correlation_id = correlation_id
 
     async def triage_paper(self, tenant_id: str, user_id: str, paper_id: str, request: TriageRequest, idempotency_key: str) -> TriageResult:
+        """Menerapkan triage melalui repository transaksi persisten."""
         return await self._repository.apply(
             tenant_id=tenant_id, user_id=user_id, paper_id=paper_id, request=request,
             idempotency_key=idempotency_key, correlation_id=self._correlation_id(),
         )
 
     async def undo_triage(self, tenant_id: str, user_id: str, paper_id: str, undo_token: str) -> None:
+        """Membatalkan triage melalui repository transaksi persisten."""
         await self._repository.undo(
             tenant_id=tenant_id, user_id=user_id, paper_id=paper_id, undo_token=undo_token,
             correlation_id=self._correlation_id(),

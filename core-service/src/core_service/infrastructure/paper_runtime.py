@@ -1,4 +1,4 @@
-"""Asyncpg persistence for the production paper and daily-list read capability."""
+"""Persistensi asyncpg untuk kemampuan baca paper dan daftar harian produksi."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from uuid import UUID
 import asyncpg
 
 from contracts.api.v1.papers import DailyList, Paper, PaperPage
+from core_service.domain.identifier import parse_uuid
+from core_service.domain.json_lists import string_list
 from core_service.domain.paper_repository import AsyncPaperReadRepository
 from core_service.infrastructure.paper_write_operations import PaperWriteMixin
 
@@ -23,10 +25,9 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
 
     @staticmethod
     def _uuid(value: str) -> UUID:
-        try:
-            return UUID(str(value))
-        except (TypeError, ValueError) as exc:
-            raise ValueError("paper scope identifiers must be UUIDs") from exc
+        """Mengubah identifier scope paper menjadi UUID tervalidasi."""
+
+        return parse_uuid(value, error_message="paper scope identifiers must be UUIDs")
 
     @staticmethod
     def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
@@ -50,27 +51,9 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
         ).encode("utf-8")
         return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
 
-    @staticmethod
-    def _string_list(value: object) -> list[str]:
-        if isinstance(value, str):
-            try:
-                value = json.loads(value)
-            except json.JSONDecodeError:
-                return [value.strip()] if value.strip() else []
-        if not isinstance(value, (list, tuple)):
-            return []
-        items = [str(item).strip() for item in value if str(item).strip()]
-        if len(items) > 3 and items[0] == "[" and ('"' in items or "'" in items):
-            try:
-                parsed = json.loads("".join(items))
-                if isinstance(parsed, (list, tuple)):
-                    return [str(x).strip() for x in parsed if str(x).strip()]
-            except Exception:
-                pass
-        return items
-
     @classmethod
-    def _paper(cls, row: asyncpg.Record) -> Paper:
+    def _paper(cls, row: asyncpg.Record, triage_state: str | None = None) -> Paper:
+        """Memetakan baris paper kanonik; status triase hanya diisi oleh pembaca daftar harian."""
         published_at = row["published_at"]
         if published_at is None:
             raise ValueError("canonical paper is missing published_at")
@@ -79,12 +62,13 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
             arxiv_id=str(row["arxiv_id"]),
             source_revision=str(row["source_revision"]),
             title=str(row["title"]),
-            authors=cls._string_list(row["authors"]) if "authors" in row else [],
+            authors=string_list(row["authors"], single_value_fallback=True) if "authors" in row else [],
             abstract_en=str(row["abstract_en"] or ""),
             abstract_id=row["abstract_id"],
             translation_status=row["translation_status"],
             published_at=published_at,
             status=str(row["status"]).upper(),
+            triage_state=triage_state,
             version=int(row["version"]),
             updated_at=row["updated_at"] if "updated_at" in row else None,
             active_job_id=str(row["active_job_id"]) if "active_job_id" in row and row["active_job_id"] is not None else None,
@@ -160,9 +144,11 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
         return PaperPage(items=[self._paper(row) for row in rows[:page_size]], next_cursor=next_cursor)
 
     async def list_papers(self, tenant_id: str, user_id: str, cursor: str | None, page_size: int) -> PaperPage:
+        """Mendaftar paper pengguna dengan paginasi kursor."""
         return await self._page(tenant_id=tenant_id, user_id=user_id, cursor=cursor, page_size=page_size)
 
     async def get_paper(self, tenant_id: str, user_id: str, paper_id: str) -> Paper | None:
+        """Mengambil satu paper pengguna berdasarkan id-nya."""
         row = await self._pool.fetchrow(
             """
             SELECT id, arxiv_id, source_revision, title, authors, abstract_en, abstract_id,
@@ -205,6 +191,7 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
         return self._paper(row) if row is not None else None
 
     async def get_daily_list(self, tenant_id: str, user_id: str, local_date: date) -> DailyList | None:
+        """Mengambil daftar paper harian pengguna pada tanggal tertentu."""
         daily = await self._pool.fetchrow(
             """
             SELECT id, local_date, status
@@ -219,6 +206,7 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
             """
             SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en,
                    p.abstract_id, p.translation_status, p.published_at, p.status, p.version, p.updated_at,
+                   item.triage_state AS triage_state,
                    (
                        SELECT j.job_id::text
                        FROM job_queue j
@@ -259,15 +247,18 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
         )
         return DailyList(
             id=str(daily["id"]), local_date=daily["local_date"], status=str(daily["status"] or "generated").upper(),
-            items=[self._paper(row) for row in rows],
+            items=[self._paper(row, triage_state=row["triage_state"]) for row in rows],
         )
 
     async def get_pending_papers(self, tenant_id: str, user_id: str, cursor: str | None, page_size: int) -> PaperPage:
+        """Mengambil halaman paper berstatus deferred."""
         return await self._page(tenant_id=tenant_id, user_id=user_id, cursor=cursor, page_size=page_size, status="deferred")
 
     async def get_recent_rejected_papers(self, tenant_id: str, user_id: str, cursor: str | None, page_size: int) -> PaperPage:
+        """Mengambil halaman paper yang baru ditolak."""
         return await self._page(tenant_id=tenant_id, user_id=user_id, cursor=cursor, page_size=page_size, status="rejected", rejected_since=True)
 
     async def list_papers_by_status(self, tenant_id: str, user_id: str, status: str, cursor: str | None = None, page_size: int = 25) -> PaperPage:
+        """Mendaftar paper pengguna yang difilter berdasarkan status."""
         return await self._page(tenant_id=tenant_id, user_id=user_id, cursor=cursor, page_size=page_size, status=status)
 

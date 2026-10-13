@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -26,9 +27,9 @@ async def pool():
         await pool.close()
 
 
-async def _paper(pool, tenant, user):
+async def _paper(pool, tenant, user, arxiv_id: str = "2608.00001"):
     paper = uuid4()
-    await pool.execute("INSERT INTO papers (id,tenant_id,user_id,arxiv_id,source_revision,title,authors,abstract_en,published_at,status) VALUES ($1,$2,$3,'2608.00001','v1','paper','[]'::jsonb,'abstract',now(),'pending_triage')", paper, tenant, user)
+    await pool.execute("INSERT INTO papers (id,tenant_id,user_id,arxiv_id,source_revision,title,authors,abstract_en,published_at,status) VALUES ($1,$2,$3,$4,'v1','paper','[]'::jsonb,'abstract',now(),'pending_triage')", paper, tenant, user, arxiv_id)
     return paper
 
 
@@ -148,3 +149,58 @@ async def test_triage_updates_daily_item_state_links_decision_and_undo_resets(po
     )
 
     assert await pool.fetchval("SELECT triage_state FROM daily_list_items WHERE id=$1", item) == "offered"
+
+
+@pytest.mark.asyncio
+async def test_accept_defers_when_manual_daily_quota_is_exhausted(pool, monkeypatch):
+    monkeypatch.setenv("MANUAL_REPORT_DAILY_QUOTA", "1")
+    tenant, user = uuid4(), uuid4()
+    paper = await _paper(pool, tenant, user)
+    await pool.execute(
+        """INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units)
+           VALUES($1,$2,$3,'manual-report-generation','gemini',CURRENT_DATE,1)""",
+        uuid4(), tenant, user,
+    )
+    now = datetime(2026, 8, 30, tzinfo=timezone.utc)
+    repo = AsyncpgTriageRepository(pool, str(uuid4()), now=lambda: now)
+
+    result = await repo.apply(
+        tenant_id=str(tenant), user_id=str(user), paper_id=str(paper),
+        request=TriageRequest(action="accept"), idempotency_key="quota-accept", correlation_id=uuid4(),
+    )
+
+    assert result.action == "defer"
+    assert await pool.fetchval("SELECT status::text FROM papers WHERE id=$1", paper) == "deferred"
+    assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'") == 0
+    assert await pool.fetchval("SELECT count(*) FROM quota_usage_log WHERE capability='manual-report-generation'") == 1
+    audit = await pool.fetchrow("SELECT metadata FROM audit_log WHERE event_type='triage_applied'")
+    metadata = audit["metadata"] if isinstance(audit["metadata"], dict) else json.loads(audit["metadata"])
+    assert metadata["quota_deferred"] is True
+
+
+@pytest.mark.asyncio
+async def test_manual_score_boundaries_persist_with_matching_action(pool):
+    tenant, user = uuid4(), uuid4()
+    await pool.execute(
+        "INSERT INTO user_settings (id,tenant_id,user_id,timezone,fetch_time,notification_time,personalization_config) VALUES ($1,$2,$3,'Asia/Jakarta','08:00','09:00','{\"training_help\": true}'::jsonb)",
+        uuid4(), tenant, user,
+    )
+    now = datetime(2026, 8, 30, tzinfo=timezone.utc)
+    repo = AsyncpgTriageRepository(pool, str(uuid4()), now=lambda: now)
+    cases = ((1, "reject"), (6, "reject"), (7, "accept"), (10, "defer"))
+
+    for index, (score, action) in enumerate(cases, start=1):
+        paper = await _paper(pool, tenant, user, arxiv_id=f"2608.1000{index}")
+        result = await repo.apply(
+            tenant_id=str(tenant), user_id=str(user), paper_id=str(paper),
+            request=TriageRequest(action=action, interest_score=score),
+            idempotency_key=f"boundary-score-{score}", correlation_id=uuid4(),
+        )
+
+        assert result.action == action
+        assert result.interest_score == score
+        assert result.score_source == "manual"
+        stored = await pool.fetchrow(
+            "SELECT action, interest_score, score_source FROM triage_decisions WHERE paper_id=$1", paper
+        )
+        assert (stored["action"], stored["interest_score"], stored["score_source"]) == (action, score, "manual")
