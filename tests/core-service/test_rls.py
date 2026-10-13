@@ -1,3 +1,5 @@
+"""Verifikasi kebijakan RLS dan agregasi dashboard pada identitas pengguna terpisah."""
+
 import os
 import time
 import subprocess
@@ -137,6 +139,63 @@ def test_user_cannot_spoof_insert(setup_data):
     # Try to insert a paper using owner_b's user_id
     with pytest.raises(psycopg2.errors.InsufficientPrivilege):
         cur.execute("INSERT INTO papers (id, tenant_id, user_id, arxiv_id, source_revision, title, status) VALUES (gen_random_uuid(), %s, %s, '888', 'v1', 'Spoofed Paper', 'discovered')", (setup_data['tenant_a'], setup_data['owner_b']))
+
+
+def test_dashboard_aggregate_cannot_count_other_users_or_tenants(setup_data):
+    """Memastikan agregasi terisolasi oleh RLS serta identifier tenant dan pengguna."""
+    from core_service.infrastructure.dashboard_runtime import DASHBOARD_COUNTS_SQL
+
+    query = DASHBOARD_COUNTS_SQL.replace("$1", "%s").replace("$2", "%s")
+    conn = psycopg2.connect(DB_URL)
+    try:
+        cur = as_user(conn, setup_data["owner_a"])
+        cur.execute(query, (setup_data["tenant_a"], setup_data["owner_a"]))
+        assert sum(row["paper_count"] for row in cur.fetchall()) >= 1
+        cur.execute(query, (setup_data["tenant_b"], setup_data["owner_b"]))
+        assert cur.fetchall() == []
+        cur.execute(query, (setup_data["tenant_b"], setup_data["owner_a"]))
+        assert cur.fetchall() == []
+        conn.rollback()
+
+        cur = as_user(conn, setup_data["guest_a"])
+        cur.execute(query, (setup_data["tenant_a"], setup_data["owner_a"]))
+        assert cur.fetchall() == []
+    finally:
+        conn.rollback()
+        conn.close()
+
+def test_arxiv_counter_rls_requires_own_user_and_active_tenant(setup_data):
+    """Membatasi penghitung pada pengguna sendiri dengan membership tenant aktif."""
+    conn = psycopg2.connect(DB_URL)
+    try:
+        cur = conn.cursor()
+        for tenant, user in (
+            (setup_data["tenant_a"], setup_data["owner_a"]),
+            (setup_data["tenant_b"], setup_data["owner_b"]),
+            (setup_data["tenant_b"], setup_data["owner_a"]),
+        ):
+            cur.execute(
+                """INSERT INTO arxiv_daily_counts
+                   (tenant_id,user_id,local_date,count,updated_at,timezone,category_codes,refresh_hour)
+                   VALUES (%s,%s,CURRENT_DATE,3,now(),'UTC',ARRAY['cs.LG'],now())""",
+                (tenant, user),
+            )
+        conn.commit()
+        cur = as_user(conn, setup_data["owner_a"])
+        cur.execute("SELECT tenant_id, user_id FROM arxiv_daily_counts")
+        rows = cur.fetchall()
+        assert len(rows) == 1
+        assert str(rows[0]["tenant_id"]) == setup_data["tenant_a"]
+        assert str(rows[0]["user_id"]) == setup_data["owner_a"]
+        conn.rollback()
+        for user in (setup_data["guest_a"], setup_data["revoked_guest_a"]):
+            cur = as_user(conn, user)
+            cur.execute("SELECT count(*) AS count FROM arxiv_daily_counts")
+            assert cur.fetchone()["count"] == 0
+            conn.rollback()
+    finally:
+        conn.close()
+
 
 def test_deleted_user_blocked(setup_data):
     conn = psycopg2.connect(DB_URL)
