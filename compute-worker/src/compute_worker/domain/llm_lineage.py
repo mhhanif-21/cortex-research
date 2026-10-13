@@ -1,8 +1,4 @@
-"""Provider-neutral lineage model and status repository for LLM calls.
-
-This module stores metadata needed to replay and audit a call without storing
-the prompt, paper content, model response, secrets, or hidden reasoning.
-"""
+"""Model lineage netral provider dan repositori status untuk pemanggilan LLM."""
 
 from __future__ import annotations
 
@@ -19,6 +15,7 @@ from uuid import UUID
 
 
 class LlmCallStatus(str, enum.Enum):
+    """Status siklus hidup pemanggilan LLM pada jejak lineage."""
     REQUESTED = "REQUESTED"
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
@@ -27,6 +24,7 @@ class LlmCallStatus(str, enum.Enum):
 
 
 class ValidationStatus(str, enum.Enum):
+    """Status validasi keluaran pada jejak lineage pemanggilan LLM."""
     NOT_RUN = "not_run"
     PASSED = "passed"
     FAILED = "failed"
@@ -150,6 +148,7 @@ class InMemoryLlmCallLogRepository:
         self.records: dict[UUID, LlmCallLineageRecord] = {}
 
     def create(self, record: LlmCallLineageRecord) -> None:
+        """Menyimpan catatan pemanggilan LLM baru di memori dengan status REQUESTED."""
         if record.status is not LlmCallStatus.REQUESTED:
             raise LlmCallLineageError("new call records must start as REQUESTED")
         if record.call_id in self.records:
@@ -157,9 +156,11 @@ class InMemoryLlmCallLogRepository:
         self.records[record.call_id] = record
 
     def get(self, call_id: UUID) -> Optional[LlmCallLineageRecord]:
+        """Mengambil catatan pemanggilan LLM berdasarkan id dari memori."""
         return self.records.get(call_id)
 
     def replace(self, record: LlmCallLineageRecord) -> None:
+        """Memperbarui catatan pemanggilan LLM di memori sesuai transisi status yang sah."""
         previous = self.records.get(record.call_id)
         if previous is None:
             raise LlmCallLineageError("cannot replace an unknown call_id")
@@ -186,9 +187,11 @@ class FilesystemLlmCallLogRepository:
 
     @classmethod
     def from_environment(cls) -> "FilesystemLlmCallLogRepository":
+        """Membangun repository lineage LLM dari konfigurasi environment."""
         return cls(os.getenv("LLM_LINEAGE_DIR", "/app/private-artifacts/llm-lineage"))
 
     def create(self, record: LlmCallLineageRecord) -> None:
+        """Menyimpan catatan pemanggilan LLM baru ke filesystem dengan status REQUESTED."""
         if record.status is not LlmCallStatus.REQUESTED:
             raise LlmCallLineageError("new call records must start as REQUESTED")
         path = self._path(record.call_id)
@@ -197,6 +200,7 @@ class FilesystemLlmCallLogRepository:
         self._write(path, self._encode(record))
 
     def get(self, call_id: UUID) -> Optional[LlmCallLineageRecord]:
+        """Mengambil catatan pemanggilan LLM berdasarkan id dari filesystem."""
         path = self._path(call_id)
         if not path.is_file():
             return None
@@ -206,6 +210,7 @@ class FilesystemLlmCallLogRepository:
             raise LlmCallLineageError("lineage record is corrupt") from exc
 
     def replace(self, record: LlmCallLineageRecord) -> None:
+        """Memperbarui catatan pemanggilan LLM sambil menegakkan transisi status yang sah."""
         previous = self.get(record.call_id)
         if previous is None:
             raise LlmCallLineageError("cannot replace an unknown call_id")

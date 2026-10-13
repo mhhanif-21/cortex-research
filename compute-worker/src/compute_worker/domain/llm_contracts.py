@@ -240,7 +240,7 @@ class ReportGenerationPort(ABC):
     4. Setiap call hanya satu attempt. Retry logic ada di node handler.
 
     Implementasi konkret:
-    - FakeLlmProvider / ReplayLlmProvider (, untuk test/CI)
+    - FakeLlmProvider / ReplayLlmProvider (paket test, untuk test/CI)
     - GeminiAdapter (future, butuh API key dari -M01)
 
     Groq tidak digunakan untuk report generation (CDR--001).

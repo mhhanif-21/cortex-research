@@ -1,4 +1,4 @@
-"""Trusted prompt definitions for the isolated HTML report pipeline v2."""
+"""Definisi prompt terpercaya untuk pipeline laporan HTML v2 yang terisolasi."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ class HtmlPipelinePrompt:
 
     @property
     def prompt_hash(self) -> str:
+        """Menghitung hash kanonik prompt berdasarkan tahap, id, dan versinya."""
         canonical = json.dumps(
             {
                 "stage": self.stage,
@@ -38,6 +39,7 @@ class HtmlPipelinePrompt:
         return f"sha256:{hashlib.sha256(canonical).hexdigest()}"
 
     def safe_metadata(self) -> dict[str, str]:
+        """Menyusun metadata prompt yang aman untuk dilampirkan pada jejak lineage."""
         return {
             "prompt_id": self.prompt_id,
             "prompt_version": HTML_PIPELINE_PROMPT_VERSION,
@@ -120,6 +122,7 @@ class HtmlPipelinePromptRegistry:
             raise ValueError("HTML pipeline prompt registry is incomplete")
 
     def get(self, stage: PipelineStage) -> HtmlPipelinePrompt:
+        """Mengambil definisi prompt berdasarkan tahap pipeline, gagal bila tidak dikenal."""
         try:
             return self._by_stage[stage]
         except KeyError as exc:
@@ -131,6 +134,7 @@ class HtmlPipelinePromptRegistry:
         stage: PipelineStage,
         untrusted_input: Mapping[str, object],
     ) -> dict[str, object]:
+        """Membangun payload permintaan LLM untuk tahap pipeline HTML tertentu."""
         prompt = self.get(stage)
         return {
             "stage": stage,

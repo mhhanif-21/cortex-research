@@ -1,9 +1,4 @@
-"""Bounded Gemini-model fallback for the v2 HTML report pipeline.
-
-This module is deliberately not wired to the legacy report state graph.  It
-operates on an injected transport so CI can verify the exact failure policy
-without a live provider call or a secret.
-"""
+"""Fallback model Gemini terbatas untuk pipeline laporan HTML v2."""
 
 from __future__ import annotations
 
@@ -15,7 +10,6 @@ from compute_worker.service.gemini_stage_fallback_types import (
     DEFAULT_PROVIDER_REQUEST_CAP,
     DEFAULT_STAGE_TIMEOUT_SECONDS,
     GEMINI_MODEL_FALLBACK_SEQUENCE,
-    LOGGER,
     PLAN_TIMEOUT_SECONDS,
     WRITE_REPAIR_TIMEOUT_SECONDS,
     GeminiApprovalError,
@@ -25,19 +19,11 @@ from compute_worker.service.gemini_stage_fallback_types import (
     GeminiProviderExhaustedError,
     GeminiProviderFatalError,
     GeminiRequestInvalidError,
-    GeminiStageError,
     GeminiStageResponse,
     GeminiStageTransport,
-    PayloadT,
     ProviderRequestBudget,
     StageInvocationResult,
-    StagePayloadValidator,
-    _hash_body,
     timeout_for_stage,
-)
-from compute_worker.service.gemini_stage_normalization import (
-    _normalize_section_bodies,
-    _normalize_structure_plan,
 )
 
 
@@ -55,6 +41,7 @@ __all__ = [
     "GeminiRequestInvalidError",
     "GeminiStageFallbackClient",
     "GeminiStageResponse",
+    "GeminiStageTransport",
     "PLAN_TIMEOUT_SECONDS",
     "ProviderRequestBudget",
     "StageInvocationResult",

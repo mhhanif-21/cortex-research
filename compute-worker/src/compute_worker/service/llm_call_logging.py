@@ -1,16 +1,15 @@
-"""Redacted LLM lineage logger and provider-call decorator."""
+"""Pencatat lineage LLM tersensor dan dekorator pemanggilan provider."""
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import re
 import time
 from dataclasses import replace
 from datetime import datetime
 from typing import Mapping, Optional, Sequence
 from uuid import UUID
 
+from compute_worker.domain.digests import sha256_text as _sha256_text
 from compute_worker.domain.llm_lineage import (
     LlmCallLineageRecord,
     LlmCallLogRepository,
@@ -44,10 +43,6 @@ _SENSITIVE_KEY_PARTS = (
     "chainofthought",
     "cot",
 )
-
-
-def _sha256_text(value: str) -> str:
-    return f"sha256:{hashlib.sha256(value.encode('utf-8')).hexdigest()}"
 
 
 def redact_metadata(metadata: Mapping[str, object]) -> dict[str, object]:
@@ -282,9 +277,12 @@ class LoggedReportGenerationPort(ReportGenerationPort):
         return self._provider.model_version
 
     async def generate(self, request: LlmRequest) -> LlmResponse | LlmError:
+        """Menjalankan generasi laporan sambil mencatat jejak pemanggilan LLM."""
         started_at = utc_now()
         started_monotonic = time.monotonic()
-        record = self._logger.requested(
+        # Penulisan lineage menyentuh filesystem; jalankan di thread agar event loop tetap responsif.
+        record = await asyncio.to_thread(
+            self._logger.requested,
             request,
             provider=self._provider_name,
             started_at=started_at,
@@ -292,7 +290,8 @@ class LoggedReportGenerationPort(ReportGenerationPort):
         try:
             result = await self._provider.generate(request)
         except asyncio.TimeoutError:
-            self._logger.complete_failure(
+            await asyncio.to_thread(
+                self._logger.complete_failure,
                 record.call_id,
                 error_category=LlmErrorCode.TIMEOUT.value,
                 latency_ms=self._elapsed_ms(started_monotonic),
@@ -301,7 +300,8 @@ class LoggedReportGenerationPort(ReportGenerationPort):
             return LlmError.from_code(LlmErrorCode.TIMEOUT, "Provider call timed out")
         except Exception:
             # Discard exception text: it may contain provider payload or secrets.
-            self._logger.complete_failure(
+            await asyncio.to_thread(
+                self._logger.complete_failure,
                 record.call_id,
                 error_category="UNEXPECTED_EXCEPTION",
                 latency_ms=self._elapsed_ms(started_monotonic),
@@ -314,7 +314,8 @@ class LoggedReportGenerationPort(ReportGenerationPort):
 
         latency_ms = self._elapsed_ms(started_monotonic)
         if isinstance(result, LlmResponse):
-            self._logger.complete_success(
+            await asyncio.to_thread(
+                self._logger.complete_success,
                 record.call_id,
                 output_hash=result.output_hash,
                 latency_ms=max(latency_ms, result.latency_ms),
@@ -322,7 +323,8 @@ class LoggedReportGenerationPort(ReportGenerationPort):
             return result
 
         unknown = result.code in {LlmErrorCode.UNKNOWN, LlmErrorCode.TIMEOUT}
-        self._logger.complete_failure(
+        await asyncio.to_thread(
+            self._logger.complete_failure,
             record.call_id,
             error_category=result.code.value,
             latency_ms=latency_ms,

@@ -1,15 +1,11 @@
-"""Persisted model-route resolution for every Gemini capability.
-
-The router is deliberately independent from the report graph. A worker binds
-one immutable 12-route snapshot to a logical job before any provider call, so
-an owner reorder can be hot-reloaded for later jobs without changing lineage
-inside a running job.
-"""
+"""Resolusi rute model persisten untuk setiap kemampuan Gemini."""
 
 from __future__ import annotations
 
 import json
+import os
 import time
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -21,13 +17,16 @@ from contracts.api.v1.model_routes import (
 )
 from contracts.report_pipeline_v2 import PipelineStage, ProviderAttemptArtifact
 from compute_worker.domain.job import Job
+from compute_worker.integration.gemini_stage_transport import configured_gemini_stage_transport
 from compute_worker.service.gemini_stage_fallback import (
     DEFAULT_MAX_INPUT_CHARACTERS,
+    DEFAULT_PROVIDER_REQUEST_CAP,
     GeminiStageFallbackClient,
     GeminiStageTransport,
     ProviderRequestBudget,
     StageInvocationResult,
 )
+from compute_worker.service.runtime_settings import read_positive_int
 
 
 REPORT_STAGE_ROUTE_KEYS: dict[PipelineStage, str] = {
@@ -83,6 +82,7 @@ class AsyncpgModelRouteResolver:
         self._cache: dict[tuple[UUID, UUID], tuple[float, tuple[ModelRouteSnapshot, ...]]] = {}
 
     async def snapshot_for(self, tenant_id: UUID, user_id: UUID) -> tuple[ModelRouteSnapshot, ...]:
+        """Mengambil snapshot rute model pengguna dengan cache berjangka waktu."""
         key = (tenant_id, user_id)
         cached = self._cache.get(key)
         if cached and time.monotonic() - cached[0] < self._ttl_seconds:
@@ -120,6 +120,7 @@ class AsyncpgLlmRouteLedger:
         snapshot: ModelRouteSnapshot,
         attempts: tuple[ProviderAttemptArtifact, ...],
     ) -> None:
+        """Mencatat percobaan pemanggilan provider ke ledger rute LLM."""
         if not attempts:
             return
         async with self._pool.acquire() as connection:
@@ -206,6 +207,7 @@ class GeminiRouteRouter:
         request_payload: Mapping[str, object],
         validator: Any,
     ) -> StageInvocationResult:
+        """Memanggil tahap pipeline melalui rute model dengan validasi keluaran."""
         route_key = (
             REPORT_STAGE_ROUTE_KEYS.get(stage)
             or FORMAT_STAGE_ROUTE_KEYS.get(stage)
@@ -267,11 +269,52 @@ class GeminiRouteRouter:
         return result
 
 
+def gemini_provider_mode_selected() -> bool:
+    """Menilai mode provider Gemini eksplisit dari environment worker."""
+
+    return os.getenv("PROVIDER_MODE", "").strip().casefold() == "gemini"
+
+
+def gemini_live_approved() -> bool:
+    """Menilai gerbang live Gemini lengkap dari environment worker."""
+
+    return (
+        os.getenv("PROVIDER_MODE", "").strip().casefold() in {"live", "gemini"}
+        and os.getenv("LIVE_PROVIDER_SMOKE_ENABLED", "false").strip().casefold() == "true"
+        and os.getenv("TERMINAL_LIVE_GEMINI_APPROVED", "").strip().casefold() == "yes"
+    )
+
+
 def _validated_models(value: object) -> tuple[str, str, str, str]:
     decoded = json.loads(value) if isinstance(value, str) else value
     if not isinstance(decoded, list) or len(decoded) != 4 or set(decoded) != set(GEMINI_MODEL_IDS):
         raise RuntimeError("persisted model route violates the F134 allowlist")
     return tuple(str(model) for model in decoded)  # type: ignore[return-value]
+
+
+def build_gemini_route_router(
+    pool: Any,
+    *,
+    live_approved: bool,
+    transport_factory: Callable[[], GeminiStageTransport] | None = None,
+    max_input_characters: int | None = None,
+) -> GeminiRouteRouter:
+    """Membangun router Gemini kanonik dari pool dan konfigurasi environment."""
+
+    kwargs: dict[str, Any] = {}
+    if max_input_characters is not None:
+        kwargs["max_input_characters"] = max_input_characters
+    return GeminiRouteRouter(
+        resolver=AsyncpgModelRouteResolver(pool),
+        ledger=AsyncpgLlmRouteLedger(pool),
+        transport=(transport_factory or configured_gemini_stage_transport)(),
+        api_key=os.getenv("GEMINI_API_KEY", ""),
+        live_approved=live_approved,
+        budget=ProviderRequestBudget(
+            read_positive_int("LLM_MAX_CALLS_PER_RUN", DEFAULT_PROVIDER_REQUEST_CAP)
+        ),
+        **kwargs,
+    )
 
 
 __all__ = [
@@ -281,4 +324,7 @@ __all__ = [
     "GeminiRouteRouter",
     "ModelRouteSnapshot",
     "REPORT_STAGE_ROUTE_KEYS",
+    "build_gemini_route_router",
+    "gemini_live_approved",
+    "gemini_provider_mode_selected",
 ]

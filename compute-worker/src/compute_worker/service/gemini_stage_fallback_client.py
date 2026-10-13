@@ -71,6 +71,7 @@ class GeminiStageFallbackClient(_GeminiStageFallbackClientHelpersMixin):
 
     @property
     def budget(self) -> ProviderRequestBudget:
+        """Mengembalikan anggaran permintaan provider yang aktif."""
         return self._budget
 
     async def invoke(

@@ -1,10 +1,4 @@
-"""HTTP transport for the isolated Gemini v2 stage client.
-
-The transport owns only provider-envelope translation.  Retry, model fallback,
-request budgets, response validation, and safe failure classification remain in
-``GeminiStageFallbackClient``.  This keeps the live boundary injectable for
-Docker tests and prevents the legacy report adapter from being changed.
-"""
+"""Transport HTTP untuk klien tahap Gemini v2 yang terisolasi."""
 
 from __future__ import annotations
 

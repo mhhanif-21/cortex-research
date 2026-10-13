@@ -36,8 +36,6 @@ from compute_worker.domain.llm_contracts import (
     ReportGenerationPort,
 )
 from compute_worker.domain.llm_error_taxonomy import (
-    _RETRYABLE_CODES,
-    _TERMINAL_CODES,
     LlmErrorCode,
     is_retryable,
     is_terminal,

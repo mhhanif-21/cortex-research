@@ -139,13 +139,16 @@ class ProviderRequestBudget:
 
     @property
     def cap(self) -> int:
+        """Mengembalikan batas maksimum permintaan provider."""
         return self._cap
 
     @property
     def used(self) -> int:
+        """Mengembalikan jumlah permintaan provider yang telah terpakai."""
         return self._used
 
     def reserve(self) -> int:
+        """Mereservasi satu permintaan provider dan menaikkan pemakaian."""
         if self._used >= self._cap:
             raise GeminiProviderBudgetExceededError(())
         self._used += 1

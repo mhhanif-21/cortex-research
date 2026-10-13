@@ -1,13 +1,4 @@
-"""Versioned report prompt registry for the baseline.
-
-The registry is the construction-time source of truth for the eight report
-workflow prompts. It separates trusted instructions from paper content and
-computes a deterministic hash over the complete prompt bundle (AID-006,
-AID-011, SA-004).
-
-Raw prompt text is available only through the explicit owner inspection
-command. It is never placed in call context or normal lineage metadata.
-"""
+"""Registry prompt laporan berversi untuk basis."""
 
 from __future__ import annotations
 

@@ -1,9 +1,8 @@
-"""HTTPS Gemini adapter for the report-generation capability."""
+"""Adapter Gemini HTTPS untuk kemampuan generasi laporan."""
 
 from __future__ import annotations
 
 import asyncio
-from copy import deepcopy
 import os
 import time
 from datetime import datetime, timezone
@@ -20,17 +19,7 @@ from compute_worker.domain.llm_port import (
     ReportGenerationPort,
 )
 from compute_worker.adapters.gemini_response_schemas import (
-    CANDIDATE_FILTER_RESPONSE_SCHEMA,
-    PLAN_RESPONSE_SCHEMA,
-    QUALITY_RESPONSE_SCHEMA,
-    REPORT_DRAFT_RESPONSE_SCHEMA,
     RESPONSE_SCHEMAS,
-    SEARCH_KEYWORD_RESPONSE_SCHEMA,
-    SIGNAL_RESPONSE_SCHEMA,
-    TRADEOFF_RESPONSE_SCHEMA,
-    _array_schema,
-    _object_schema,
-    _stage_schema,
     response_schema_for,
 )
 
@@ -77,6 +66,7 @@ class GeminiAdapter(ReportGenerationPort):
         return self._model
 
     async def generate(self, request: LlmRequest) -> LlmResponse | LlmError:
+        """Menjalankan permintaan generasi ke Gemini dengan gerbang persetujuan live."""
         if os.getenv("TERMINAL_LIVE_GEMINI_APPROVED", "").strip().lower() != "yes":
             return LlmError.from_code(
                 LlmErrorCode.SECURITY_BLOCKED,

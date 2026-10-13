@@ -91,6 +91,7 @@ def test_worker_production_route_composition_has_no_test_double_binding() -> Non
     root = Path(__file__).parents[1] / "src" / "compute_worker" / "service"
     handler = (root / "v2_report_handler.py").read_text(encoding="utf-8")
     router = (root / "gemini_route_router.py").read_text(encoding="utf-8")
-    assert "GeminiRouteRouter(" in handler
-    assert "AsyncpgModelRouteResolver(" in handler
+    assert "build_gemini_route_router(" in handler
+    assert "GeminiRouteRouter(" in router
+    assert "AsyncpgModelRouteResolver(" in router
     assert not any(marker in handler + router for marker in ("Fake", "Mock", "InMemory"))
