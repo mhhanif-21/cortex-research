@@ -1,128 +1,243 @@
-// Purpose: verify T03 cache-first loading, explicit sync states, and safe route navigation.
-
-import 'dart:async';
+// Purpose: verify canonical Today workflow loading, failure, and triage navigation.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:cortex_research_client/app.dart';
 import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
-import 'package:cortex_research_client/features/today/today_models.dart';
-import 'package:cortex_research_client/features/today/today_repository.dart';
-import 'package:cortex_research_client/features/today/today_screen.dart';
-import 'package:cortex_research_client/features/today/today_view_model.dart';
+import 'package:cortex_research_client/core/utils/date_time.dart';
+import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
+import 'package:cortex_research_client/features/core_workflows/core_workflow_screens.dart';
+import 'support/fake_core_api_client.dart';
 
 void main() {
-  test('cache is visible before refresh completes', () async {
-    final refreshCompleter = Completer<ApiResult<TodaySnapshot>>();
-    final cached = TodayFixtures.papers();
-    final repository = FakeTodayRepository(
-      cachedPapers: cached,
-      refreshHandler: () => refreshCompleter.future,
+  const firstPaperId = '11111111-1111-1111-1111-111111111111';
+  const secondPaperId = '22222222-2222-2222-2222-222222222222';
+
+  ApiRequestMetadata metadata({String? idempotencyKey}) => ApiRequestMetadata(
+    correlationId: '11111111-1111-1111-1111-111111111111',
+    idempotencyKey: idempotencyKey,
+  );
+
+  Map<String, Object?> paper({
+    required String id,
+    required String title,
+    String status = 'PENDING_TRIAGE',
+  }) {
+    return <String, Object?>{
+      'id': id,
+      'arxiv_id': '2501.00001',
+      'title': title,
+      'authors': <String>['A. Rahman', 'B. Lee'],
+      'abstract_en': 'A practical study of retrieval quality.',
+      'abstract_id': 'Studi praktis kualitas retrieval.',
+      'status': status,
+      'version': 1,
+      'updated_at': '2026-08-17T00:00:00Z',
+    };
+  }
+
+  String todayPath() =>
+      '/v1/daily-lists/${jakartaDate(DateTime.now().toUtc())}';
+
+  test('canonical Today repository maps the Core daily-list payload', () async {
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        todayPath(),
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[
+            paper(id: firstPaperId, title: 'Paper One'),
+            paper(id: secondPaperId, title: 'Paper Two', status: 'ACCEPTED'),
+          ],
+        }),
+      );
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: metadata,
     );
-    final viewModel = TodayViewModel(repository: repository);
 
-    final loadFuture = viewModel.load();
-    await Future<void>.delayed(Duration.zero);
+    final result = await repository.loadToday();
 
-    expect(viewModel.state.papers, hasLength(2));
-    expect(viewModel.state.syncState, SyncState.stale);
-    expect(viewModel.state.message, contains('Data lokal'));
-
-    refreshCompleter.complete(
-      ApiResult.success(
-        TodaySnapshot(papers: cached, fetchedAtUtc: DateTime.utc(2026, 8, 17)),
-      ),
+    expect(result.isReady, isTrue);
+    expect(result.value!.papers, hasLength(2));
+    expect(result.value!.localDate, jakartaDate(DateTime.now().toUtc()));
+    expect(result.value!.papers.first.title, 'Paper One');
+    expect(result.value!.papers.first.authors, <String>['A. Rahman', 'B. Lee']);
+    expect(
+      result.value!.papers.first.abstractText,
+      'Studi praktis kualitas retrieval.',
     );
-    await loadFuture;
-
-    expect(viewModel.state.syncState, SyncState.synced);
-    expect(repository.refreshCalls, 1);
+    expect(result.value!.papers.last.status, 'accepted');
+    expect(client.requests.single.path, todayPath());
   });
 
-  test('refresh failure without cache becomes explicit failure state', () async {
-    final repository = FakeTodayRepository(
-      cachedPapers: const <DailyPaper>[],
-      refreshHandler: () async => ApiResult<TodaySnapshot>.failure(ApiError.fromStatusCode(500)),
+  testWidgets('Today renders progress and reports triage navigation', (
+    tester,
+  ) async {
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        todayPath(),
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[
+            paper(id: firstPaperId, title: 'Paper One'),
+            paper(id: secondPaperId, title: 'Paper Two'),
+          ],
+        }),
+      );
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: metadata,
     );
-    final viewModel = TodayViewModel(repository: repository);
+    String? selectedPaperId;
 
-    await viewModel.load();
-
-    expect(viewModel.state.papers, isEmpty);
-    expect(viewModel.state.syncState, SyncState.failure);
-    expect(viewModel.state.message, contains('belum dapat dimuat'));
-  });
-
-  testWidgets('Today renders progress and navigates to guarded triage route', (tester) async {
-    final observer = _RecordingNavigatorObserver();
-    await tester.pumpWidget(
-      CortexResearchApp(
-        session: const SessionState(
-          isActive: true,
-          scopedResourceIds: <String>{TodayFixtures.firstPaperId},
-        ),
-        initialPath: AppRoutes.today,
-        navigatorObservers: <NavigatorObserver>[observer],
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('Progres triase: 1 dari 2 paper selesai ditriase'), findsOneWidget);
-    expect(find.byKey(const ValueKey('paper-${TodayFixtures.firstPaperId}')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('paper-${TodayFixtures.firstPaperId}')));
-    await tester.pumpAndSettle();
-
-    expect(observer.lastPushedRouteName, AppRoutes.triage(TodayFixtures.firstPaperId));
-    expect(find.text('Reliable Retrieval for Small Research Teams'), findsOneWidget);
-    expect(find.byKey(const ValueKey('triage-accept')), findsOneWidget);
-    expect(find.byKey(const ValueKey('triage-reject')), findsOneWidget);
-    expect(find.byKey(const ValueKey('triage-defer')), findsOneWidget);
-  });
-
-  testWidgets('Today paper card renders complete required metadata', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: TodayScreen(viewModel: TodayViewModel(repository: FakeTodayRepository())),
+        home: CoreTodayWorkflowScreen(
+          repository: repository,
+          onTriageRequested: (paperId) => selectedPaperId = paperId,
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Reliable Retrieval for Small Research Teams'), findsOneWidget);
-    expect(find.textContaining('A. Rahman, B. Lee'), findsOneWidget);
-    expect(find.textContaining('A practical study of retrieval quality and evidence coverage.'), findsOneWidget);
-    expect(find.text('Kategori: machine-learning'), findsOneWidget);
-    expect(find.text('Sumber: https://arxiv.org/abs/2501.00001'), findsOneWidget);
-
-    final semanticCard = tester.getSemantics(
-      find.byKey(const ValueKey('paper-semantic-${TodayFixtures.firstPaperId}')),
+    expect(find.textContaining('Today’s offers ·'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('core-today-card-$firstPaperId')),
+      findsOneWidget,
     );
-    expect(semanticCard.label, contains('kategori machine-learning'));
-    expect(semanticCard.label, contains('tautan sumber https://arxiv.org/abs/2501.00001'));
-  });
 
-  testWidgets('Today shows offline banner while retaining cached papers', (tester) async {
-    final repository = FakeTodayRepository(
-      refreshHandler: () async => ApiResult<TodaySnapshot>.failure(ApiError.fromStatusCode(500)),
-    );
-    await tester.pumpWidget(
-      MaterialApp(home: TodayScreen(viewModel: TodayViewModel(repository: repository))),
+    await tester.tap(
+      find.byKey(const ValueKey('core-today-review-$firstPaperId')),
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Luring - data lokal ditampilkan'), findsOneWidget);
-    expect(find.text('Reliable Retrieval for Small Research Teams'), findsOneWidget);
+    expect(selectedPaperId, firstPaperId);
+  });
+
+  testWidgets('Today card shows category, topic, and translation notice', (
+    tester,
+  ) async {
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        todayPath(),
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[
+            paper(id: firstPaperId, title: 'Paper One')
+              ..addAll(<String, Object?>{
+                'category': 'cs.AI',
+                'topic': 'Information Retrieval',
+                'translation_status': 'translation_pending',
+              }),
+          ],
+        }),
+      );
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: metadata,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoreTodayWorkflowScreen(
+          repository: repository,
+          onTriageRequested: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('cs.AI'), findsOneWidget);
+    expect(find.text('Information Retrieval'), findsOneWidget);
+    expect(
+      find.text('Translation pending, showing English abstract'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Today surfaces an explicit failure state without cache', (
+    tester,
+  ) async {
+    final client = FakeCoreApiClient();
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: metadata,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoreTodayWorkflowScreen(
+          repository: repository,
+          onTriageRequested: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Offers unavailable'), findsOneWidget);
+    expect(find.byKey(const ValueKey('core-today-refresh')), findsOneWidget);
+  });
+
+  testWidgets('Today empty state quick actions navigate to their routes', (
+    tester,
+  ) async {
+    final fixedNow = DateTime.utc(2026, 8, 17, 12);
+    String dailyListPath(DateTime value) =>
+        '/v1/daily-lists/${jakartaDate(value)}';
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        dailyListPath(fixedNow),
+        ApiResult<Object?>.success(<String, Object?>{'items': <Object?>[]}),
+      )
+      ..respondWith<Object?>(
+        dailyListPath(fixedNow.subtract(const Duration(days: 1))),
+        ApiResult<Object?>.success(<String, Object?>{'items': <Object?>[]}),
+      );
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: metadata,
+      nowUtc: () => fixedNow,
+    );
+    final observer = _TestNavigatorObserver();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorObservers: <NavigatorObserver>[observer],
+        onGenerateRoute: (settings) => MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => settings.name == AppRoutes.today
+              ? CoreTodayWorkflowScreen(
+                  repository: repository,
+                  onTriageRequested: (_) {},
+                )
+              : const Scaffold(body: Text('destination')),
+        ),
+        initialRoute: AppRoutes.today,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('No offers today'), findsWidgets);
+    final targets = <String, String>{
+      'Open Activity': AppRoutes.pending,
+      'Explore new papers': AppRoutes.explore,
+      'Open Library': AppRoutes.library,
+    };
+    for (final entry in targets.entries) {
+      await tester.tap(find.text(entry.key));
+      await tester.pumpAndSettle();
+      expect(observer.lastPushedRoute, entry.value);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+    }
   });
 }
 
-class _RecordingNavigatorObserver extends NavigatorObserver {
-  String? lastPushedRouteName;
+class _TestNavigatorObserver extends NavigatorObserver {
+  String? lastPushedRoute;
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    lastPushedRouteName = route.settings.name;
+    lastPushedRoute = route.settings.name;
     super.didPush(route, previousRoute);
   }
 }

@@ -1,6 +1,5 @@
-// Purpose: render historical daily discovery lists with explicit triage statuses.
-// Upstream requirement: past daily lists (>24h) display all curated papers and
-// their final status: Accepted, Deferred, Rejected, or Skipped by AI.
+// Purpose: merender daftar penemuan harian historis dengan status triase eksplisit.
+// Daftar harian lampau (>24 jam) menampilkan seluruh paper terkurasi beserta status akhirnya: Accepted, Processing, Deferred, Rejected, Failed, Selected by AI, atau Skipped by AI.
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -8,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/status_view.dart';
+import 'paper_status_labels.dart';
 import 'today_models.dart';
 import 'today_repository.dart';
 part 'daily_list_history_card.dart';
@@ -43,7 +43,9 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
       _errorMessage = null;
     });
 
-    final result = await widget.repository.refresh(targetDate: widget.targetDate);
+    final result = await widget.repository.refresh(
+      targetDate: widget.targetDate,
+    );
     if (!mounted) return;
 
     if (result.isSuccess && result.value != null) {
@@ -54,7 +56,8 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
     } else {
       setState(() {
         _isLoading = false;
-        _errorMessage = result.error?.message ?? 'Failed to load curation history';
+        _errorMessage =
+            result.error?.message ?? 'Failed to load curation history';
       });
     }
   }
@@ -108,7 +111,11 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, size: 48, color: AppColors.terracotta),
+              const Icon(
+                Icons.error_outline,
+                size: 48,
+                color: AppColors.terracotta,
+              ),
               const SizedBox(height: 16),
               Text(
                 'Could not load curation',
@@ -125,10 +132,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
                 style: GoogleFonts.ibmPlexSans(color: AppColors.inkSoft),
               ),
               const SizedBox(height: 24),
-              OutlinedButton(
-                onPressed: _load,
-                child: const Text('Try again'),
-              ),
+              OutlinedButton(onPressed: _load, child: const Text('Try again')),
             ],
           ),
         ),
@@ -143,10 +147,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
       );
     }
 
-    final acceptedCount = _papers.where((p) => p.status == PaperStatus.accepted || p.status == PaperStatus.processing).length;
-    final deferredCount = _papers.where((p) => p.status == PaperStatus.deferred).length;
-    final rejectedCount = _papers.where((p) => p.status == PaperStatus.rejected).length;
-    final skippedCount = _papers.where((p) => p.status == PaperStatus.newPaper).length;
+    final summary = summarizePaperStatuses(_papers);
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -157,12 +158,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
         separatorBuilder: (_, __) => const SizedBox(height: 14),
         itemBuilder: (context, index) {
           if (index == 0) {
-            return _buildSummaryHeader(
-              accepted: acceptedCount,
-              deferred: deferredCount,
-              rejected: rejectedCount,
-              skipped: skippedCount,
-            );
+            return _buildSummaryHeader(summary);
           }
           final paper = _papers[index - 1];
           return _HistoryPaperCard(paper: paper);
@@ -171,12 +167,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
     );
   }
 
-  Widget _buildSummaryHeader({
-    required int accepted,
-    required int deferred,
-    required int rejected,
-    required int skipped,
-  }) {
+  Widget _buildSummaryHeader(List<PaperStatusCount> summary) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
@@ -206,17 +197,42 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
           Wrap(
             spacing: 8,
             runSpacing: 6,
-            children: [
-              _buildCountBadge('$accepted Accepted', AppColors.sage, AppColors.sageTint),
-              _buildCountBadge('$deferred Deferred', AppColors.steel, AppColors.steelTint),
-              _buildCountBadge('$rejected Rejected', AppColors.terracotta, AppColors.terracottaTint),
-              _buildCountBadge('$skipped Skipped by AI', AppColors.copper, AppColors.copperTint),
-            ],
+            children: summary
+                .map(
+                  (item) => _buildCountBadge(
+                    '${item.count} ${paperStatusSummaryLabel(item.status)}',
+                    _summaryColor(item.status),
+                    _summaryBackground(item.status),
+                  ),
+                )
+                .toList(growable: false),
           ),
         ],
       ),
     );
   }
+
+  /// Warna teks lencana ringkasan untuk setiap status paper.
+  Color _summaryColor(PaperStatus status) => switch (status) {
+    PaperStatus.accepted => AppColors.sage,
+    PaperStatus.processing => AppColors.copper,
+    PaperStatus.deferred => AppColors.steel,
+    PaperStatus.rejected => AppColors.terracotta,
+    PaperStatus.reportFailed => AppColors.terracotta,
+    PaperStatus.selectedByAi => AppColors.copper,
+    PaperStatus.newPaper => AppColors.steel,
+  };
+
+  /// Warna latar lencana ringkasan untuk setiap status paper.
+  Color _summaryBackground(PaperStatus status) => switch (status) {
+    PaperStatus.accepted => AppColors.sageTint,
+    PaperStatus.processing => AppColors.copperTint,
+    PaperStatus.deferred => AppColors.steelTint,
+    PaperStatus.rejected => AppColors.terracottaTint,
+    PaperStatus.reportFailed => AppColors.terracottaTint,
+    PaperStatus.selectedByAi => AppColors.copperTint,
+    PaperStatus.newPaper => AppColors.steelTint,
+  };
 
   Widget _buildCountBadge(String label, Color color, Color bg) {
     return Container(
@@ -224,7 +240,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.5)),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
       ),
       child: Text(
         label,
@@ -237,4 +253,3 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
     );
   }
 }
-

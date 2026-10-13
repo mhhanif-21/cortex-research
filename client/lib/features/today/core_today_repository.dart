@@ -1,12 +1,10 @@
-// Purpose: load the authenticated daily list from Core and retain the latest
-// successful snapshot for the current process.
-// Boundary: this adapter maps public Core paper DTOs to the presentation-safe
-// Today model. Durable encrypted offline storage remains the S7 boundary.
-
-import 'dart:convert';
+// Purpose: memuat daftar harian terautentikasi dari Core dan menahan snapshot sukses terbaru untuk proses saat ini.
+// Adaptor ini memetakan DTO paper publik Core ke model Today aman presentasi; penyimpanan offline terenkripsi durable tetap batas S7.
 
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
+import '../../core/api/json_codec.dart';
+import '../../core/utils/date_time.dart';
 import 'today_models.dart';
 import 'today_repository.dart';
 
@@ -32,7 +30,7 @@ class CoreTodayRepository implements TodayRepository {
 
   @override
   Future<ApiResult<TodaySnapshot>> refresh({String? targetDate}) async {
-    final localDate = targetDate ?? _jakartaDate(_nowUtc());
+    final localDate = targetDate ?? jakartaDate(_nowUtc());
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(
         path: '/v1/daily-lists/$localDate',
@@ -41,7 +39,9 @@ class CoreTodayRepository implements TodayRepository {
     );
     if (!result.isSuccess) {
       if (result.error?.kind == ApiErrorKind.notFound && targetDate == null) {
-        final yesterday = _jakartaDate(_nowUtc().subtract(const Duration(days: 1)));
+        final yesterday = jakartaDate(
+          _nowUtc().subtract(const Duration(days: 1)),
+        );
         return refresh(targetDate: yesterday);
       }
       return ApiResult<TodaySnapshot>.failure(result.error!);
@@ -49,7 +49,9 @@ class CoreTodayRepository implements TodayRepository {
     try {
       final papers = _papersFromPayload(result.value);
       if (papers.isEmpty && targetDate == null) {
-        final yesterday = _jakartaDate(_nowUtc().subtract(const Duration(days: 1)));
+        final yesterday = jakartaDate(
+          _nowUtc().subtract(const Duration(days: 1)),
+        );
         return refresh(targetDate: yesterday);
       }
       _cache = List<DailyPaper>.unmodifiable(papers);
@@ -68,116 +70,62 @@ class CoreTodayRepository implements TodayRepository {
     return null;
   }
 
-  static String _jakartaDate(DateTime utc) {
-    final jakarta = utc.toUtc().add(const Duration(hours: 7));
-    final month = jakarta.month.toString().padLeft(2, '0');
-    final day = jakarta.day.toString().padLeft(2, '0');
-    return '${jakarta.year}-$month-$day';
-  }
-
   static List<DailyPaper> _papersFromPayload(Object? payload) {
-    final value = _objectMap(payload);
+    final value = requireJsonObject(payload);
     final items = value['items'];
     if (items is! List) throw const FormatException();
     return items
-        .map((item) => _paperFromJson(_objectMap(item)))
+        .map((item) => _paperFromJson(requireJsonObject(item)))
         .toList(growable: false);
   }
 
   static DailyPaper _paperFromJson(Map<String, Object?> value) {
-    final arxivId = _requiredString(value, 'arxiv_id');
-    final abstractEnglish = _requiredString(value, 'abstract_en');
-    final abstractIndonesian = _optionalString(value, 'abstract_id');
+    final arxivId = requireJsonString(value, 'arxiv_id');
+    final abstractEnglish = requireJsonString(value, 'abstract_en');
+    final abstractIndonesian = requireJsonStringOrNull(value, 'abstract_id');
+    final translationStatus = readJsonString(value, 'translation_status');
+    // Status unavailable wajib memakai abstrak Inggris kanonik, bukan terjemahan parsial.
+    final availabilityFailed = translationStatus == 'translation_unavailable';
     return DailyPaper(
-      id: _requiredString(value, 'id'),
-      title: _requiredString(value, 'title'),
+      id: requireJsonString(value, 'id'),
+      title: requireJsonString(value, 'title'),
       authors: _authors(value['authors']),
-      topic: '',
-      abstractSnippet: abstractIndonesian ?? abstractEnglish,
-      category: '',
+      topic: readJsonString(value, 'topic') ?? '',
+      abstractSnippet: availabilityFailed
+          ? abstractEnglish
+          : (abstractIndonesian ?? abstractEnglish),
+      category: readJsonString(value, 'category') ?? '',
       sourceUrl: arxivId.startsWith('http')
           ? arxivId
           : 'https://arxiv.org/abs/$arxivId',
-      status: _paperStatus(_requiredString(value, 'status')),
-      reportId: _optionalString(value, 'report_id'),
+      status: _paperStatus(
+        requireJsonString(value, 'status'),
+        readJsonString(value, 'triage_state'),
+      ),
+      reportId: requireJsonStringOrNull(value, 'report_id'),
+      translationStatus: translationStatus,
+      abstractEnglish: abstractEnglish,
     );
   }
 
   static String _authors(Object? value) {
-    if (value == null) return 'Penulis tidak tersedia';
-    if (value is String) {
-      final trimmed = value.trim();
-      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-        try {
-          final decoded = jsonDecode(trimmed);
-          if (decoded is List) {
-            final list = decoded
-                .map((item) => item?.toString().trim() ?? '')
-                .where((item) => item.isNotEmpty)
-                .toList();
-            return list.isEmpty ? 'Penulis tidak tersedia' : list.join(', ');
-          }
-        } catch (_) {}
-      }
-      return trimmed.isNotEmpty ? trimmed : 'Penulis tidak tersedia';
-    }
-    if (value is! List) return 'Penulis tidak tersedia';
-    final items = value
-        .map((item) => item?.toString().trim() ?? '')
-        .where((item) => item.isNotEmpty)
-        .toList();
-    if (items.length > 3 && items.first == '[' && (items.contains('"') || items.contains("'"))) {
-      try {
-        final decoded = jsonDecode(items.join(''));
-        if (decoded is List) {
-          final list = decoded
-              .map((item) => item?.toString().trim() ?? '')
-              .where((item) => item.isNotEmpty)
-              .toList();
-          return list.isEmpty ? 'Penulis tidak tersedia' : list.join(', ');
-        }
-      } catch (_) {}
-    }
-    return items.isEmpty ? 'Penulis tidak tersedia' : items.join(', ');
+    final authors = jsonStringList(value);
+    return authors.isEmpty ? 'Authors not available' : authors.join(', ');
   }
 
-  static PaperStatus _paperStatus(String value) {
+  /// Memetakan sembilan nilai paper_status backend ke status tampilan kanonik.
+  static PaperStatus _paperStatus(String value, String? triageState) {
     return switch (value.toUpperCase()) {
-      'ACCEPTED' || 'PROCESSING' || 'REPORT_READY' =>
-        value.toUpperCase() == 'PROCESSING'
-            ? PaperStatus.processing
-            : PaperStatus.accepted,
+      'ACCEPTED' || 'REPORT_READY' => PaperStatus.accepted,
+      'PROCESSING' => PaperStatus.processing,
       'DEFERRED' => PaperStatus.deferred,
       'REJECTED' => PaperStatus.rejected,
-      'PENDING_TRIAGE' || 'DISCOVERED' || 'OFFERED' => PaperStatus.newPaper,
-      _ => throw const FormatException(),
+      'REPORT_FAILED' => PaperStatus.reportFailed,
+      'DISCOVERED' || 'OFFERED' || 'PENDING_TRIAGE' =>
+        triageState == 'selected'
+            ? PaperStatus.selectedByAi
+            : PaperStatus.newPaper,
+      _ => PaperStatus.newPaper,
     };
-  }
-
-  static Map<String, Object?> _objectMap(Object? value) {
-    if (value is! Map) throw const FormatException();
-    final mapped = <String, Object?>{};
-    for (final entry in value.entries) {
-      if (entry.key is! String) throw const FormatException();
-      mapped[entry.key as String] = entry.value;
-    }
-    return mapped;
-  }
-
-  static String _requiredString(Map<String, Object?> value, String key) {
-    final result = value[key];
-    if (result is! String || result.trim().isEmpty) {
-      throw const FormatException();
-    }
-    return result.trim();
-  }
-
-  static String? _optionalString(Map<String, Object?> value, String key) {
-    final result = value[key];
-    if (result == null) return null;
-    if (result is! String || result.trim().isEmpty) {
-      throw const FormatException();
-    }
-    return result.trim();
   }
 }

@@ -1,0 +1,200 @@
+// Purpose: verify the Today dashboard, independent summary state, and date-safe selection.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:cortex_research_client/core/api/api_models.dart';
+import 'package:cortex_research_client/core/utils/date_time.dart';
+import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
+import 'package:cortex_research_client/features/today/today_dashboard_screen.dart';
+import 'support/fake_core_api_client.dart';
+
+void main() {
+  const paperId = '11111111-1111-1111-1111-111111111111';
+  const correlationId = '22222222-2222-2222-2222-222222222222';
+  final now = DateTime.utc(2026, 10, 12, 10);
+  final today = jakartaDate(now);
+  final yesterday = jakartaDate(now.subtract(const Duration(days: 1)));
+
+  ApiRequestMetadata metadata({String? idempotencyKey}) => ApiRequestMetadata(
+    correlationId: correlationId,
+    idempotencyKey: idempotencyKey,
+  );
+
+  Map<String, Object?> summary({int count = 12}) => <String, Object?>{
+    'total': 4,
+    'status_counts': <String, Object?>{
+      'discovered': 1,
+      'offered': 2,
+      'pending_triage': 3,
+      'accepted': 4,
+      'rejected': 5,
+      'failed': 6,
+      'deferred': 7,
+      'processing': 8,
+    },
+    'arxiv_today': <String, Object?>{
+      'local_date': today,
+      'count': count,
+      'updated_at': '2026-10-12T09:00:00Z',
+      'timezone': 'Asia/Jakarta',
+      'active': true,
+    },
+  };
+
+  Map<String, Object?> paper() => <String, Object?>{
+    'id': paperId,
+    'arxiv_id': '2610.00001',
+    'title': 'A Daily Research Offer',
+    'authors': <String>['A. Author'],
+    'abstract_en': 'A research abstract.',
+    'status': 'PENDING_TRIAGE',
+    'version': 1,
+    'updated_at': '2026-10-11T00:00:00Z',
+  };
+
+  testWidgets('dashboard renders all-time counts and arXiv update metadata', (
+    tester,
+  ) async {
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/dashboard/summary',
+        ApiResult<Object?>.success(summary()),
+      )
+      ..respondWith<Object?>(
+        '/v1/daily-lists/$today',
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[paper()],
+        }),
+      );
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: metadata,
+      nowUtc: () => now,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TodayDashboardScreen(
+          repository: repository,
+          onTriageRequested: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('4 total'), findsOneWidget);
+    expect(find.text('Accepted: 4'), findsOneWidget);
+    expect(find.text('Processing: 8'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+    expect(find.textContaining('Asia/Jakarta'), findsOneWidget);
+    expect(find.textContaining('Today’s offers · $today'), findsOneWidget);
+  });
+
+  testWidgets(
+    'offer opens selection with fallback date and generates that date',
+    (tester) async {
+      final client = FakeCoreApiClient()
+        ..respondWith<Object?>(
+          '/v1/dashboard/summary',
+          ApiResult<Object?>.success(summary(count: 0)),
+        )
+        ..respondWith<Object?>(
+          '/v1/daily-lists/$today',
+          ApiResult<Object?>.success(<String, Object?>{
+            'items': const <Object?>[],
+          }),
+        )
+        ..respondWith<Object?>(
+          '/v1/daily-lists/$yesterday',
+          ApiResult<Object?>.success(<String, Object?>{
+            'items': <Object?>[paper()],
+          }),
+        )
+        ..respondWith<Object?>(
+          '/v1/daily-lists/$yesterday/generate',
+          ApiResult<Object?>.success(<String, Object?>{
+            'generated_count': 1,
+            'skipped_count': 0,
+          }),
+        );
+      final repository = CoreWorkflowRepository(
+        client: client,
+        metadataFactory: metadata,
+        nowUtc: () => now,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TodayDashboardScreen(
+            repository: repository,
+            onTriageRequested: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('0'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('core-today-card-$paperId')));
+      await tester.pumpAndSettle();
+      expect(find.text('Select today’s offers · $yesterday'), findsOneWidget);
+      expect(find.text('0 selected'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Today’s offers · $yesterday'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('core-today-card-$paperId')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('core-today-select-$paperId')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('core-today-generate')));
+      await tester.pumpAndSettle();
+      expect(
+        client.requests.any(
+          (request) => request.path == '/v1/daily-lists/$yesterday/generate',
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('summary failure does not hide valid daily offers', (
+    tester,
+  ) async {
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/dashboard/summary',
+        ApiResult<Object?>.failure(ApiError.fromStatusCode(503)),
+      )
+      ..respondWith<Object?>(
+        '/v1/daily-lists/$today',
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[paper()],
+        }),
+      );
+    final repository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: metadata,
+      nowUtc: () => now,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TodayDashboardScreen(
+          repository: repository,
+          onTriageRequested: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Dashboard summary is unavailable.'), findsOneWidget);
+    expect(find.text('A Daily Research Offer'), findsOneWidget);
+  });
+}
