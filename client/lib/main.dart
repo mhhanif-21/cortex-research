@@ -1,6 +1,5 @@
-// Purpose: restore the production session before composing the Flutter app.
-// Boundary: incomplete build configuration starts signed out; it never falls
-// back to a non-production session or embeds provider credentials in the client.
+// Purpose: memulihkan sesi produksi sebelum menyusun aplikasi Flutter.
+// Konfigurasi build yang tidak lengkap dimulai dalam keadaan keluar; tidak pernah jatuh ke sesi non-produksi atau menyematkan kredensial penyedia di klien.
 
 import 'package:flutter/material.dart';
 
@@ -20,7 +19,6 @@ Future<void> main() async {
           const SessionState(isActive: false, isSetupComplete: false),
       initialPath: AppRoutes.today,
       productionRuntime: runtime,
-      enableLocalFallback: false,
       runtimeConfigurationError: config.validationError,
       loginGateMessage: runtime?.loginGateMessage,
     ),

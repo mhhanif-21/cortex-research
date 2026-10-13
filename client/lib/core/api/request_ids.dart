@@ -1,6 +1,5 @@
-// Purpose: generate protocol-safe correlation and idempotency identifiers.
-// Boundary: identifiers are opaque client metadata; they contain no user or
-// provider data and are safe to send to Core for tracing/deduplication.
+// Purpose: menghasilkan pengenal korelasi dan idempotensi yang aman protokol.
+// Pengenal bersifat opaque tanpa data pengguna atau penyedia, aman dikirim ke Core untuk pelacakan dan deduplikasi.
 
 import 'dart:math';
 
@@ -21,3 +20,12 @@ String newCorrelationId() {
 /// Returns a stable-enough opaque key for a client mutation.
 String newIdempotencyKey(String prefix) =>
     '$prefix-${newCorrelationId()}-${DateTime.now().microsecondsSinceEpoch}';
+
+/// Pola regex UUID kanonik yang dipakai parser, rute, dan validator klien.
+const String uuidPattern =
+    r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+
+final RegExp _uuidRegex = RegExp('^$uuidPattern\$');
+
+/// Memvalidasi string UUID kanonik yang dipakai seluruh klien.
+bool isUuidValue(String value) => _uuidRegex.hasMatch(value);

@@ -1,13 +1,12 @@
-// Purpose: bind the typed Core transport to the current Supabase session.
-// Security boundary: this decorator injects only a bearer access token and
-// retries one expired-session request after a refresh; provider credentials
-// and raw response payloads never cross into the feature layer.
+// Purpose: mengikat transport Core bertipe ke sesi Supabase saat ini.
+// Dekorator ini hanya menyuntikkan token akses bearer dan mengulang satu permintaan sesi kedaluwarsa setelah penyegaran; kredensial penyedia tidak pernah melintas ke lapisan fitur.
 
 import 'api_models.dart';
 import 'core_api_client.dart';
 import '../auth/supabase_auth.dart';
 
-class AuthenticatedCoreApiClient implements CoreApiClient, MultipartCoreApiClient {
+class AuthenticatedCoreApiClient
+    implements CoreApiClient, MultipartCoreApiClient {
   AuthenticatedCoreApiClient({
     required CoreApiClient delegate,
     required SupabaseAuthSessionManager session,

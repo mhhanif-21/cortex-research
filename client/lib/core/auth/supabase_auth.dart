@@ -1,14 +1,12 @@
-// Purpose: provide Supabase Auth password sign-in, session restoration, and
-// refresh without exposing auth credentials to feature/UI code.
-// Security boundary: access/refresh tokens are persisted only through the
-// platform secure-storage plugin; response bodies and provider errors are not
-// returned to the presentation layer.
+// Purpose: menyediakan sign-in kata sandi Supabase Auth, pemulihan sesi, dan penyegaran tanpa mengekspos kredensial auth ke kode fitur maupun UI.
+// Token akses/refresh hanya disimpan melalui plugin penyimpanan aman platform; badan respons dan galat penyedia tidak dikembalikan ke lapisan presentasi.
 
 import 'dart:async';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/http_core_api_client.dart';
+import '../api/json_codec.dart';
 
 class AuthSession {
   const AuthSession({
@@ -337,16 +335,11 @@ class SupabaseAuthSessionManager {
   }
 
   static Map<String, Object?> _objectMap(Object? value) {
-    if (value is! Map)
+    try {
+      return requireJsonObject(value);
+    } on FormatException {
       throw const AuthFailure(500, 'Authentication response is invalid.');
-    final result = <String, Object?>{};
-    for (final entry in value.entries) {
-      if (entry.key is! String) {
-        throw const AuthFailure(500, 'Authentication response is invalid.');
-      }
-      result[entry.key as String] = entry.value;
     }
-    return result;
   }
 
   static String? _string(Object? value) =>

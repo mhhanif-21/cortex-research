@@ -14,60 +14,66 @@ import 'package:cortex_research_client/features/onboarding/core_onboarding_repos
 import 'package:cortex_research_client/features/onboarding/onboarding_controller.dart';
 
 void main() {
-  test('existing usable session is ready only after Core profile check', () async {
-    final auth = SupabaseAuthSessionManager(
-      anonKey: 'test-anon-key',
-      transport: _QueueTransport(<CoreHttpResponse>[]),
-      store: MemoryAuthSessionStore()
-        ..session = AuthSession(
-          accessToken: 'test-access-token',
-          refreshToken: 'test-refresh-token',
-          expiresAtUtc: DateTime.now().toUtc().add(const Duration(hours: 1)),
-        ),
-    );
-    final client = _SequenceCoreClient(<ApiResult<Object?>>[
-      ApiResult<Object?>.success(<String, Object?>{'timezone': 'Asia/Jakarta'}),
-    ]);
-    expect(await auth.restore(), isTrue);
-    final repository = CoreOnboardingRepository(
-      auth: auth,
-      client: client,
-      metadataFactory: ({String? idempotencyKey}) =>
-          const ApiRequestMetadata(correlationId: 't16-session-ready'),
-    );
+  test(
+    'existing usable session is ready only after Core profile check',
+    () async {
+      final auth = SupabaseAuthSessionManager(
+        anonKey: 'test-anon-key',
+        transport: _QueueTransport(<CoreHttpResponse>[]),
+        store: MemoryAuthSessionStore()
+          ..session = AuthSession(
+            accessToken: 'test-access-token',
+            refreshToken: 'test-refresh-token',
+            expiresAtUtc: DateTime.now().toUtc().add(const Duration(hours: 1)),
+          ),
+      );
+      final client = _SequenceCoreClient(<ApiResult<Object?>>[
+        ApiResult<Object?>.success(<String, Object?>{
+          'timezone': 'Asia/Jakarta',
+        }),
+      ]);
+      expect(await auth.restore(), isTrue);
+      final repository = CoreOnboardingRepository(
+        auth: auth,
+        client: client,
+        metadataFactory: ({String? idempotencyKey}) =>
+            const ApiRequestMetadata(correlationId: 't16-session-ready'),
+      );
 
-    final result = await repository.restoreSession();
+      final result = await repository.restoreSession();
 
-    expect(result.kind, LoginResultKind.ready);
-    expect(client.queries.single.path, '/v1/settings');
-  });
+      expect(result.kind, LoginResultKind.ready);
+      expect(client.queries.single.path, '/v1/settings');
+    },
+  );
 
-  test('missing provisioned profile returns a deterministic safe state', () async {
-    final auth = SupabaseAuthSessionManager(
-      anonKey: 'test-anon-key',
-      transport: _QueueTransport(<CoreHttpResponse>[
-        _authResponse(),
-      ]),
-      store: MemoryAuthSessionStore(),
-    );
-    final client = _SequenceCoreClient(<ApiResult<Object?>>[
-      ApiResult<Object?>.failure(ApiError.fromStatusCode(403)),
-    ]);
-    final repository = CoreOnboardingRepository(
-      auth: auth,
-      client: client,
-      metadataFactory: ({String? idempotencyKey}) =>
-          const ApiRequestMetadata(correlationId: 't16-profile-missing'),
-    );
+  test(
+    'missing provisioned profile returns a deterministic safe state',
+    () async {
+      final auth = SupabaseAuthSessionManager(
+        anonKey: 'test-anon-key',
+        transport: _QueueTransport(<CoreHttpResponse>[_authResponse()]),
+        store: MemoryAuthSessionStore(),
+      );
+      final client = _SequenceCoreClient(<ApiResult<Object?>>[
+        ApiResult<Object?>.failure(ApiError.fromStatusCode(403)),
+      ]);
+      final repository = CoreOnboardingRepository(
+        auth: auth,
+        client: client,
+        metadataFactory: ({String? idempotencyKey}) =>
+            const ApiRequestMetadata(correlationId: 't16-profile-missing'),
+      );
 
-    final result = await repository.signIn(
-      email: 'test@example.invalid',
-      password: 'test-only-value',
-    );
+      final result = await repository.signIn(
+        email: 'test@example.invalid',
+        password: 'test-only-value',
+      );
 
-    expect(result.kind, LoginResultKind.profileNotProvisioned);
-    expect(result.safeMessage, contains('belum diprovisioning'));
-  });
+      expect(result.kind, LoginResultKind.profileNotProvisioned);
+      expect(result.safeMessage, contains('belum diprovisioning'));
+    },
+  );
 
   test('expired session opens the signed-out login state', () async {
     final auth = SupabaseAuthSessionManager(
@@ -79,7 +85,9 @@ void main() {
         ..session = AuthSession(
           accessToken: 'expired-access-token',
           refreshToken: 'test-refresh-token',
-          expiresAtUtc: DateTime.now().toUtc().subtract(const Duration(minutes: 1)),
+          expiresAtUtc: DateTime.now().toUtc().subtract(
+            const Duration(minutes: 1),
+          ),
         ),
     );
     final repository = CoreOnboardingRepository(
@@ -95,28 +103,32 @@ void main() {
     expect(auth.isSignedIn, isFalse);
   });
 
-  test('production login composition has no demo or fake auth binding', () async {
-    final app = await File('lib/app.dart').readAsString();
-    final runtime = await File(
-      'lib/core/runtime/production_client_runtime.dart',
-    ).readAsString();
-    final main = await File('lib/main.dart').readAsString();
-    final login = await File(
-      'lib/features/onboarding/onboarding_controller.dart',
-    ).readAsString();
-    final screen = await File(
-      'lib/features/onboarding/onboarding_screen.dart',
-    ).readAsString();
-    final source = <String>[app, runtime, main, login, screen].join('\n');
+  test(
+    'production login composition has no demo or fake auth binding',
+    () async {
+      final app = await File('lib/app.dart').readAsString();
+      final runtime = await File(
+        'lib/core/runtime/production_client_runtime.dart',
+      ).readAsString();
+      final main = await File('lib/main.dart').readAsString();
+      final login = await File(
+        'lib/features/onboarding/onboarding_controller.dart',
+      ).readAsString();
+      final screen = await File(
+        'lib/features/onboarding/onboarding_screen.dart',
+      ).readAsString();
+      final source = <String>[app, runtime, main, login, screen].join('\n');
 
-    expect(runtime, contains('FlutterSecureAuthSessionStore'));
-    expect(runtime, contains('CoreOnboardingRepository'));
-    expect(main, contains('enableLocalFallback: false'));
-    expect(app, contains('widget.productionRuntime?.onboardingRepository'));
-    expect(source, isNot(contains('FakeOnboardingRepository')));
-    expect(source, isNot(contains('owner@example.com')));
-    expect(source, isNot(contains('password123')));
-  });
+      expect(runtime, contains('FlutterSecureAuthSessionStore'));
+      expect(runtime, contains('CoreOnboardingRepository'));
+      expect(main, isNot(contains('enableLocalFallback')));
+      expect(main, contains('productionRuntime: runtime'));
+      expect(app, contains('widget.productionRuntime?.onboardingRepository'));
+      expect(source, isNot(contains('FakeOnboardingRepository')));
+      expect(source, isNot(contains('owner@example.com')));
+      expect(source, isNot(contains('password123')));
+    },
+  );
 }
 
 CoreHttpResponse _authResponse() {

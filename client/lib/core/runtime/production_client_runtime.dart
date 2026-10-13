@@ -1,7 +1,5 @@
-// Purpose: compose the production mobile runtime from the authenticated Core
-// API and the feature repositories used by the app shell.
-// Boundary: this composition owns transport/session wiring; feature screens
-// receive only typed repositories and never provider credentials.
+// Purpose: menyusun runtime mobile produksi dari Core API terautentikasi dan repositori fitur yang dipakai shell aplikasi.
+// Komposisi ini memiliki pengkabelan transport/sesi; layar fitur hanya menerima repositori bertipe tanpa kredensial penyedia.
 
 import '../api/api_models.dart';
 import '../api/authenticated_core_api_client.dart';

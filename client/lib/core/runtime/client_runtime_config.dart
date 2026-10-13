@@ -1,6 +1,5 @@
-// Purpose: validate non-secret Flutter build configuration at the production
-// bootstrap boundary. Secrets for Core, Worker, and providers are never read
-// by the client; the Supabase anon key is a public client identifier.
+// Purpose: memvalidasi konfigurasi build Flutter non-rahasia pada batas bootstrap produksi.
+// Rahasia untuk Core, Worker, dan penyedia tidak pernah dibaca klien; kunci anon Supabase adalah pengenal klien publik.
 
 class ClientRuntimeConfig {
   const ClientRuntimeConfig({
@@ -49,7 +48,8 @@ class ClientRuntimeConfig {
     if (!const <String>{'local', 'test', 'production'}.contains(mode)) {
       return 'CLIENT_RUNTIME_MODE tidak valid.';
     }
-    if (mode == 'production' && _isForbiddenProductionBinding(repositoryBinding)) {
+    if (mode == 'production' &&
+        _isForbiddenProductionBinding(repositoryBinding)) {
       return 'CLIENT_REPOSITORY_BINDING tidak boleh memakai mock/fake/in-memory di production.';
     }
     if (!hasCoreConfiguration) {

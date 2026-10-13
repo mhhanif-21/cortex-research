@@ -1,6 +1,5 @@
-// Purpose: expose the Core API boundary consumed by all mobile screens.
-// Boundary: implementations may use REST or deterministic fixtures, but the
-// presentation layer only sees typed requests and [ApiResult] outcomes.
+// Purpose: membuka batas Core API yang dikonsumsi seluruh layar mobile.
+// Implementasi boleh memakai REST atau fixture deterministik, tetapi lapisan presentasi hanya melihat permintaan bertipe dan hasil ApiResult.
 
 import 'api_models.dart';
 

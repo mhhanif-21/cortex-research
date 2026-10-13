@@ -1,12 +1,13 @@
 // Purpose: regression coverage for the T03 production composition seams.
 // Scope: auth persistence/refresh, bearer retry, Core DTO mapping, and guards.
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/api/authenticated_core_api_client.dart';
 import 'package:cortex_research_client/core/api/core_api_client.dart';
-import 'package:cortex_research_client/core/api/fake_core_api_client.dart';
+import 'support/fake_core_api_client.dart';
 import 'package:cortex_research_client/core/api/http_core_api_client.dart';
 import 'package:cortex_research_client/core/auth/supabase_auth.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
@@ -148,6 +149,47 @@ void main() {
   });
 
   test(
+    'Core Today falls back to English abstract when translation is unavailable',
+    () async {
+      final client = FakeCoreApiClient();
+      client.respondWith<Object?>(
+        '/v1/daily-lists/2026-08-28',
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[
+            <String, Object?>{
+              'id': '11111111-1111-1111-1111-111111111111',
+              'title': 'A paper',
+              'authors': <String>['A. Author'],
+              'arxiv_id': '2501.00001',
+              'abstract_en': 'Original English abstract.',
+              'abstract_id': 'Terjemahan lama yang tidak dipakai.',
+              'translation_status': 'translation_unavailable',
+              'status': 'PENDING_TRIAGE',
+            },
+          ],
+        }),
+      );
+      final repository = CoreTodayRepository(
+        client: client,
+        metadataFactory: ({String? idempotencyKey}) =>
+            const ApiRequestMetadata(correlationId: 'corr-today'),
+      );
+
+      final result = await repository.refresh(targetDate: '2026-08-28');
+
+      expect(result.isSuccess, isTrue);
+      expect(
+        result.value?.papers.single.abstractSnippet,
+        'Original English abstract.',
+      );
+      expect(
+        result.value?.papers.single.translationStatus,
+        'translation_unavailable',
+      );
+    },
+  );
+
+  test(
     'Core triage uses the legacy idempotency header and typed command',
     () async {
       final client = FakeCoreApiClient();
@@ -207,11 +249,12 @@ void main() {
           const ApiRequestMetadata(correlationId: 'corr-library'),
     );
 
-    final result = await repository.refresh();
+    final result = await repository.fetchPage();
 
     expect(result.syncState.name, 'synced');
     expect(result.reports.single.title, 'Committed report');
     expect(result.reports.single.summary, 'Ringkasan aman.');
+    expect(result.nextCursor, isNull);
   });
 
   test('runtime config accepts HTTPS and local development HTTP only', () {
@@ -270,13 +313,16 @@ void main() {
       const CortexResearchApp(
         session: SessionState(isActive: false, isSetupComplete: false),
         initialPath: AppRoutes.today,
-        enableLocalFallback: false,
         runtimeConfigurationError: 'CORE_API_BASE_URL belum dikonfigurasi.',
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Konfigurasi production belum siap'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('production-config-unavailable')),
+      findsOneWidget,
+    );
+    expect(find.text('CORE_API_BASE_URL belum dikonfigurasi.'), findsOneWidget);
     expect(
       find.text('Demo lokal: owner@example.com / password123'),
       findsNothing,

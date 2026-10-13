@@ -1,6 +1,5 @@
-// Purpose: provide the production Android transport for the typed Core API.
-// Security boundary: only request metadata and JSON bodies cross this layer;
-// raw response bodies and socket details never reach presentation code.
+// Purpose: menyediakan transport Android produksi untuk Core API bertipe.
+// Hanya metadata permintaan dan badan JSON yang melintasi lapisan ini; badan respons mentah dan detail soket tidak pernah mencapai kode presentasi.
 
 import 'dart:async';
 import 'dart:convert';
@@ -51,9 +50,10 @@ class IoCoreHttpTransport implements CoreHttpTransport {
     HttpClient? client,
     Duration connectionTimeout = const Duration(seconds: 15),
     Duration requestTimeout = const Duration(seconds: 30),
-  })  : _baseUri = baseUri,
-        _client = (client ?? HttpClient())..connectionTimeout = connectionTimeout,
-        _requestTimeout = requestTimeout;
+  }) : _baseUri = baseUri,
+       _client = (client ?? HttpClient())
+         ..connectionTimeout = connectionTimeout,
+       _requestTimeout = requestTimeout;
 
   final Uri _baseUri;
   final HttpClient _client;
@@ -75,7 +75,10 @@ class IoCoreHttpTransport implements CoreHttpTransport {
       outbound.write(jsonEncode(request.body));
     }
     final inbound = await outbound.close().timeout(_requestTimeout);
-    final text = await utf8.decoder.bind(inbound).join().timeout(_requestTimeout);
+    final text = await utf8.decoder
+        .bind(inbound)
+        .join()
+        .timeout(_requestTimeout);
     Object? decoded;
     if (text.trim().isNotEmpty) {
       try {
@@ -102,7 +105,9 @@ class IoCoreHttpTransport implements CoreHttpTransport {
     void writeText(String value) => outbound.add(utf8.encode(value));
     for (final entry in body.fields.entries) {
       writeText('--$boundary\r\n');
-      writeText('Content-Disposition: form-data; name="${_safePartName(entry.key)}"\r\n\r\n');
+      writeText(
+        'Content-Disposition: form-data; name="${_safePartName(entry.key)}"\r\n\r\n',
+      );
       writeText(entry.value);
       writeText('\r\n');
     }
@@ -168,8 +173,8 @@ class HttpCoreApiClient implements CoreApiClient, MultipartCoreApiClient {
             response.statusCode,
             serverMessage:
                 (response.statusCode == 400 || response.statusCode == 422)
-                    ? _extractServerMessage(response.body)
-                    : null,
+                ? _extractServerMessage(response.body)
+                : null,
           ),
         );
       }

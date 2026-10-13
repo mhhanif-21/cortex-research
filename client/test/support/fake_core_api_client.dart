@@ -1,9 +1,8 @@
-// Purpose: provide deterministic API behavior for widget/unit tests and local
-// screen development before a physical backend is connected.
-// Boundary: this fake records metadata but never calls a provider or database.
+// Fake Core API client untuk pengujian; tidak dikompilasi ke paket produksi.
+// Boundary: mencatat metadata permintaan tetapi tidak pernah memanggil provider.
 
-import 'api_models.dart';
-import 'core_api_client.dart';
+import 'package:cortex_research_client/core/api/api_models.dart';
+import 'package:cortex_research_client/core/api/core_api_client.dart';
 
 class RecordedRequest {
   const RecordedRequest({
@@ -21,7 +20,8 @@ class RecordedRequest {
 
 class FakeCoreApiClient implements CoreApiClient {
   final List<RecordedRequest> requests = <RecordedRequest>[];
-  final Map<String, ApiResult<Object?>> responses = <String, ApiResult<Object?>>{};
+  final Map<String, ApiResult<Object?>> responses =
+      <String, ApiResult<Object?>>{};
 
   void respondWith<T>(String path, ApiResult<T> result) {
     responses[path] = result as ApiResult<Object?>;
@@ -43,7 +43,7 @@ class FakeCoreApiClient implements CoreApiClient {
   Future<ApiResult<T>> send<T>(ApiCommand<T> command) async {
     requests.add(
       RecordedRequest(
-        method: 'POST',
+        method: command.method,
         path: command.path,
         headers: command.metadata.toHeaders(),
         body: command.body,

@@ -26,7 +26,11 @@ void main() {
     ).readAsStringSync();
     final mainSource = File('lib/main.dart').readAsStringSync();
 
-    expect(runtimeSource, isNot(contains('InMemoryReaderPreferencesRepository')));
-    expect(mainSource, contains('enableLocalFallback: false'));
+    expect(
+      runtimeSource,
+      isNot(contains('InMemoryReaderPreferencesRepository')),
+    );
+    expect(mainSource, isNot(contains('enableLocalFallback')));
+    expect(mainSource, contains('productionRuntime: runtime'));
   });
 }

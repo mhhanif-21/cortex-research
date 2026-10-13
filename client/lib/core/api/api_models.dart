@@ -1,6 +1,5 @@
-// Purpose: define the transport-neutral request, result, and safe error models.
-// Boundary: this layer carries metadata and typed outcomes; it never exposes raw
-// transport exceptions or provider payloads to presentation code.
+// Purpose: mendefinisikan model permintaan, hasil, dan galat aman yang netral transport.
+// Lapisan ini hanya membawa metadata dan hasil bertipe, tanpa mengekspos pengecualian transport atau muatan penyedia ke lapisan presentasi.
 
 /// Metadata attached to every Core API request.
 ///
@@ -169,8 +168,8 @@ class ApiError {
     if (statusCode == 422 || statusCode == 400) {
       final effectiveMessage =
           (serverMessage != null && serverMessage.trim().isNotEmpty)
-              ? serverMessage.trim()
-              : null;
+          ? serverMessage.trim()
+          : null;
       return ApiError(
         kind: ApiErrorKind.validation,
         statusCode: 422,

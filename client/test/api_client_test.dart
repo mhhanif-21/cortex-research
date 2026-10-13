@@ -3,7 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cortex_research_client/core/api/api_models.dart';
-import 'package:cortex_research_client/core/api/fake_core_api_client.dart';
+import 'support/fake_core_api_client.dart';
 
 void main() {
   test(
@@ -58,7 +58,10 @@ void main() {
 
       expect(result.isSuccess, isFalse);
       expect(result.error?.kind, ApiErrorKind.conflict);
-      expect(result.error?.message, 'Permintaan bertentangan dengan data yang lebih baru.');
+      expect(
+        result.error?.message,
+        'Permintaan bertentangan dengan data yang lebih baru.',
+      );
     },
   );
 }
