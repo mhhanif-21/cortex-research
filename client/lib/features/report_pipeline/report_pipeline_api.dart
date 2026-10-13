@@ -1,11 +1,11 @@
-// Purpose: adapt stable Batch 6 Core endpoints to safe, versioned client DTOs.
-// Security boundary: only allowlisted v2 fields are decoded; malformed or
-// unexpected payloads become a generic safe error rather than UI data.
+// Purpose: mengadaptasi endpoint Core Batch 6 yang stabil ke DTO klien aman berversi.
+// Hanya field v2 yang diizinkan yang didekode; muatan cacat atau tak terduga menjadi galat aman generik alih-alih data UI.
 
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
+import '../../core/api/json_codec.dart';
+import '../../core/api/request_ids.dart';
 import 'report_pipeline_models.dart';
-part 'report_pipeline_fake.dart';
 
 typedef ReportRequestMetadataFactory =
     ApiRequestMetadata Function({String? idempotencyKey});
@@ -53,10 +53,18 @@ abstract interface class ReportLibraryApi {
   });
 }
 
+abstract interface class ReportFormatsApi {
+  Future<ApiResult<ReportFormats>> listFormatsForPaper({
+    required String paperId,
+    required ApiRequestMetadata metadata,
+  });
+}
+
 class ReportLibraryQuery {
   const ReportLibraryQuery({
     this.keyword,
     this.category,
+    this.relevanceTag,
     this.contributionType,
     this.minimumRating,
     this.generatedFrom,
@@ -65,13 +73,15 @@ class ReportLibraryQuery {
 
   final String? keyword;
   final String? category;
+  final String? relevanceTag;
   final String? contributionType;
   final int? minimumRating;
   final DateTime? generatedFrom;
   final DateTime? generatedTo;
 }
 
-class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
+class CoreReportPipelineApi
+    implements ReportPipelineApi, ReportLibraryApi, ReportFormatsApi {
   CoreReportPipelineApi({required CoreApiClient client}) : _client = client;
 
   final CoreApiClient _client;
@@ -82,7 +92,7 @@ class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     required ApiRequestMetadata metadata,
     String? pipelineVersion,
   }) async {
-    if (!_isUuid(paperId) ||
+    if (!isUuidValue(paperId) ||
         (pipelineVersion != null &&
             !supportedPipelineVersions.contains(pipelineVersion)) ||
         !_hasValidIdempotencyKey(metadata.idempotencyKey)) {
@@ -108,7 +118,7 @@ class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     required String jobId,
     required ApiRequestMetadata metadata,
   }) async {
-    if (!_isUuid(jobId)) return _validationFailure<ReportGenerationState>();
+    if (!isUuidValue(jobId)) return _validationFailure<ReportGenerationState>();
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(path: '/v1/reports/jobs/$jobId', metadata: metadata),
     );
@@ -120,7 +130,7 @@ class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     required String jobId,
     required ApiRequestMetadata metadata,
   }) async {
-    if (!_isUuid(jobId)) return _validationFailure<ReportGenerationState>();
+    if (!isUuidValue(jobId)) return _validationFailure<ReportGenerationState>();
     final result = await _client.send<Object?>(
       ApiCommand<Object?>(
         method: 'POST',
@@ -136,11 +146,26 @@ class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     required String reportId,
     required ApiRequestMetadata metadata,
   }) async {
-    if (!_isUuid(reportId)) return _validationFailure<ReportArtifactRead>();
+    if (!isUuidValue(reportId)) return _validationFailure<ReportArtifactRead>();
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(path: '/v1/reports/$reportId', metadata: metadata),
     );
     return _decode(result, _reportFromJson);
+  }
+
+  @override
+  Future<ApiResult<ReportFormats>> listFormatsForPaper({
+    required String paperId,
+    required ApiRequestMetadata metadata,
+  }) async {
+    if (!isUuidValue(paperId)) return _validationFailure<ReportFormats>();
+    final result = await _client.fetch<Object?>(
+      ApiQuery<Object?>(
+        path: '/v1/papers/$paperId/report-formats',
+        metadata: metadata,
+      ),
+    );
+    return _decode(result, _reportFormatsFromJson);
   }
 
   @override
@@ -160,6 +185,7 @@ class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     _putText(queryParameters, 'keyword', query.keyword);
     _putText(queryParameters, 'category', query.category);
     _putText(queryParameters, 'contribution_type', query.contributionType);
+    _putText(queryParameters, 'relevance_tag', query.relevanceTag);
     if (query.minimumRating != null) {
       if (query.minimumRating! < 1 || query.minimumRating! > 10) {
         return _validationFailure<ReportLibraryPage>();
@@ -181,19 +207,20 @@ class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     required int rating,
     required ApiRequestMetadata metadata,
   }) async {
-    if (!_isUuid(reportId) || rating < 1 || rating > 10) {
+    if (!isUuidValue(reportId) || rating < 1 || rating > 10) {
       return _validationFailure<int>();
     }
     final result = await _client.send<Object?>(
       ApiCommand<Object?>(
         method: 'PUT',
-        path: '/v1/reports/$reportId/rating?score=$rating',
+        path: '/v1/reports/$reportId/rating',
         metadata: metadata,
+        body: <String, Object?>{'score': rating},
       ),
     );
     if (!result.isSuccess) return ApiResult<int>.failure(result.error!);
     try {
-      final value = _objectMap(result.value);
+      final value = requireJsonObject(result.value);
       final score = value['score'];
       if (score is! int || score != rating) throw const FormatException();
       return ApiResult<int>.success(score);
@@ -207,7 +234,7 @@ class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     required String reportId,
     required ApiRequestMetadata metadata,
   }) async {
-    if (!_isUuid(reportId)) return _validationFailure<void>();
+    if (!isUuidValue(reportId)) return _validationFailure<void>();
     final result = await _client.send<Object?>(
       ApiCommand<Object?>(
         method: 'DELETE',
@@ -226,7 +253,7 @@ class CoreReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
   ) {
     if (!result.isSuccess) return ApiResult<T>.failure(result.error!);
     try {
-      return ApiResult<T>.success(decoder(_objectMap(result.value)));
+      return ApiResult<T>.success(decoder(requireJsonObject(result.value)));
     } on FormatException {
       return ApiResult<T>.failure(ApiError.fromStatusCode(500));
     }
@@ -237,39 +264,45 @@ ApiResult<T> _validationFailure<T>() =>
     ApiResult<T>.failure(ApiError.fromStatusCode(422));
 
 ReportGenerationSubmission _submissionFromJson(Map<String, Object?> value) {
-  final pipelineVersion = _requiredString(value, 'pipeline_version');
+  final pipelineVersion = requireJsonString(value, 'pipeline_version');
   if (!supportedPipelineVersions.contains(pipelineVersion)) {
     throw const FormatException();
   }
   return ReportGenerationSubmission(
-    jobId: _uuid(value, 'job_id'),
-    paperId: _uuid(value, 'paper_id'),
+    jobId: requireJsonUuid(value, 'job_id'),
+    paperId: requireJsonUuid(value, 'paper_id'),
     pipelineVersion: pipelineVersion,
     status: _status(value),
   );
 }
 
 ReportGenerationState _statusFromJson(Map<String, Object?> value) {
-  final pipelineVersion = _requiredString(value, 'pipeline_version');
+  final pipelineVersion = requireJsonString(value, 'pipeline_version');
   if (!supportedPipelineVersions.contains(pipelineVersion)) {
     throw const FormatException();
   }
-  final reportId = _optionalUuid(value, 'report_id');
-  final failureCode = _optionalString(value, 'failure_code');
-  final nextAttemptAt = _optionalTimestamp(value, 'next_attempt_at');
-  final attemptsToday = value['attempts_today'] is int ? value['attempts_today'] as int : null;
-  final maxAttemptsPerDay = value['max_attempts_per_day'] is int ? value['max_attempts_per_day'] as int : null;
-  final canRetryNow = value['can_retry_now'] is bool ? value['can_retry_now'] as bool : null;
-  final errorReason = _optionalString(value, 'error_reason');
-  final paperTitle = _optionalString(value, 'paper_title');
+  final reportId = requireJsonUuidOrNull(value, 'report_id');
+  final failureCode = requireJsonNullableString(value, 'failure_code');
+  final nextAttemptAt = readJsonDateTimeUtc(value, 'next_attempt_at');
+  final attemptsToday = value['attempts_today'] is int
+      ? value['attempts_today'] as int
+      : null;
+  final maxAttemptsPerDay = value['max_attempts_per_day'] is int
+      ? value['max_attempts_per_day'] as int
+      : null;
+  final canRetryNow = value['can_retry_now'] is bool
+      ? value['can_retry_now'] as bool
+      : null;
+  final errorReason = requireJsonNullableString(value, 'error_reason');
+  final paperTitle = requireJsonNullableString(value, 'paper_title');
   final rawAuthors = value['paper_authors'];
   final paperAuthors = rawAuthors is List
       ? rawAuthors.map((e) => e.toString()).toList(growable: false)
       : const <String>[];
 
   return ReportGenerationState(
-    jobId: _uuid(value, 'job_id'),
-    paperId: _uuid(value, 'paper_id'),
+    jobId: requireJsonUuid(value, 'job_id'),
+    paperId: requireJsonUuid(value, 'paper_id'),
     pipelineVersion: pipelineVersion,
     status: _status(value),
     reportId: reportId,
@@ -279,66 +312,95 @@ ReportGenerationState _statusFromJson(Map<String, Object?> value) {
     maxAttemptsPerDay: maxAttemptsPerDay,
     canRetryNow: canRetryNow,
     errorReason: errorReason,
-    updatedAt: _timestamp(value, 'updated_at'),
+    updatedAt: requireJsonDateTimeUtc(value, 'updated_at'),
     paperTitle: paperTitle,
     paperAuthors: paperAuthors,
   );
 }
 
 ReportArtifactRead _reportFromJson(Map<String, Object?> value) {
-  final pipelineVersion = _requiredString(value, 'pipeline_version');
+  final pipelineVersion = requireJsonString(value, 'pipeline_version');
   if (!supportedPipelineVersions.contains(pipelineVersion)) {
     throw const FormatException();
   }
-  final hash = _optionalString(value, 'rendered_html_hash');
+  final hash = requireJsonNullableString(value, 'rendered_html_hash');
   if (hash != null && !RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(hash)) {
     throw const FormatException();
   }
   return ReportArtifactRead(
-    reportId: _uuid(value, 'report_id'),
-    paperId: _uuid(value, 'paper_id'),
+    reportId: requireJsonUuid(value, 'report_id'),
+    paperId: requireJsonUuid(value, 'paper_id'),
     pipelineVersion: pipelineVersion,
     formatLabel:
-        _optionalString(value, 'format_label') ?? reportFormatLabels[pipelineVersion],
-    markdownContent: _requiredString(value, 'markdown_content'),
-    htmlContent: _optionalString(value, 'html_content'),
+        requireJsonNullableString(value, 'format_label') ??
+        reportFormatLabels[pipelineVersion],
+    markdownContent: requireJsonString(value, 'markdown_content'),
+    htmlContent: requireJsonNullableString(value, 'html_content'),
     renderedHtmlHash: hash,
     signal: value['signal'] is Map
-        ? _objectMap(value['signal'])
+        ? requireJsonObject(value['signal'])
         : const <String, Object?>{},
-    generatedAt: _timestamp(value, 'generated_at'),
+    rating:
+        value['rating'] is int &&
+            (value['rating'] as int) >= 1 &&
+            (value['rating'] as int) <= 10
+        ? value['rating'] as int
+        : null,
+    generatedAt: requireJsonDateTimeUtc(value, 'generated_at'),
   );
+}
+
+ReportFormats _reportFormatsFromJson(Map<String, Object?> value) {
+  final rawItems = value['items'];
+  if (rawItems is! List) throw const FormatException();
+  final items = rawItems
+      .map((raw) {
+        final item = requireJsonObject(raw);
+        final pipelineVersion = requireJsonString(item, 'pipeline_version');
+        if (!supportedPipelineVersions.contains(pipelineVersion)) {
+          throw const FormatException();
+        }
+        return ReportFormatItem(
+          reportId: requireJsonUuid(item, 'report_id'),
+          pipelineVersion: pipelineVersion,
+          formatLabel: requireJsonString(item, 'format_label'),
+          generatedAt: requireJsonDateTimeUtc(item, 'generated_at'),
+        );
+      })
+      .toList(growable: false);
+  return ReportFormats(items: items);
 }
 
 ReportLibraryPage _libraryPageFromJson(Map<String, Object?> value) {
   final rawItems = value['items'];
   if (rawItems is! List) throw const FormatException();
   final items = rawItems
-      .map((item) => _libraryItemFromJson(_objectMap(item)))
+      .map((item) => _libraryItemFromJson(requireJsonObject(item)))
       .toList(growable: false);
   return ReportLibraryPage(
     items: items,
-    nextCursor: _optionalString(value, 'next_cursor'),
+    nextCursor: requireJsonNullableString(value, 'next_cursor'),
   );
 }
 
 ReportLibraryItem _libraryItemFromJson(Map<String, Object?> value) {
   final signalRefs = value['signal_refs'];
   return ReportLibraryItem(
-    reportId: _uuid(value, 'id'),
-    paperId: _uuid(value, 'paper_id'),
-    status: _requiredString(value, 'status'),
-    markdownContent: _requiredString(value, 'content_markdown'),
+    reportId: requireJsonUuid(value, 'id'),
+    paperId: requireJsonUuid(value, 'paper_id'),
+    status: requireJsonString(value, 'status'),
+    markdownContent: requireJsonString(value, 'content_markdown'),
+    pipelineVersion: requireJsonNullableString(value, 'pipeline_version'),
     signalRefs: signalRefs is List
         ? signalRefs.map((item) => '$item').toList(growable: false)
         : const <String>[],
-    generatedAt: _timestamp(value, 'generated_at'),
+    generatedAt: requireJsonDateTimeUtc(value, 'generated_at'),
     version: value['version'] is int ? value['version'] as int : 1,
-    title: _optionalString(value, 'title'),
-    authors: _stringList(value, 'authors'),
-    categories: _stringList(value, 'categories'),
-    relevanceTags: _stringList(value, 'relevance_tags'),
-    contributionTypes: _stringList(value, 'contribution_types'),
+    title: requireJsonNullableString(value, 'title'),
+    authors: jsonStringList(value['authors']),
+    categories: jsonStringList(value['categories']),
+    relevanceTags: jsonStringList(value['relevance_tags']),
+    contributionTypes: jsonStringList(value['contribution_types']),
     rating: value['rating'] is int ? value['rating'] as int : null,
   );
 }
@@ -352,66 +414,8 @@ void _putTimestamp(Map<String, String> values, String key, DateTime? value) {
   if (value != null) values[key] = value.toUtc().toIso8601String();
 }
 
-Map<String, Object?> _objectMap(Object? value) {
-  if (value is! Map) throw const FormatException();
-  return value.map((key, mapValue) => MapEntry('$key', mapValue));
-}
-
-List<String> _stringList(Map<String, Object?> value, String key) {
-  final raw = value[key];
-  if (raw is! List) return const <String>[];
-  return raw
-      .map((item) => '$item'.trim())
-      .where((item) => item.isNotEmpty)
-      .toList(growable: false);
-}
-
-String _requiredString(Map<String, Object?> value, String key) {
-  final valueAtKey = value[key];
-  if (valueAtKey is! String || valueAtKey.trim().isEmpty) {
-    throw const FormatException();
-  }
-  return valueAtKey.trim();
-}
-
-String? _optionalString(Map<String, Object?> value, String key) {
-  final valueAtKey = value[key];
-  if (valueAtKey == null) return null;
-  if (valueAtKey is! String) throw const FormatException();
-  final trimmed = valueAtKey.trim();
-  return trimmed.isEmpty ? null : trimmed;
-}
-
-String _uuid(Map<String, Object?> value, String key) {
-  final result = _requiredString(value, key);
-  if (!_isUuid(result)) throw const FormatException();
-  return result;
-}
-
-String? _optionalUuid(Map<String, Object?> value, String key) {
-  final valueAtKey = value[key];
-  if (valueAtKey == null) return null;
-  if (valueAtKey is! String || !_isUuid(valueAtKey))
-    throw const FormatException();
-  return valueAtKey;
-}
-
-DateTime _timestamp(Map<String, Object?> value, String key) {
-  final timestamp = DateTime.tryParse(_requiredString(value, key));
-  if (timestamp == null) throw const FormatException();
-  return timestamp.toUtc();
-}
-
-DateTime? _optionalTimestamp(Map<String, Object?> value, String key) {
-  final valueAtKey = value[key];
-  if (valueAtKey == null) return null;
-  if (valueAtKey is! String) return null;
-  final timestamp = DateTime.tryParse(valueAtKey);
-  return timestamp?.toUtc();
-}
-
 ReportGenerationStatus _status(Map<String, Object?> value) {
-  final raw = _requiredString(value, 'status').toLowerCase();
+  final raw = requireJsonString(value, 'status').toLowerCase();
   return switch (raw) {
     'queued' => ReportGenerationStatus.queued,
     'running' => ReportGenerationStatus.running,
@@ -424,7 +428,3 @@ ReportGenerationStatus _status(Map<String, Object?> value) {
 
 bool _hasValidIdempotencyKey(String? value) =>
     value != null && value.trim().length >= 16 && value.trim().length <= 128;
-
-bool _isUuid(String value) => RegExp(
-  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
-).hasMatch(value);

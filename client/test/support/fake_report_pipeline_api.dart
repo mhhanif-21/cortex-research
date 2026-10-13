@@ -1,6 +1,8 @@
-// Bagian dari report_pipeline_api.dart: tiruan API pipeline laporan di memori.
+// Fake API pipeline laporan untuk pengujian; tidak dikompilasi ke paket produksi.
 
-part of 'report_pipeline_api.dart';
+import 'package:cortex_research_client/core/api/api_models.dart';
+import 'package:cortex_research_client/features/report_pipeline/report_pipeline_api.dart';
+import 'package:cortex_research_client/features/report_pipeline/report_pipeline_models.dart';
 
 class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
   FakeReportPipelineApi({
@@ -9,6 +11,7 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     this.retryHandler,
     this.reportHandler,
     this.libraryHandler,
+    this.rateHandler,
   });
 
   final Future<ApiResult<ReportGenerationSubmission>> Function(
@@ -37,6 +40,12 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     int pageSize,
   )?
   libraryHandler;
+  final Future<ApiResult<int>> Function(
+    String reportId,
+    int rating,
+    ApiRequestMetadata metadata,
+  )?
+  rateHandler;
 
   final List<String> submittedPaperIds = <String>[];
   final List<String> submittedPipelineVersions = <String>[];
@@ -44,6 +53,9 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
   final List<String> retriedJobIds = <String>[];
   final List<String> readReportIds = <String>[];
   final List<String?> listedCursors = <String?>[];
+  final List<ReportLibraryQuery> listedQueries = <ReportLibraryQuery>[];
+  final List<String> ratedReportIds = <String>[];
+  final List<int> ratedScores = <int>[];
 
   @override
   Future<ApiResult<ReportGenerationSubmission>> submit({
@@ -101,6 +113,7 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     ReportLibraryQuery query = const ReportLibraryQuery(),
   }) async {
     listedCursors.add(cursor);
+    listedQueries.add(query);
     if (libraryHandler != null) {
       return libraryHandler!(metadata, cursor, pageSize);
     }
@@ -112,7 +125,12 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     required String reportId,
     required int rating,
     required ApiRequestMetadata metadata,
-  }) async => ApiResult<int>.failure(ApiError.fromStatusCode(503));
+  }) async {
+    ratedReportIds.add(reportId);
+    ratedScores.add(rating);
+    if (rateHandler != null) return rateHandler!(reportId, rating, metadata);
+    return ApiResult<int>.success(rating);
+  }
 
   @override
   Future<ApiResult<void>> deleteReport({

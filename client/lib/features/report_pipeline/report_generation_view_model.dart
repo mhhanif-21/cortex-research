@@ -1,9 +1,9 @@
-// Purpose: submit and poll one immutable v2 report-generation job.
-// Boundary: the view model never retries a mutation with a new idempotency key
-// and it never exposes provider failure details beyond Core's safe code.
+// Purpose: mengirim dan melakukan polling satu job generasi laporan v2 yang immutable.
+// View model tidak pernah mengulang mutasi dengan kunci idempotensi baru dan tidak mengekspos detail kegagalan penyedia di luar kode aman Core.
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/utils/date_time.dart';
 import 'report_pipeline_api.dart';
 import 'report_pipeline_models.dart';
 
@@ -21,7 +21,7 @@ enum ReportGenerationViewStatus {
 class ReportGenerationViewState {
   const ReportGenerationViewState({
     this.status = ReportGenerationViewStatus.ready,
-    this.message = 'Siap membuat laporan.',
+    this.message = 'Ready to generate a report.',
     this.job,
     this.isRefreshing = false,
     this.lastRefreshedAt,
@@ -46,8 +46,7 @@ class ReportGenerationViewState {
       status == ReportGenerationViewStatus.retryable &&
       job?.canRetryNow == true;
 
-  bool get canRegenerate =>
-      status == ReportGenerationViewStatus.failed;
+  bool get canRegenerate => status == ReportGenerationViewStatus.failed;
 }
 
 typedef ReportIdempotencyKeyFactory = String Function();
@@ -74,10 +73,9 @@ class ReportGenerationViewModel extends ChangeNotifier {
   String? _idempotencyKey;
   bool _isPolling = false;
 
-  String get _formatLabel =>
-      pipelineVersion == null
-          ? 'format default'
-          : (reportFormatLabels[pipelineVersion] ?? pipelineVersion!);
+  String get _formatLabel => pipelineVersion == null
+      ? 'default format'
+      : (reportFormatLabels[pipelineVersion] ?? pipelineVersion!);
 
   Future<void> submit() async {
     if (state.status == ReportGenerationViewStatus.submitting ||
@@ -87,7 +85,7 @@ class ReportGenerationViewModel extends ChangeNotifier {
     _set(
       ReportGenerationViewState(
         status: ReportGenerationViewStatus.submitting,
-        message: 'Mengirim permintaan laporan $_formatLabel...',
+        message: 'Submitting the $_formatLabel report request...',
         job: state.job,
         lastRefreshedAt: state.lastRefreshedAt,
       ),
@@ -113,13 +111,12 @@ class ReportGenerationViewModel extends ChangeNotifier {
     _set(
       ReportGenerationViewState(
         status: _viewStatus(submission.status),
-        message: 'Job report telah diterima. Status dapat diperbarui.',
+        message: 'The report job was accepted. Its status can be refreshed.',
         job: ReportGenerationState(
           jobId: submission.jobId,
           paperId: submission.paperId,
           pipelineVersion: submission.pipelineVersion,
           status: submission.status,
-          updatedAt: DateTime.now().toUtc(),
         ),
         lastRefreshedAt: DateTime.now(),
       ),
@@ -131,7 +128,7 @@ class ReportGenerationViewModel extends ChangeNotifier {
     _idempotencyKey = _idempotencyKeyFactory();
     state = const ReportGenerationViewState(
       status: ReportGenerationViewStatus.ready,
-      message: 'Memulai ulang pembuatan report...',
+      message: 'Restarting report generation...',
     );
     await submit();
   }
@@ -192,7 +189,7 @@ class ReportGenerationViewModel extends ChangeNotifier {
     _set(
       ReportGenerationViewState(
         status: ReportGenerationViewStatus.submitting,
-        message: 'Mengajukan retry sekarang...',
+        message: 'Requesting an immediate retry...',
         job: current,
         isRefreshing: true,
         lastRefreshedAt: state.lastRefreshedAt,
@@ -257,34 +254,30 @@ class ReportGenerationViewModel extends ChangeNotifier {
   static String _statusMessage(ReportGenerationState state) {
     return switch (state.status) {
       ReportGenerationStatus.queued =>
-        state.nextAttemptAt != null && state.nextAttemptAt!.isAfter(DateTime.now())
-            ? 'Dalam antrean: Dijadwalkan diproses pada ${_formatLocalTime(state.nextAttemptAt!)} (jeda antrean).'
-            : 'Dalam antrean (menunggu giliran).',
-      ReportGenerationStatus.running =>
-        'Sedang berjalan: memproses dokumen ArXiv...',
+        state.nextAttemptAt != null &&
+                state.nextAttemptAt!.isAfter(DateTime.now())
+            ? 'Queued for ${_formatLocalTime(state.nextAttemptAt!)}.'
+            : 'Queued and waiting to start.',
+      ReportGenerationStatus.running => 'Processing the arXiv paper...',
       ReportGenerationStatus.retryable =>
         state.nextAttemptAt != null
-            ? 'Akan dicoba lagi pada ${_formatLocalTime(state.nextAttemptAt!)} (Percobaan ${state.attemptsToday ?? 1}/${state.maxAttemptsPerDay ?? 3}).'
-            : 'Menunggu jadwal percobaan ulang.',
-      ReportGenerationStatus.succeeded =>
-        'Selesai: Report berhasil dibuat dan siap dibuka.',
+            ? 'Retry scheduled for ${_formatLocalTime(state.nextAttemptAt!)} '
+                  '(attempt ${state.attemptsToday ?? 1}/${state.maxAttemptsPerDay ?? 3}).'
+            : 'Waiting for a retry slot.',
+      ReportGenerationStatus.succeeded => 'Report generated and ready to open.',
       ReportGenerationStatus.failed =>
         state.failureCode == null
-            ? 'Gagal: Pembuatan report dihentikan.'
-            : 'Gagal (${state.failureCode}): Pembuatan report dihentikan.',
+            ? 'Report generation stopped.'
+            : 'Report generation stopped (${state.failureCode}).',
     };
   }
 
-  static String _formatLocalTime(DateTime utcTime) {
-    final local = utcTime.toLocal();
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '$hour:$minute';
-  }
+  static String _formatLocalTime(DateTime utcTime) =>
+      formatTimeHm(utcTime.toLocal());
 
   static String _safeApiMessage(String? message) =>
       message == null || message.isEmpty
-      ? 'Core API belum dapat dihubungi. Coba lagi nanti.'
+      ? 'Core API is unavailable. Try again later.'
       : message;
 
   static int _idempotencyCounter = 0;

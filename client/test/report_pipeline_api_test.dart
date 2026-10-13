@@ -3,7 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cortex_research_client/core/api/api_models.dart';
-import 'package:cortex_research_client/core/api/fake_core_api_client.dart';
+import 'support/fake_core_api_client.dart';
 import 'package:cortex_research_client/core/api/http_core_api_client.dart';
 import 'package:cortex_research_client/features/report_pipeline/report_pipeline_api.dart';
 import 'package:cortex_research_client/features/report_pipeline/report_pipeline_models.dart';
@@ -44,7 +44,9 @@ void main() {
         metadata.idempotencyKey,
       );
       // Format null diserahkan ke Core; body tidak memaksa pipeline_version.
-      expect(client.requests.single.body, <String, Object?>{'paper_id': paperId});
+      expect(client.requests.single.body, <String, Object?>{
+        'paper_id': paperId,
+      });
     },
   );
 
@@ -69,6 +71,7 @@ void main() {
         'format_label': 'Prose Summary',
         'markdown_content': '# Prose',
         'signal': <String, Object?>{},
+        'rating': 8,
         'generated_at': '2026-08-27T00:00:00Z',
       }),
     );
@@ -83,17 +86,44 @@ void main() {
 
     expect(submitted.isSuccess, isTrue);
     expect(submitted.value?.pipelineVersion, proseSummaryV1);
-    expect(
-      client.requests.first.body,
-      <String, Object?>{
-        'paper_id': paperId,
-        'pipeline_version': proseSummaryV1,
-      },
-    );
+    expect(client.requests.first.body, <String, Object?>{
+      'paper_id': paperId,
+      'pipeline_version': proseSummaryV1,
+    });
     expect(report.isSuccess, isTrue);
     expect(report.value?.formatLabel, 'Prose Summary');
     expect(report.value?.htmlContent, isNull);
+    expect(report.value?.rating, 8);
   });
+
+  test(
+    'format list preserves stored report IDs and requests one paper scope',
+    () async {
+      final client = FakeCoreApiClient();
+      client.respondWith<Object?>(
+        '/v1/papers/$paperId/report-formats',
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[
+            <String, Object?>{
+              'report_id': reportId,
+              'pipeline_version': proseSummaryV1,
+              'format_label': 'Prose Summary',
+              'generated_at': '2026-08-27T00:00:00Z',
+            },
+          ],
+        }),
+      );
+
+      final result = await CoreReportPipelineApi(
+        client: client,
+      ).listFormatsForPaper(paperId: paperId, metadata: metadata);
+
+      expect(result.isSuccess, isTrue);
+      expect(result.value?.items.single.reportId, reportId);
+      expect(result.value?.items.single.pipelineVersion, proseSummaryV1);
+      expect(client.requests.single.path, '/v1/papers/$paperId/report-formats');
+    },
+  );
 
   test('Core adapter rejects malformed or non-v2 report data safely', () async {
     final client = FakeCoreApiClient();

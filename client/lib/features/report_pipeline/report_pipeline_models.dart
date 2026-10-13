@@ -1,6 +1,5 @@
-// Purpose: define the client-side, versioned safe surface of the report API.
-// Boundary: this model deliberately excludes plans, prompts, checkpoints, and
-// provider attempt artifacts that are not public report-reader data.
+// Purpose: mendefinisikan permukaan API laporan klien berversi yang aman.
+// Model ini sengaja mengecualikan plan, prompt, checkpoint, dan artefak percobaan penyedia yang bukan data pembaca laporan publik.
 
 const htmlSinglePaperV2 = 'html_single_paper_v2';
 const proseSummaryV1 = 'prose_summary_v1';
@@ -46,7 +45,7 @@ class ReportGenerationState {
     required this.paperId,
     required this.pipelineVersion,
     required this.status,
-    required this.updatedAt,
+    this.updatedAt,
     this.reportId,
     this.failureCode,
     this.nextAttemptAt,
@@ -62,7 +61,9 @@ class ReportGenerationState {
   final String paperId;
   final String pipelineVersion;
   final ReportGenerationStatus status;
-  final DateTime updatedAt;
+
+  /// Waktu pembaruan dari Core; null selama state hanya proyeksi klien.
+  final DateTime? updatedAt;
   final String? reportId;
   final String? failureCode;
   final DateTime? nextAttemptAt;
@@ -88,6 +89,7 @@ class ReportArtifactRead {
     this.htmlContent,
     this.renderedHtmlHash,
     this.signal = const <String, Object?>{},
+    this.rating,
     required this.generatedAt,
   });
 
@@ -99,7 +101,28 @@ class ReportArtifactRead {
   final String? htmlContent;
   final String? renderedHtmlHash;
   final Map<String, Object?> signal;
+  final int? rating;
   final DateTime generatedAt;
+}
+
+class ReportFormatItem {
+  const ReportFormatItem({
+    required this.reportId,
+    required this.pipelineVersion,
+    required this.formatLabel,
+    required this.generatedAt,
+  });
+
+  final String reportId;
+  final String pipelineVersion;
+  final String formatLabel;
+  final DateTime generatedAt;
+}
+
+class ReportFormats {
+  const ReportFormats({required this.items});
+
+  final List<ReportFormatItem> items;
 }
 
 class ReportLibraryItem {
@@ -108,6 +131,7 @@ class ReportLibraryItem {
     required this.paperId,
     required this.status,
     required this.markdownContent,
+    this.pipelineVersion,
     required this.signalRefs,
     required this.generatedAt,
     required this.version,
@@ -123,6 +147,7 @@ class ReportLibraryItem {
   final String paperId;
   final String status;
   final String markdownContent;
+  final String? pipelineVersion;
   final List<String> signalRefs;
   final DateTime generatedAt;
   final int version;
