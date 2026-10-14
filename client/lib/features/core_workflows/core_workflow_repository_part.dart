@@ -42,8 +42,13 @@ class CoreWorkflowRepository {
           : CoreWorkflowResult.failure(result.error);
     }
     try {
-      final items = requireJsonObject(result.value)['items'];
+      final payload = requireJsonObject(result.value);
+      final items = payload['items'];
       if (items is! List) throw const FormatException();
+      final canSelect = payload['can_select'];
+      if (canSelect != null && canSelect is! bool) {
+        throw const FormatException();
+      }
       final papers = items
           .map((item) => _paper(requireJsonObject(item)))
           .toList(growable: false);
@@ -53,7 +58,11 @@ class CoreWorkflowRepository {
       return papers.isEmpty
           ? CoreWorkflowResult<DailyListSnapshot>.empty()
           : CoreWorkflowResult<DailyListSnapshot>.ready(
-              DailyListSnapshot(localDate: date, papers: papers),
+              DailyListSnapshot(
+                localDate: date,
+                papers: papers,
+                canSelect: canSelect == true,
+              ),
             );
     } on FormatException {
       return CoreWorkflowResult<DailyListSnapshot>.failure(
@@ -412,8 +421,13 @@ WorkflowPaper _paper(Map<String, Object?> value) {
     version: _positiveVersion(value, 'version'),
     updatedAt: _timestamp(value, 'updated_at'),
     topic: readJsonString(value, 'topic') ?? '',
-    category: readJsonString(value, 'category') ?? '',
+    category:
+        readJsonString(value, 'category') ??
+        readJsonString(value, 'category_name') ??
+        '',
     translationStatus: translationStatus,
+    decision: readJsonString(value, 'decision') ?? 'undecided',
+    decisionActor: readJsonString(value, 'decision_actor') ?? 'unknown',
   );
 }
 

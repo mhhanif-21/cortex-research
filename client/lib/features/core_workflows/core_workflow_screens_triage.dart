@@ -152,7 +152,7 @@ class _CoreTriageWorkflowScreenState extends State<CoreTriageWorkflowScreen> {
                   Icon(
                     Icons.people_outline,
                     size: 16,
-                    color: AppColors.inkSoft,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -160,7 +160,7 @@ class _CoreTriageWorkflowScreenState extends State<CoreTriageWorkflowScreen> {
                       'Authors: ${paper.authors.join(', ')}',
                       style: TextStyle(
                         fontSize: 14,
-                        color: AppColors.inkSoft,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -208,7 +208,9 @@ class _CoreTriageWorkflowScreenState extends State<CoreTriageWorkflowScreen> {
                           style: TextStyle(
                             fontSize: 12,
                             fontStyle: FontStyle.italic,
-                            color: AppColors.inkSoft,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],

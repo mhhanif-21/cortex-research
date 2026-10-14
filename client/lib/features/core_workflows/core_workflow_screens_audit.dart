@@ -207,7 +207,7 @@ class _CoreNotificationWorkflowScreenState
     };
   }
 
-  Widget _eventSubtitle(NotificationEvent event) {
+  Widget _eventSubtitle(BuildContext context, NotificationEvent event) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -217,7 +217,10 @@ class _CoreNotificationWorkflowScreenState
           ...event.paperTitles.map(
             (title) => Text(
               title,
-              style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ],
@@ -343,12 +346,12 @@ class _CoreNotificationWorkflowScreenState
                       ],
                     ),
                     const SizedBox(height: 5),
-                    _eventSubtitle(event),
+                    _eventSubtitle(context, event),
                     const SizedBox(height: 8),
                     Text(
                       formatAuditTimestamp(event.createdAt),
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: AppColors.inkSoft,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],

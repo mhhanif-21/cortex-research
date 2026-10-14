@@ -195,7 +195,9 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
               child: Text(
                 _message,
                 style: TextStyle(
-                  color: _busy ? AppColors.steel : AppColors.ink,
+                  color: _busy
+                      ? Theme.of(context).colorScheme.secondary
+                      : Theme.of(context).colorScheme.onSurface,
                   fontSize: 14,
                 ),
               ),

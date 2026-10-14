@@ -190,7 +190,7 @@ void main() {
   );
 
   testWidgets(
-    'release navigation exposes visible audit action and manual Arxiv entry',
+    'release navigation omits header audit action and retains manual Arxiv entry',
     (tester) async {
       final client = FakeCoreApiClient();
       final repository = CoreWorkflowRepository(
@@ -207,7 +207,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('audit-entry')), findsOneWidget);
+      expect(find.byKey(const ValueKey('audit-entry')), findsNothing);
 
       await tester.pumpWidget(
         MaterialApp(

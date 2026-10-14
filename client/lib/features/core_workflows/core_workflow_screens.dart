@@ -12,6 +12,7 @@ import '../../core/widgets/status_view.dart';
 import '../today/paper_status_labels.dart';
 import '../today/dashboard_models.dart';
 import '../today/today_dashboard_panel.dart';
+import '../today/daily_offers_summary_panel.dart';
 import '../notifications/notification_deeplink.dart';
 import '../notifications/notification_models.dart';
 import '../report_pipeline/report_pipeline_models.dart';
@@ -95,6 +96,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
             result.value?.papers.map((paper) => paper.id).toSet() ??
             const <String>{};
         _selectedPaperIds.removeWhere((id) => !availableIds.contains(id));
+        if (result.value?.canSelect != true) _selectedPaperIds.clear();
         _generating = false;
         _loading = false;
       });
@@ -103,7 +105,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
 
   /// Menambah atau menghapus paper dari pilihan generate batch maksimum 10.
   void _toggleSelection(String paperId, bool selected) {
-    if (_generating) return;
+    if (_generating || _result.value?.canSelect != true) return;
     setState(() {
       _actionMessage = '';
       if (selected) {
@@ -120,10 +122,15 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
 
   Future<void> _generateSelected() async {
     final snapshot = _result.value;
-    if (snapshot == null || _selectedPaperIds.isEmpty || _generating) return;
+    if (snapshot == null ||
+        !snapshot.canSelect ||
+        _selectedPaperIds.isEmpty ||
+        _generating) {
+      return;
+    }
     setState(() {
       _generating = true;
-      _actionMessage = 'Mengirim generate...';
+      _actionMessage = 'Queuing your selected reports...';
     });
     final result = await widget.repository.generateDailyReports(
       localDate: snapshot.localDate,
@@ -135,7 +142,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
       _selectedPaperIds.clear();
       _actionMessage =
           '${outcome.generatedCount} reports queued, '
-          '${outcome.skippedCount} skipped by AI.';
+          '${outcome.skippedCount} rejected by you.';
       await _load();
     } else {
       setState(() {
@@ -151,7 +158,6 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: PrimaryTopBar(
       title: Text(_selectionMode ? 'Select offers' : 'Today'),
-      onExploreRequested: widget.onExploreRequested,
       onNotificationsRequested: widget.onNotificationsRequested,
       actions: <Widget>[
         if (_selectionMode)
@@ -161,25 +167,13 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
             onPressed: () => Navigator.of(context).maybePop(),
             icon: const Icon(Icons.close),
           ),
-        IconButton(
-          key: const ValueKey('audit-entry'),
-          tooltip: 'Activity history',
-          onPressed: () => Navigator.of(context).pushNamed(AppRoutes.audit),
-          icon: const Icon(Icons.history),
-        ),
-        IconButton(
-          key: const ValueKey('core-today-refresh'),
-          tooltip: 'Refresh',
-          onPressed: _loading ? null : _load,
-          icon: const Icon(Icons.refresh),
-        ),
       ],
     ),
     body: _loading
         ? const Center(child: CircularProgressIndicator())
         : Column(
             children: <Widget>[
-              if (_selectionMode ||
+              if ((_selectionMode && _result.value?.canSelect == true) ||
                   _selectedPaperIds.isNotEmpty ||
                   _actionMessage.isNotEmpty)
                 _buildSelectionSurface(context),
@@ -255,29 +249,24 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
             key: const ValueKey('core-today-selection-date'),
             style: Theme.of(context).textTheme.titleMedium,
           ),
+          if (!snapshot.canSelect)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'This daily list is expired or finalized and is read-only.',
+                key: ValueKey('daily-list-read-only'),
+              ),
+            ),
           const SizedBox(height: 8),
           ...offers.map((paper) => _buildPaperCard(context, paper)),
         ],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Text(
-          'Today’s offers · ${snapshot.localDate}',
-          key: const ValueKey('core-today-progress'),
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 8),
-        if (offers.isEmpty)
-          const StatusView(
-            label: 'No offers today',
-            message: 'There are no daily offers for this date.',
-            icon: Icons.inbox_outlined,
-          )
-        else
-          ...offers.map((paper) => _buildPaperCard(context, paper)),
-      ],
+    return DailyOffersSummaryPanel(
+      snapshot: snapshot,
+      onOpen: () => Navigator.of(
+        context,
+      ).pushNamed(AppRoutes.dailyListSelection(snapshot.localDate)),
     );
   }
 
@@ -347,28 +336,14 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
   Widget _buildPaperCard(BuildContext context, WorkflowPaper paper) {
     final translationNotice = translationStatusNotice(paper.translationStatus);
     final statusLabel = _todayStatusLabel(paper.status);
+    final decisionLabel = _decisionActorLabel(paper);
     return Card(
       key: ValueKey('core-today-card-${paper.id}'),
       margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: _selectionMode
-            ? () => _toggleSelection(
-                paper.id,
-                !_selectedPaperIds.contains(paper.id),
-              )
-            : () => Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (_) => CoreTodayWorkflowScreen(
-                    repository: widget.repository,
-                    onTriageRequested: widget.onTriageRequested,
-                    targetDate: _result.value!.localDate,
-                    onExploreRequested: widget.onExploreRequested,
-                    onNotificationsRequested: widget.onNotificationsRequested,
-                    startInSelectionMode: true,
-                  ),
-                ),
-              ),
+        onTap: () =>
+            _toggleSelection(paper.id, !_selectedPaperIds.contains(paper.id)),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
@@ -378,7 +353,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
                 Checkbox(
                   key: ValueKey('core-today-select-${paper.id}'),
                   value: _selectedPaperIds.contains(paper.id),
-                  onChanged: _generating
+                  onChanged: _generating || !(_result.value?.canSelect ?? false)
                       ? null
                       : (value) => _toggleSelection(paper.id, value ?? false),
                 ),
@@ -400,7 +375,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
                         Icon(
                           Icons.people_outline,
                           size: 15,
-                          color: AppColors.inkSoft,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -408,7 +383,9 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
                             _paperSubtitle(paper),
                             style: TextStyle(
                               fontSize: 13,
-                              color: AppColors.inkSoft,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ),
@@ -432,6 +409,11 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
                         padding: const EdgeInsets.only(top: 8),
                         child: _metaChip(statusLabel),
                       ),
+                    if (_selectionMode && decisionLabel != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: _metaChip(decisionLabel),
+                      ),
                     if (translationNotice != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
@@ -440,22 +422,25 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
                           style: TextStyle(
                             fontSize: 12,
                             fontStyle: FontStyle.italic,
-                            color: AppColors.inkSoft,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ),
                     const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        TextButton.icon(
-                          key: ValueKey('core-today-review-${paper.id}'),
-                          onPressed: () => widget.onTriageRequested(paper.id),
-                          icon: const Icon(Icons.open_in_new, size: 16),
-                          label: const Text('Review paper'),
-                        ),
-                      ],
-                    ),
+                    if (!_selectionMode || _result.value?.canSelect == true)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton.icon(
+                            key: ValueKey('core-today-review-${paper.id}'),
+                            onPressed: () => widget.onTriageRequested(paper.id),
+                            icon: const Icon(Icons.open_in_new, size: 16),
+                            label: const Text('Review paper'),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ),
@@ -474,6 +459,22 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
     ),
     child: Text(label, style: const TextStyle(fontSize: 11.5)),
   );
+}
+
+String? _decisionActorLabel(WorkflowPaper paper) {
+  final actor = switch (paper.decisionActor) {
+    'user' => 'you',
+    'llm' => 'LLM',
+    _ => null,
+  };
+  if (actor == null || paper.decision == 'undecided') return null;
+  final decision = switch (paper.decision) {
+    'selected' => 'Selected',
+    'rejected' => 'Rejected',
+    'skipped' => 'Skipped',
+    _ => 'Decided',
+  };
+  return '$decision by $actor';
 }
 
 /// Label status berbahasa Inggris untuk kartu Today; null bila belum ditriase.

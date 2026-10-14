@@ -64,6 +64,8 @@ class WorkflowPaper {
     this.topic = '',
     this.category = '',
     this.translationStatus,
+    this.decision = 'undecided',
+    this.decisionActor = 'unknown',
   });
 
   final String id;
@@ -77,14 +79,21 @@ class WorkflowPaper {
   final String topic;
   final String category;
   final String? translationStatus;
+  final String decision;
+  final String decisionActor;
 }
 
 /// Hasil muat daftar harian beserta tanggal lokal yang berhasil dimuat.
 class DailyListSnapshot {
-  const DailyListSnapshot({required this.localDate, required this.papers});
+  const DailyListSnapshot({
+    required this.localDate,
+    required this.papers,
+    this.canSelect = false,
+  });
 
   final String localDate;
   final List<WorkflowPaper> papers;
+  final bool canSelect;
 }
 
 /// Ringkasan hasil generate batch laporan daftar harian.

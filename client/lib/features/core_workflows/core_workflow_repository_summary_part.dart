@@ -19,10 +19,12 @@ extension CoreDashboardRepository on CoreWorkflowRepository {
       final total = value['total'];
       if (total is! int || total < 0) throw const FormatException();
       final arxivValue = value['arxiv_today'];
+      final metricsValue = requireJsonObject(value['research_metrics']);
       return CoreWorkflowResult.ready(
         DashboardSummary(
           total: total,
           statusCounts: statusCounts,
+          researchMetrics: ResearchMetrics.fromJson(metricsValue),
           arxivToday: arxivValue == null
               ? null
               : ArxivDailyCount.fromJson(requireJsonObject(arxivValue)),

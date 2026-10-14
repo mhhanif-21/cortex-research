@@ -213,11 +213,11 @@ extension _ManualArxivSheets on _ManualArxivScreenState {
   }
 
   Widget _previewCard(ManualArxivPreview preview) {
+    final theme = Theme.of(context);
+    final tokens = context.appThemeTokens;
     return Card(
       elevation: 0,
-      color: Theme.of(
-        context,
-      ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -230,34 +230,35 @@ extension _ManualArxivSheets on _ManualArxivScreenState {
             const SizedBox(height: 8),
             Text(
               'Penulis: ${preview.authors.isNotEmpty ? preview.authors.join(", ") : "Tidak diketahui"}',
-              style: TextStyle(color: AppColors.inkSoft, fontSize: 13),
+              style: TextStyle(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 4),
             Text(
               'Publikasi: ${formatDateYmd(preview.publishedAt)}',
-              style: TextStyle(color: AppColors.inkFaint, fontSize: 12),
+              style: TextStyle(color: tokens.inkFaint, fontSize: 12),
             ),
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: AppColors.sageTint,
+                color: tokens.sageTint,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: AppColors.sage.withValues(alpha: 0.4),
-                ),
+                border: Border.all(color: tokens.sage.withValues(alpha: 0.4)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.check_circle, size: 14, color: AppColors.sage),
+                  Icon(Icons.check_circle, size: 14, color: tokens.sage),
                   const SizedBox(width: 6),
                   Text(
                     'Format Dokumen HTML Lengkap Tersedia',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.sage,
+                      color: tokens.sage,
                     ),
                   ),
                 ],
@@ -311,6 +312,8 @@ extension _ManualArxivSheets on _ManualArxivScreenState {
   }
 
   Widget _abstractSection(ManualArxivPreview preview) {
+    final theme = Theme.of(context);
+    final tokens = context.appThemeTokens;
     final translated = preview.abstractId;
     final hasTranslation = translated != null && translated.trim().isNotEmpty;
     return Column(
@@ -328,19 +331,25 @@ extension _ManualArxivSheets on _ManualArxivScreenState {
           Text(
             translated,
             key: const ValueKey('manual-arxiv-abstract-translated'),
-            style: TextStyle(color: AppColors.inkSoft, fontSize: 12.5),
+            style: TextStyle(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontSize: 12.5,
+            ),
           ),
           const SizedBox(height: 10),
           Text(
             'Abstrak asli (Inggris)',
-            style: TextStyle(color: AppColors.inkFaint, fontSize: 12),
+            style: TextStyle(color: tokens.inkFaint, fontSize: 12),
           ),
           const SizedBox(height: 4),
         ],
         Text(
           preview.abstractEn,
           key: const ValueKey('manual-arxiv-abstract-english'),
-          style: TextStyle(color: AppColors.inkSoft, fontSize: 12.5),
+          style: TextStyle(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontSize: 12.5,
+          ),
         ),
         if (!hasTranslation && preview.translationStatus != null) ...[
           const SizedBox(height: 8),
@@ -348,7 +357,7 @@ extension _ManualArxivSheets on _ManualArxivScreenState {
             _translationStatusLabel(preview.translationStatus!),
             key: const ValueKey('manual-arxiv-translation-status'),
             style: TextStyle(
-              color: AppColors.copper,
+              color: theme.colorScheme.primary,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
