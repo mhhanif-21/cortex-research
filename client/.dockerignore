@@ -8,3 +8,11 @@ android/local.properties
 android/.gradle
 android/app/build
 android/build
+signing.local.json
+signing-passwords.local.json
+signing-passwords.example.json
+android/signing.local.json
+android/signing-passwords.local.json
+android/**/*.jks
+android/**/*.keystore
+android/keys/

@@ -50,6 +50,7 @@ class LibraryFixtures {
         contributionType: 'method',
         publishedAtUtc: DateTime.utc(2026, 8, 17),
         rating: 9,
+        pipelineVersion: 'prose_summary_v1',
       ),
       LibraryReport(
         id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
@@ -61,6 +62,7 @@ class LibraryFixtures {
         contributionType: 'benchmark',
         publishedAtUtc: DateTime.utc(2026, 8, 10),
         rating: 7,
+        pipelineVersion: 'aspect_matrix_v1',
       ),
       LibraryReport(
         id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
@@ -72,6 +74,7 @@ class LibraryFixtures {
         contributionType: 'dataset',
         publishedAtUtc: DateTime.utc(2026, 7, 20),
         rating: null,
+        pipelineVersion: 'prose_summary_v1',
       ),
     ];
   }

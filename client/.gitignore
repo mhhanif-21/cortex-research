@@ -32,6 +32,9 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+/signing.local.json
+/signing-passwords.local.json
+/android/signing-passwords.local.json
 
 # Symbolication related
 app.*.symbols
