@@ -1,7 +1,4 @@
-// Purpose: mendefinisikan laporan library bertipe, filter enam dimensi, dan hasil repositori.
-// MVP ini memakai data lokal deterministik; penyimpanan terenkripsi dan FTS produksi termasuk lingkup lanjutan.
-
-import '../../core/utils/date_time.dart';
+// Purpose: mendefinisikan laporan pustaka, dua filter, dan hasil repositori.
 
 class LibraryReport {
   const LibraryReport({
@@ -51,41 +48,43 @@ class LibraryFilters {
   const LibraryFilters({
     this.keyword = '',
     this.category,
-    this.relevanceTag,
-    this.contributionType,
-    this.dateFromUtc,
-    this.dateToUtc,
-    this.minimumRating,
+    this.pipelineVersion,
   });
 
   final String keyword;
   final String? category;
-  final String? relevanceTag;
-  final String? contributionType;
-  final DateTime? dateFromUtc;
-  final DateTime? dateToUtc;
-  final int? minimumRating;
+  final String? pipelineVersion;
 
   bool get isActive =>
-      keyword.trim().isNotEmpty ||
-      category != null ||
-      relevanceTag != null ||
-      contributionType != null ||
-      dateFromUtc != null ||
-      dateToUtc != null ||
-      minimumRating != null;
+      keyword.trim().isNotEmpty || category != null || pipelineVersion != null;
 
   List<String> get activeLabels => <String>[
     if (keyword.trim().isNotEmpty) 'Keyword: ${keyword.trim()}',
     if (category != null) 'Category: $category',
-    if (relevanceTag != null) 'Tag: $relevanceTag',
-    if (contributionType != null) 'Contribution: $contributionType',
-    if (dateFromUtc != null) 'From: ${_dateLabel(dateFromUtc!)}',
-    if (dateToUtc != null) 'To: ${_dateLabel(dateToUtc!)}',
-    if (minimumRating != null) 'Minimum rating: $minimumRating',
+    if (pipelineVersion != null) 'Report format: $pipelineVersion',
   ];
+}
 
-  static String _dateLabel(DateTime value) => formatDateYmd(value);
+/// Menampung kategori dan format dari seluruh pustaka pengguna.
+class LibraryFacets {
+  const LibraryFacets({
+    this.categories = const <String>[],
+    this.formats = const <LibraryFormatOption>[],
+  });
+
+  final List<String> categories;
+  final List<LibraryFormatOption> formats;
+}
+
+/// Menyediakan pipeline dan label untuk satu opsi format laporan.
+class LibraryFormatOption {
+  const LibraryFormatOption({
+    required this.pipelineVersion,
+    required this.label,
+  });
+
+  final String pipelineVersion;
+  final String label;
 }
 
 enum LibrarySyncState { loading, stale, synced, offline, failure, empty }
@@ -189,6 +188,9 @@ class LibraryDeleteOutcome {
 
 abstract interface class LibraryRepository {
   Future<List<LibraryReport>> loadCached();
+
+  /// Membaca opsi filter lengkap dari pustaka akun.
+  Future<LibraryFacets?> loadFacets();
 
   /// Memuat satu halaman report dengan filter diteruskan ke API Core.
   Future<LibraryPageResult> fetchPage({

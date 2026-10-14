@@ -3,6 +3,7 @@
 
 import 'package:flutter/foundation.dart';
 
+import '../report_pipeline/report_pipeline_models.dart';
 import 'library_models.dart';
 
 class LibraryViewModel extends ChangeNotifier {
@@ -10,25 +11,42 @@ class LibraryViewModel extends ChangeNotifier {
 
   final LibraryRepository repository;
   LibraryViewState state = const LibraryViewState();
+  LibraryFacets? _facets;
   bool _hasLoaded = false;
 
   /// Nomor urut permintaan agar respons lama tidak menimpa filter terbaru.
   int _requestEpoch = 0;
 
+  /// Mengembalikan kategori lengkap atau fallback dari hasil yang sudah dimuat.
   List<String> get categories =>
-      state.reports.map((report) => report.category).toSet().toList()..sort();
+      _facets?.categories ??
+      (state.reports.map((report) => report.category).toSet().toList()..sort());
 
-  List<String> get relevanceTags =>
-      state.reports.expand((report) => report.relevanceTags).toSet().toList()
-        ..sort();
-
-  List<String> get contributionTypes =>
-      state.reports.map((report) => report.contributionType).toSet().toList()
-        ..sort();
+  /// Mengembalikan format lengkap atau fallback dari laporan yang terlihat.
+  List<LibraryFormatOption> get formats {
+    final facets = _facets;
+    if (facets != null) return facets.formats;
+    final versions =
+        state.reports
+            .map((report) => report.pipelineVersion)
+            .where((version) => version.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+    return versions
+        .map(
+          (version) => LibraryFormatOption(
+            pipelineVersion: version,
+            label: reportFormatLabels[version] ?? version,
+          ),
+        )
+        .toList(growable: false);
+  }
 
   Future<void> load({bool forceRefresh = false}) async {
     if (_hasLoaded && !forceRefresh) return;
     _hasLoaded = true;
+    final facetsFuture = _loadFacets();
     final cached = await repository.loadCached();
     if (cached.isNotEmpty) {
       state = state.copyWith(
@@ -39,6 +57,17 @@ class LibraryViewModel extends ChangeNotifier {
       notifyListeners();
     }
     await refresh();
+    await facetsFuture;
+  }
+
+  /// Memperbarui opsi filter secara independen dari pemuatan daftar.
+  Future<void> _loadFacets() async {
+    try {
+      _facets = await repository.loadFacets();
+      notifyListeners();
+    } on Object {
+      _facets = null;
+    }
   }
 
   Future<void> refresh() async {
@@ -69,11 +98,7 @@ class LibraryViewModel extends ChangeNotifier {
       LibraryFilters(
         keyword: keyword,
         category: current.category,
-        relevanceTag: current.relevanceTag,
-        contributionType: current.contributionType,
-        dateFromUtc: current.dateFromUtc,
-        dateToUtc: current.dateToUtc,
-        minimumRating: current.minimumRating,
+        pipelineVersion: current.pipelineVersion,
       ),
     );
   }

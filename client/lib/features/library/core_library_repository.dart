@@ -23,6 +23,24 @@ class CoreLibraryRepository implements LibraryRepository {
   @override
   Future<List<LibraryReport>> loadCached() async => _cache;
 
+  /// Memuat facet lengkap agar opsi tidak terbatas pada halaman aktif.
+  @override
+  Future<LibraryFacets?> loadFacets() async {
+    final result = await _api.listFacets(metadata: _metadataFactory());
+    if (!result.isSuccess || result.value == null) return null;
+    return LibraryFacets(
+      categories: result.value!.categories,
+      formats: result.value!.formats
+          .map(
+            (format) => LibraryFormatOption(
+              pipelineVersion: format.pipelineVersion,
+              label: format.formatLabel,
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
   @override
   Future<LibraryPageResult> fetchPage({
     String? cursor,
@@ -89,11 +107,7 @@ class CoreLibraryRepository implements LibraryRepository {
     return ReportLibraryQuery(
       keyword: keyword.isEmpty ? null : keyword,
       category: filters.category,
-      relevanceTag: filters.relevanceTag,
-      contributionType: filters.contributionType,
-      minimumRating: filters.minimumRating,
-      generatedFrom: filters.dateFromUtc,
-      generatedTo: filters.dateToUtc,
+      pipelineVersion: filters.pipelineVersion,
     );
   }
 

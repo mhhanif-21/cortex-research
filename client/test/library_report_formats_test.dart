@@ -53,7 +53,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('library-open-${scopedReport.id}')));
     await tester.pumpAndSettle();
-    expect(find.text('Prose Summary'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-format-prose_summary_v1')),
+        matching: find.text('Prose Summary'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(
       find.byKey(const ValueKey('report-format-prose_summary_v1')),
     );

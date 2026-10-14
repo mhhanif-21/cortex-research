@@ -4,8 +4,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/navigation/app_routes.dart';
 import '../../core/theme/app_theme.dart';
@@ -16,6 +14,7 @@ import 'library_models.dart';
 import 'library_view_model.dart';
 import 'report_format_picker.dart';
 import '../report_pipeline/report_pipeline_api.dart';
+import '../report_pipeline/report_pipeline_models.dart';
 
 part 'library_screen_state.dart';
 part 'library_screen_filter_mixin.dart';

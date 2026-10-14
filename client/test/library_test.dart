@@ -16,6 +16,7 @@ import 'support/fixtures.dart';
 import 'package:cortex_research_client/features/library/library_screen.dart';
 import 'package:cortex_research_client/features/library/library_view_model.dart';
 import 'package:cortex_research_client/features/report_pipeline/report_pipeline_api.dart';
+import 'package:cortex_research_client/features/report_pipeline/report_pipeline_models.dart';
 
 void main() {
   final reports = LibraryFixtures.reports();
@@ -41,11 +42,7 @@ void main() {
       final filters = LibraryFilters(
         keyword: 'retrieval',
         category: 'machine-learning',
-        relevanceTag: 'retrieval',
-        contributionType: 'method',
-        dateFromUtc: DateTime.utc(2026, 8, 1),
-        dateToUtc: DateTime.utc(2026, 8, 31),
-        minimumRating: 8,
+        pipelineVersion: proseSummaryV1,
       );
 
       final first = await repository.fetchPage(filters: filters);
@@ -56,11 +53,7 @@ void main() {
       expect(firstPath, contains('page_size=25'));
       expect(firstPath, contains('keyword=retrieval'));
       expect(firstPath, contains('category=machine-learning'));
-      expect(firstPath, contains('contribution_type=method'));
-      expect(firstPath, contains('min_rating=8'));
-      expect(firstPath, contains('relevance_tag=retrieval'));
-      expect(firstPath, contains('generated_from='));
-      expect(firstPath, contains('generated_to='));
+      expect(firstPath, contains('pipeline_version=$proseSummaryV1'));
       expect(client.paths.last, contains('cursor=cursor-2'));
     },
   );
@@ -80,6 +73,37 @@ void main() {
     viewModel.dispose();
   });
 
+  test(
+    'category and format facets include options beyond loaded reports',
+    () async {
+      final repository = FakeLibraryRepository(
+        cachedReports: reports.take(1).toList(growable: false),
+        facets: const LibraryFacets(
+          categories: <String>['cs.ai', 'cs.cv', 'cs.lg'],
+          formats: <LibraryFormatOption>[
+            LibraryFormatOption(
+              pipelineVersion: proseSummaryV1,
+              label: 'Prose Summary',
+            ),
+            LibraryFormatOption(
+              pipelineVersion: aspectMatrixV1,
+              label: 'Aspect Matrix',
+            ),
+          ],
+        ),
+      );
+      final viewModel = LibraryViewModel(repository: repository);
+      await viewModel.load();
+
+      expect(viewModel.categories, <String>['cs.ai', 'cs.cv', 'cs.lg']);
+      expect(
+        viewModel.formats.map((option) => option.pipelineVersion),
+        <String>[proseSummaryV1, aspectMatrixV1],
+      );
+      viewModel.dispose();
+    },
+  );
+
   test('clear all filters restores the unfiltered list', () async {
     final viewModel = LibraryViewModel(
       repository: FakeLibraryRepository(cachedReports: reports),
@@ -92,6 +116,26 @@ void main() {
 
     await viewModel.clearFilters();
 
+    expect(viewModel.state.reports, hasLength(3));
+    expect(viewModel.state.filters.isActive, isFalse);
+    viewModel.dispose();
+  });
+
+  test('category and report format combine and clear across pages', () async {
+    final viewModel = LibraryViewModel(
+      repository: FakeLibraryRepository(cachedReports: reports),
+    );
+    await viewModel.load();
+    await viewModel.setFilters(
+      const LibraryFilters(
+        category: 'machine-learning',
+        pipelineVersion: proseSummaryV1,
+      ),
+    );
+
+    expect(viewModel.state.reports, hasLength(2));
+    expect(viewModel.state.filters.activeLabels, hasLength(2));
+    await viewModel.clearFilters();
     expect(viewModel.state.reports, hasLength(3));
     expect(viewModel.state.filters.isActive, isFalse);
     viewModel.dispose();
@@ -237,6 +281,16 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Offline - showing 3 local results.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('library-filter-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Category'), findsOneWidget);
+      expect(find.text('Report format'), findsOneWidget);
+      expect(find.text('Relevance tag'), findsNothing);
+      expect(find.text('Contribution type'), findsNothing);
+      expect(find.text('Minimum rating'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('library-apply-filters')));
+      await tester.pumpAndSettle();
 
       await tester.enterText(
         find.byKey(const ValueKey('library-search')),

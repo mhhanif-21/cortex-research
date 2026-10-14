@@ -42,26 +42,12 @@ class _LibraryScreenState extends State<LibraryScreen>
   @override
   Widget build(BuildContext context) {
     final state = viewModel.state;
-    final categories = viewModel.categories;
-
     return Scaffold(
-      backgroundColor: AppColors.background,
       appBar: PrimaryTopBar(
         title: const Text('Library'),
-        onExploreRequested: widget.onExploreRequested,
         onNotificationsRequested: widget.onNotificationsRequested,
-        actions: <Widget>[
-          IconButton(
-            key: const ValueKey('library-refresh-button'),
-            tooltip: 'Refresh library',
-            onPressed: viewModel.refresh,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
       ),
       body: RefreshIndicator(
-        color: AppColors.copper,
-        backgroundColor: AppColors.surface2,
         onRefresh: viewModel.refresh,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -73,20 +59,6 @@ class _LibraryScreenState extends State<LibraryScreen>
             ),
             const SizedBox(height: 12),
 
-            // Horizontal category filter chips
-            if (categories.isNotEmpty) ...[
-              _buildCategoryChips(categories),
-              const SizedBox(height: 8),
-            ],
-
-            // Rating ≥ 8 switch
-            _HighRatedSwitch(
-              value: _onlyHighRated,
-              onChanged: _applyHighRatedSwitch,
-            ),
-            const SizedBox(height: 6),
-
-            // Active filter chips row
             _buildFilterRow(context, state),
 
             // Active filter chips wrap
@@ -99,14 +71,15 @@ class _LibraryScreenState extends State<LibraryScreen>
                 children: state.filters.activeLabels
                     .map(
                       (label) => Chip(
-                        backgroundColor: AppColors.surface2,
-                        side: const BorderSide(color: AppColors.border),
+                        backgroundColor: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainer,
+                        side: BorderSide(
+                          color: Theme.of(context).colorScheme.outline,
+                        ),
                         label: Text(
                           label,
-                          style: GoogleFonts.ibmPlexSans(
-                            fontSize: 11.5,
-                            color: AppColors.ink,
-                          ),
+                          style: Theme.of(context).textTheme.labelMedium,
                         ),
                       ),
                     )
@@ -123,10 +96,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                 child: Text(
                   _statusLabel(state),
                   key: const ValueKey('library-status'),
-                  style: GoogleFonts.ibmPlexMono(
-                    fontSize: 11,
-                    color: AppColors.inkFaint,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             ),
@@ -135,45 +105,6 @@ class _LibraryScreenState extends State<LibraryScreen>
             _buildContent(context, state),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildCategoryChips(List<String> categories) {
-    return SizedBox(
-      height: 38,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: categories.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final cat = categories[index];
-          final selected = _selectedCategory == cat;
-          return FilterChip(
-            label: Text(
-              _humanizeCategory(cat),
-              style: GoogleFonts.ibmPlexSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: selected ? AppColors.onSteel : AppColors.inkSoft,
-              ),
-            ),
-            selected: selected,
-            onSelected: (_) => _toggleCategory(cat),
-            selectedColor: AppColors.steel,
-            backgroundColor: AppColors.surface,
-            side: BorderSide(
-              color: selected ? AppColors.steel : AppColors.border,
-              width: 1.4,
-            ),
-            checkmarkColor: AppColors.onSteel,
-            showCheckmark: false,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-          );
-        },
       ),
     );
   }
@@ -193,12 +124,19 @@ class _LibraryScreenState extends State<LibraryScreen>
           const SizedBox(width: 8),
           TextButton(
             key: const ValueKey('library-clear-filters'),
-            onPressed: viewModel.clearFilters,
+            onPressed: _clearAllFilters,
             child: const Text('Clear all'),
           ),
         ],
       ],
     );
+  }
+
+  /// Menghapus pencarian dan kedua filter agar kolom dan hasil tetap sinkron.
+  void _clearAllFilters() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    viewModel.clearFilters();
   }
 
   // Content area
@@ -210,14 +148,11 @@ class _LibraryScreenState extends State<LibraryScreen>
         child: Center(
           child: Column(
             children: [
-              const CircularProgressIndicator(color: AppColors.copper),
+              const CircularProgressIndicator(),
               const SizedBox(height: 16),
               Text(
                 'Loading library...',
-                style: GoogleFonts.ibmPlexMono(
-                  fontSize: 12,
-                  color: AppColors.inkFaint,
-                ),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),
@@ -243,16 +178,13 @@ class _LibraryScreenState extends State<LibraryScreen>
         margin: const EdgeInsets.only(top: 8),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          border: Border.all(color: AppColors.border),
+          color: Theme.of(context).colorScheme.surface,
+          border: Border.all(color: Theme.of(context).colorScheme.outline),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Text(
           'No reports match the current search or filters.',
-          style: GoogleFonts.ibmPlexSans(
-            fontSize: 13,
-            color: AppColors.inkSoft,
-          ),
+          style: Theme.of(context).textTheme.bodyMedium,
         ),
       );
     }
@@ -271,6 +203,53 @@ class _LibraryScreenState extends State<LibraryScreen>
         _buildLoadMore(state),
       ],
     );
+  }
+
+  /// Meminta nilai 1–10 lalu menyimpan penilaian melalui view model.
+  Future<void> _showRatingDialog(BuildContext context, String reportId) async {
+    final reportIndex = viewModel.state.reports.indexWhere(
+      (report) => report.id == reportId,
+    );
+    var selectedRating = reportIndex < 0
+        ? 6
+        : (viewModel.state.reports[reportIndex].rating ?? 6);
+    final rating = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          key: const ValueKey('library-rating-dialog'),
+          title: const Text('Rate report'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text('Your rating: $selectedRating/10'),
+              Slider(
+                key: const ValueKey('library-rating-slider'),
+                value: selectedRating.toDouble(),
+                min: 1,
+                max: 10,
+                divisions: 9,
+                label: '$selectedRating',
+                onChanged: (value) =>
+                    setDialogState(() => selectedRating = value.round()),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('library-rating-save'),
+              onPressed: () => Navigator.of(dialogContext).pop(selectedRating),
+              child: const Text('Save rating'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (rating != null) await viewModel.rateReport(reportId, rating);
   }
 
   /// Membuka pemilih format tersimpan untuk paper dari kartu pustaka.
@@ -307,9 +286,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       return const Padding(
         key: ValueKey('library-loading-more'),
         padding: EdgeInsets.symmetric(vertical: 18),
-        child: Center(
-          child: CircularProgressIndicator(color: AppColors.copper),
-        ),
+        child: Center(child: CircularProgressIndicator()),
       );
     }
     if (!state.hasMore) return const SizedBox.shrink();

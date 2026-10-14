@@ -1,4 +1,4 @@
-// Bagian komponen tampilan privat layar pustaka: kotak cari, switch, kartu, pil, dan bintang.
+// Bagian komponen tampilan privat layar pustaka: kotak cari, kartu, pil, dan bintang.
 part of 'library_screen.dart';
 
 // Search box with Clear Button (x)
@@ -13,36 +13,27 @@ class _SearchBox extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface2,
-        border: Border.all(color: AppColors.border),
+        color: Theme.of(context).colorScheme.surfaceContainer,
+        border: Border.all(color: Theme.of(context).colorScheme.outline),
         borderRadius: BorderRadius.circular(11),
       ),
       child: TextField(
         key: const ValueKey('library-search'),
         controller: controller,
         onChanged: onChanged,
-        style: GoogleFonts.ibmPlexSans(fontSize: 13.5, color: AppColors.ink),
+        style: Theme.of(context).textTheme.bodyLarge,
         decoration: InputDecoration(
           hintText: 'Search reports...',
-          hintStyle: GoogleFonts.ibmPlexSans(
-            fontSize: 13.5,
-            color: AppColors.inkFaint,
+          hintStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
-          prefixIcon: const Icon(
-            Icons.search_rounded,
-            color: AppColors.inkSoft,
-            size: 20,
-          ),
+          prefixIcon: const Icon(Icons.search_rounded, size: 20),
           suffixIcon: ValueListenableBuilder<TextEditingValue>(
             valueListenable: controller,
             builder: (context, value, child) {
               if (value.text.isEmpty) return const SizedBox.shrink();
               return IconButton(
-                icon: const Icon(
-                  Icons.clear,
-                  size: 18,
-                  color: AppColors.inkFaint,
-                ),
+                icon: const Icon(Icons.clear, size: 18),
                 tooltip: 'Clear search',
                 onPressed: () {
                   controller.clear();
@@ -60,47 +51,6 @@ class _SearchBox extends StatelessWidget {
             vertical: 13,
           ),
         ),
-      ),
-    );
-  }
-}
-
-// High-rated switch
-
-class _HighRatedSwitch extends StatelessWidget {
-  const _HighRatedSwitch({required this.value, required this.onChanged});
-
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: SwitchListTile(
-        title: Text(
-          'Rating 8 or higher',
-          style: GoogleFonts.ibmPlexSans(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: AppColors.ink,
-          ),
-        ),
-        subtitle: Text(
-          'Show the highest-rated reports',
-          style: GoogleFonts.ibmPlexSans(
-            fontSize: 11.5,
-            color: AppColors.inkFaint,
-          ),
-        ),
-        value: value,
-        activeThumbColor: AppColors.copper,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-        onChanged: onChanged,
       ),
     );
   }
@@ -155,28 +105,22 @@ class _ReportCard extends StatelessWidget {
   }
 
   Future<void> _confirmDelete(BuildContext context) async {
+    final colors = Theme.of(context).colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.surface,
+        backgroundColor: colors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: AppColors.border),
+          side: BorderSide(color: colors.outline),
         ),
         title: Text(
           'Delete report?',
-          style: GoogleFonts.sourceSerif4(
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: AppColors.ink,
-          ),
+          style: Theme.of(dialogContext).textTheme.titleLarge,
         ),
         content: Text(
           '"${report.title}" will be removed from your library.',
-          style: GoogleFonts.ibmPlexSans(
-            fontSize: 13,
-            color: AppColors.inkSoft,
-          ),
+          style: Theme.of(dialogContext).textTheme.bodyMedium,
         ),
         actions: <Widget>[
           TextButton(
@@ -185,8 +129,8 @@ class _ReportCard extends StatelessWidget {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.terracotta,
-              foregroundColor: AppColors.onCopper,
+              backgroundColor: colors.error,
+              foregroundColor: colors.onError,
             ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('Delete'),
@@ -201,6 +145,7 @@ class _ReportCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final (catBg, _) = AppColors.categoryColors(report.category);
     final catName = _humanizeCategory(report.category);
     final contribName = _humanizeContribution(report.contributionType);
@@ -215,8 +160,8 @@ class _ReportCard extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          border: Border.all(color: AppColors.border),
+          color: colors.surface,
+          border: Border.all(color: colors.outline),
           borderRadius: BorderRadius.circular(14),
         ),
         child: ClipRRect(
@@ -238,22 +183,14 @@ class _ReportCard extends StatelessWidget {
                         // Title
                         Text(
                           report.title,
-                          style: GoogleFonts.sourceSerif4(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
-                            height: 1.35,
-                          ),
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 5),
 
                         // Meta: authors · date
                         Text(
                           '${report.authors} · $dateStr',
-                          style: GoogleFonts.ibmPlexMono(
-                            fontSize: 10.6,
-                            color: AppColors.inkSoft,
-                          ),
+                          style: Theme.of(context).textTheme.bodySmall,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -267,40 +204,52 @@ class _ReportCard extends StatelessWidget {
                           children: <Widget>[
                             _Pill(
                               label: contribName,
-                              bg: AppColors.copperTint,
-                              fg: AppColors.copper,
+                              bg: colors.primaryContainer,
+                              fg: colors.primary,
                               hasBorder: false,
                             ),
                             _Pill(
                               label: catName,
-                              bg: AppColors.surface2,
-                              fg: AppColors.inkSoft,
+                              bg: colors.surfaceContainer,
+                              fg: colors.onSurfaceVariant,
                               hasBorder: true,
                             ),
+                            if (report.pipelineVersion.isNotEmpty)
+                              _Pill(
+                                label:
+                                    reportFormatLabels[report
+                                        .pipelineVersion] ??
+                                    report.pipelineVersion,
+                                bg: colors.secondaryContainer,
+                                fg: colors.secondary,
+                                hasBorder: false,
+                              ),
                             _StarRating(rating: report.rating),
                           ],
                         ),
                         const SizedBox(height: 12),
 
-                        const Divider(height: 1, color: AppColors.borderSoft),
+                        const Divider(height: 1),
                         const SizedBox(height: 10),
 
                         // Action row
-                        Row(
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: <Widget>[
                             FilledButton.icon(
                               key: ValueKey('library-open-${report.id}'),
                               style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.copper,
-                                foregroundColor: AppColors.onCopper,
+                                backgroundColor: colors.primary,
+                                foregroundColor: colors.onPrimary,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
                                   vertical: 10,
                                 ),
-                                textStyle: GoogleFonts.ibmPlexSans(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                textStyle: Theme.of(
+                                  context,
+                                ).textTheme.labelLarge,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(9),
                                 ),
@@ -319,7 +268,6 @@ class _ReportCard extends StatelessWidget {
                               onPressed: onGenerate,
                               icon: const Icon(Icons.add_circle_outline),
                             ),
-                            const Spacer(),
                             TextButton.icon(
                               key: ValueKey('library-rate-${report.id}'),
                               icon: const Icon(
@@ -336,7 +284,7 @@ class _ReportCard extends StatelessWidget {
                                 size: 18,
                               ),
                               tooltip: 'Delete',
-                              color: AppColors.inkSoft,
+                              color: colors.onSurfaceVariant,
                               onPressed: () => _confirmDelete(context),
                             ),
                           ],
@@ -376,12 +324,13 @@ class _Pill extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(20),
-        border: hasBorder ? Border.all(color: AppColors.border) : null,
+        border: hasBorder
+            ? Border.all(color: Theme.of(context).colorScheme.outline)
+            : null,
       ),
       child: Text(
         label,
-        style: GoogleFonts.ibmPlexSans(
-          fontSize: 11,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
           fontWeight: FontWeight.w500,
           color: fg,
         ),
@@ -399,6 +348,7 @@ class _StarRating extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     // Rating 1-10 mapped to 5 stars
     final filledStars = rating != null ? (rating! / 2).round().clamp(0, 5) : 0;
 
@@ -411,17 +361,16 @@ class _StarRating extends StatelessWidget {
             isFilled ? Icons.star_rounded : Icons.star_outline_rounded,
             size: 15,
             color: isFilled
-                ? AppColors.copper
-                : AppColors.inkFaint.withValues(alpha: 0.5),
+                ? colors.primary
+                : colors.onSurfaceVariant.withValues(alpha: 0.5),
           );
         }),
         const SizedBox(width: 4),
         Text(
           rating != null ? '$rating/10' : 'Not rated',
-          style: GoogleFonts.ibmPlexMono(
-            fontSize: 10.6,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
             fontWeight: FontWeight.w600,
-            color: rating != null ? AppColors.copper : AppColors.inkFaint,
+            color: rating != null ? colors.primary : colors.onSurfaceVariant,
           ),
         ),
       ],
