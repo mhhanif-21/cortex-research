@@ -56,7 +56,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Sign in')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Sign in'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: <Widget>[

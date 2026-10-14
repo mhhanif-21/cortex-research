@@ -23,6 +23,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Sign in'), findsWidgets);
+    expect(find.byType(BackButton), findsNothing);
+    expect(find.byTooltip('Back'), findsNothing);
     expect(find.text('Preferensi awal'), findsNothing);
     expect(find.byKey(const ValueKey('goal-field')), findsNothing);
     expect(find.byKey(const ValueKey('category-field')), findsNothing);
