@@ -25,24 +25,17 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const CircularProgressIndicator(color: AppColors.copper),
+            const CircularProgressIndicator(),
             const SizedBox(height: 28),
             Text(
               'Searching papers on arXiv…',
-              style: GoogleFonts.sourceSerif4(
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
-                color: AppColors.ink,
-              ),
+              style: Theme.of(context).textTheme.headlineSmall,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
             Text(
               catName,
-              style: GoogleFonts.ibmPlexSans(
-                fontSize: 13,
-                color: AppColors.inkSoft,
-              ),
+              style: Theme.of(context).textTheme.bodyMedium,
               textAlign: TextAlign.center,
             ),
           ],
@@ -56,23 +49,20 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
   Widget _buildResultsState() {
     final result = widget.viewModel.searchResult!;
     final selectedCount = widget.viewModel.selectedCount;
+    final colors = Theme.of(context).colorScheme;
 
     return Column(
       children: [
         // Results header
         Container(
-          color: AppColors.surface,
+          color: colors.surface,
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 '${result.candidates.length} papers found · ${result.categoryName}',
-                style: GoogleFonts.sourceSerif4(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
-                ),
+                style: Theme.of(context).textTheme.titleLarge,
               ),
               if (result.totalExcluded > 0 || result.totalNoHtml > 0) ...[
                 const SizedBox(height: 8),
@@ -92,7 +82,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                 children: [
                   TextButton(
                     style: TextButton.styleFrom(
-                      foregroundColor: AppColors.copper,
+                      foregroundColor: colors.primary,
                       padding: EdgeInsets.zero,
                       minimumSize: const Size(0, 0),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -100,17 +90,15 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                     onPressed: widget.viewModel.selectAll,
                     child: Text(
                       'Select all',
-                      style: GoogleFonts.ibmPlexSans(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.copper,
-                      ),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.labelLarge?.copyWith(color: colors.primary),
                     ),
                   ),
                   const SizedBox(width: 16),
                   TextButton(
                     style: TextButton.styleFrom(
-                      foregroundColor: AppColors.inkSoft,
+                      foregroundColor: colors.onSurfaceVariant,
                       padding: EdgeInsets.zero,
                       minimumSize: const Size(0, 0),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -118,10 +106,8 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                     onPressed: widget.viewModel.deselectAll,
                     child: Text(
                       'Deselect all',
-                      style: GoogleFonts.ibmPlexSans(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.inkSoft,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -130,15 +116,14 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
             ],
           ),
         ),
-        Divider(height: 1, color: AppColors.borderSoft),
+        const Divider(height: 1),
 
         // Paper list
         Expanded(
           child: ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
             itemCount: result.candidates.length,
-            separatorBuilder: (_, __) =>
-                Divider(height: 1, color: AppColors.borderSoft),
+            separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (context, index) {
               final candidate = result.candidates[index];
               final isSelected = widget.viewModel.selectedIds.contains(
@@ -155,9 +140,9 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
         ),
 
         // Sticky footer
-        Divider(height: 1, color: AppColors.borderSoft),
+        const Divider(height: 1),
         Container(
-          color: AppColors.surface,
+          color: colors.surface,
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -169,11 +154,8 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                 isExpanded: true,
                 decoration: const InputDecoration(),
                 initialValue: widget.viewModel.selectedPipelineVersion,
-                dropdownColor: AppColors.surface2,
-                style: GoogleFonts.ibmPlexSans(
-                  fontSize: 13.5,
-                  color: AppColors.ink,
-                ),
+                dropdownColor: colors.surfaceContainer,
+                style: Theme.of(context).textTheme.bodyMedium,
                 items: supportedPipelineVersions
                     .map(
                       (version) => DropdownMenuItem<String>(
@@ -207,10 +189,10 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                           ? widget.viewModel.generateSelected
                           : null,
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.copper,
-                        foregroundColor: AppColors.onCopper,
-                        disabledBackgroundColor: AppColors.surface2,
-                        disabledForegroundColor: AppColors.inkFaint,
+                        backgroundColor: colors.primary,
+                        foregroundColor: colors.onPrimary,
+                        disabledBackgroundColor: colors.surfaceContainer,
+                        disabledForegroundColor: colors.onSurfaceVariant,
                       ),
                       child: Text('Create Report ($selectedCount papers)'),
                     ),
@@ -234,29 +216,22 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
+            Icon(
               Icons.inbox_outlined,
               size: 56,
-              color: AppColors.inkFaint,
+              color: context._onSurfaceFaint,
             ),
             const SizedBox(height: 20),
             Text(
               'No new papers found',
-              style: GoogleFonts.sourceSerif4(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: AppColors.ink,
-              ),
+              style: Theme.of(context).textTheme.headlineSmall,
               textAlign: TextAlign.center,
             ),
             if (result != null && result.totalExcluded > 0) ...[
               const SizedBox(height: 10),
               Text(
                 '${result.totalExcluded} papers skipped — already processed.',
-                style: GoogleFonts.ibmPlexSans(
-                  fontSize: 13,
-                  color: AppColors.inkSoft,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium,
                 textAlign: TextAlign.center,
               ),
             ],
@@ -285,15 +260,11 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const CircularProgressIndicator(color: AppColors.copper),
+            const CircularProgressIndicator(),
             const SizedBox(height: 28),
             Text(
               'Submitting ${widget.viewModel.selectedCount} papers for report generation...',
-              style: GoogleFonts.sourceSerif4(
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
-                color: AppColors.ink,
-              ),
+              style: Theme.of(context).textTheme.headlineSmall,
               textAlign: TextAlign.center,
             ),
           ],
@@ -306,35 +277,29 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
 
   Widget _buildGeneratedState() {
     final result = widget.viewModel.generateResult!;
+    final colors = Theme.of(context).colorScheme;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(40),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
+            Icon(
               Icons.check_circle_outline_rounded,
               size: 60,
-              color: AppColors.sage,
+              color: context._success,
             ),
             const SizedBox(height: 20),
             Text(
               '${result.generatedCount} papers successfully submitted for report generation.',
-              style: GoogleFonts.sourceSerif4(
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
-                color: AppColors.ink,
-              ),
+              style: Theme.of(context).textTheme.headlineSmall,
               textAlign: TextAlign.center,
             ),
             if (result.skippedCount > 0) ...[
               const SizedBox(height: 10),
               Text(
                 '${result.skippedCount} other papers saved and will not be offered again.',
-                style: GoogleFonts.ibmPlexSans(
-                  fontSize: 13,
-                  color: AppColors.inkSoft,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium,
                 textAlign: TextAlign.center,
               ),
             ],
@@ -344,11 +309,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'Submitted Reports',
-                  style: GoogleFonts.sourceSerif4(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
               const SizedBox(height: 8),
@@ -362,8 +323,8 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                     vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    border: Border.all(color: AppColors.borderSoft),
+                    color: colors.surface,
+                    border: Border.all(color: colors.outlineVariant),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Column(
@@ -371,19 +332,12 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                     children: [
                       Text(
                         paper.title.isEmpty ? paper.paperId : paper.title,
-                        style: GoogleFonts.ibmPlexSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
-                        ),
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 3),
                       Text(
                         'Job: ${paper.jobId}',
-                        style: GoogleFonts.ibmPlexMono(
-                          fontSize: 11,
-                          color: AppColors.inkFaint,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
                   ),
@@ -398,8 +352,8 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                   context,
                 ).pushReplacementNamed(AppRoutes.pending),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.copper,
-                  foregroundColor: AppColors.onCopper,
+                  backgroundColor: colors.primary,
+                  foregroundColor: colors.onPrimary,
                 ),
                 child: const Text('View in Pending'),
               ),
@@ -427,19 +381,11 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
-              Icons.error_outline_rounded,
-              size: 56,
-              color: AppColors.terracotta,
-            ),
+            Icon(Icons.error_outline_rounded, size: 56, color: context._danger),
             const SizedBox(height: 20),
             Text(
               'An Error Occurred',
-              style: GoogleFonts.sourceSerif4(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: AppColors.ink,
-              ),
+              style: Theme.of(context).textTheme.headlineSmall,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 10),
@@ -447,10 +393,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
               widget.viewModel.errorMessage.isNotEmpty
                   ? widget.viewModel.errorMessage
                   : 'An error occurred while processing your request. Please try again.',
-              style: GoogleFonts.ibmPlexSans(
-                fontSize: 13,
-                color: AppColors.inkSoft,
-              ),
+              style: Theme.of(context).textTheme.bodyMedium,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 28),

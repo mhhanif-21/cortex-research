@@ -40,9 +40,9 @@ class _ActionCardState extends State<_ActionCard>
         child: Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: context._surface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border, width: 1),
+            border: Border.all(color: context._outline, width: 1),
           ),
           child: Row(
             children: [
@@ -51,10 +51,10 @@ class _ActionCardState extends State<_ActionCard>
                 width: 46,
                 height: 46,
                 decoration: BoxDecoration(
-                  color: AppColors.surface2,
+                  color: context._surfaceContainer,
                   borderRadius: BorderRadius.circular(13),
                 ),
-                child: Icon(widget.icon, color: AppColors.copper, size: 22),
+                child: Icon(widget.icon, color: context._primary, size: 22),
               ),
               const SizedBox(width: 16),
               // Text
@@ -64,27 +64,20 @@ class _ActionCardState extends State<_ActionCard>
                   children: [
                     Text(
                       widget.title,
-                      style: GoogleFonts.sourceSerif4(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 3),
                     Text(
                       widget.subtitle,
-                      style: GoogleFonts.ibmPlexSans(
-                        fontSize: 11.8,
-                        color: AppColors.inkSoft,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: 10),
-              const Icon(
+              Icon(
                 Icons.chevron_right_rounded,
-                color: AppColors.inkFaint,
+                color: context._onSurfaceFaint,
                 size: 20,
               ),
             ],
@@ -106,18 +99,11 @@ class _InfoChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.surface2,
+        color: context._surfaceContainer,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border, width: 1),
+        border: Border.all(color: context._outline, width: 1),
       ),
-      child: Text(
-        label,
-        style: GoogleFonts.ibmPlexSans(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w500,
-          color: AppColors.inkSoft,
-        ),
-      ),
+      child: Text(label, style: Theme.of(context).textTheme.labelMedium),
     );
   }
 }
@@ -132,11 +118,9 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: GoogleFonts.ibmPlexSans(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        color: AppColors.inkSoft,
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(
         letterSpacing: 0.4,
+        color: context._onSurfaceVariant,
       ),
     );
   }
@@ -161,8 +145,8 @@ class _CandidateTile extends StatelessWidget {
       selected: isSelected,
       child: InkWell(
         onTap: onToggle,
-        splashColor: AppColors.copper.withAlpha(20),
-        highlightColor: AppColors.copper.withAlpha(10),
+        splashColor: context._primary.withAlpha(20),
+        highlightColor: context._primary.withAlpha(10),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
           child: Row(
@@ -173,9 +157,9 @@ class _CandidateTile extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 1),
                 child: Checkbox(
                   value: isSelected,
-                  activeColor: AppColors.copper,
-                  checkColor: AppColors.onCopper,
-                  side: const BorderSide(color: AppColors.border, width: 1.5),
+                  activeColor: context._primary,
+                  checkColor: context._onPrimary,
+                  side: BorderSide(color: context._outline, width: 1.5),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(5),
                   ),
@@ -193,20 +177,12 @@ class _CandidateTile extends StatelessWidget {
                   children: [
                     Text(
                       candidate.title,
-                      style: GoogleFonts.sourceSerif4(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                        height: 1.35,
-                      ),
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 5),
                     Text(
                       _formatAuthors(candidate),
-                      style: GoogleFonts.ibmPlexMono(
-                        fontSize: 11,
-                        color: AppColors.inkSoft,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
                     const SizedBox(height: 8),
                     _ExpandableAbstract(
@@ -220,18 +196,17 @@ class _CandidateTile extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.copperTint,
+                        color: context._primaryContainer,
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color: AppColors.copper.withAlpha(60),
+                          color: context._primary.withAlpha(60),
                         ),
                       ),
                       child: Text(
                         'arXiv:${candidate.arxivId}',
-                        style: GoogleFonts.ibmPlexMono(
-                          fontSize: 10.5,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           fontWeight: FontWeight.w600,
-                          color: AppColors.copper,
+                          color: context._primary,
                         ),
                       ),
                     ),
@@ -275,11 +250,7 @@ class _ExpandableAbstractState extends State<_ExpandableAbstract> {
           widget.text,
           maxLines: _expanded ? null : 3,
           overflow: _expanded ? null : TextOverflow.ellipsis,
-          style: GoogleFonts.ibmPlexSans(
-            fontSize: 12.5,
-            color: AppColors.inkSoft,
-            height: 1.5,
-          ),
+          style: Theme.of(context).textTheme.bodyMedium,
         ),
         GestureDetector(
           onTap: () => setState(() => _expanded = !_expanded),
@@ -287,10 +258,9 @@ class _ExpandableAbstractState extends State<_ExpandableAbstract> {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               _expanded ? 'Show less' : 'Show more',
-              style: GoogleFonts.ibmPlexSans(
-                fontSize: 11.5,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w600,
-                color: AppColors.copper,
+                color: context._primary,
               ),
             ),
           ),

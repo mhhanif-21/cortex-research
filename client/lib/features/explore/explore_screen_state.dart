@@ -58,24 +58,18 @@ class _ExploreScreenState extends State<ExploreScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.surface,
         leading: _appBarBackEnabled()
             ? IconButton(
                 icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
-                color: AppColors.inkSoft,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
                 onPressed: _appBarBack(),
               )
             : const SizedBox.shrink(),
         automaticallyImplyLeading: false,
         title: Text(
           _appBarTitle(),
-          style: GoogleFonts.sourceSerif4(
-            fontSize: 20,
-            fontWeight: FontWeight.w600,
-            color: AppColors.ink,
-          ),
+          style: Theme.of(context).textTheme.titleLarge,
         ),
       ),
       body: AnimatedSwitcher(
@@ -120,11 +114,7 @@ class _ExploreScreenState extends State<ExploreScreen>
             children: [
               Text(
                 'Search recent arXiv papers by research category.',
-                style: GoogleFonts.ibmPlexSans(
-                  fontSize: 13.5,
-                  color: AppColors.inkSoft,
-                  height: 1.5,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium,
               ),
               const SizedBox(height: 28),
               _ActionCard(
@@ -177,11 +167,8 @@ class _ExploreScreenState extends State<ExploreScreen>
               DropdownButtonFormField<String>(
                 decoration: const InputDecoration(),
                 initialValue: _selectedCategory,
-                dropdownColor: AppColors.surface2,
-                style: GoogleFonts.ibmPlexSans(
-                  fontSize: 13.5,
-                  color: AppColors.ink,
-                ),
+                dropdownColor: Theme.of(context).colorScheme.surfaceContainer,
+                style: Theme.of(context).textTheme.bodyMedium,
                 items: availableCategories.map((c) {
                   return DropdownMenuItem(value: c.key, child: Text(c.name));
                 }).toList(),
@@ -202,15 +189,13 @@ class _ExploreScreenState extends State<ExploreScreen>
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.copperTint,
+                      color: Theme.of(context).colorScheme.primaryContainer,
                       borderRadius: BorderRadius.circular(7),
                     ),
                     child: Text(
                       _maxResults.toInt().toString(),
-                      style: GoogleFonts.ibmPlexMono(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.copper,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ),
                   ),
@@ -218,10 +203,14 @@ class _ExploreScreenState extends State<ExploreScreen>
               ),
               SliderTheme(
                 data: SliderTheme.of(context).copyWith(
-                  activeTrackColor: AppColors.copper,
-                  inactiveTrackColor: AppColors.surface2,
-                  thumbColor: AppColors.copper,
-                  overlayColor: AppColors.copper.withAlpha(30),
+                  activeTrackColor: Theme.of(context).colorScheme.primary,
+                  inactiveTrackColor: Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainer,
+                  thumbColor: Theme.of(context).colorScheme.primary,
+                  overlayColor: Theme.of(
+                    context,
+                  ).colorScheme.primary.withAlpha(30),
                   trackHeight: 3,
                 ),
                 child: Slider(
