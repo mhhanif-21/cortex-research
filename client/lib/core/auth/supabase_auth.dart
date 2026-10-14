@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../api/http_core_api_client.dart';
+import '../api/core_http_transport.dart';
 import '../api/json_codec.dart';
 
 class AuthSession {

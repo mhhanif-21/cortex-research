@@ -276,6 +276,18 @@ void main() {
     expect(invalid.validationError, contains('CORE_API_BASE_URL'));
   });
 
+  test('production runtime requires an explicit Android application ID', () {
+    const invalid = ClientRuntimeConfig(
+      coreApiBaseUrl: 'https://core.example.com',
+      supabaseUrl: 'https://project.supabase.co',
+      supabaseAnonKey: 'public-anon-key',
+      androidApplicationId: '',
+    );
+
+    expect(invalid.isProductionReady, isFalse);
+    expect(invalid.validationError, contains('ANDROID_APPLICATION_ID'));
+  });
+
   test('server-scoped resource routes stay behind an active session', () {
     const reportId = '33333333-3333-3333-3333-333333333333';
     final guard = RouteGuard();

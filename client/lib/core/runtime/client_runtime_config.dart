@@ -52,6 +52,9 @@ class ClientRuntimeConfig {
         _isForbiddenProductionBinding(repositoryBinding)) {
       return 'CLIENT_REPOSITORY_BINDING tidak boleh memakai mock/fake/in-memory di production.';
     }
+    if (mode == 'production' && !_isValidApplicationId(androidApplicationId)) {
+      return 'ANDROID_APPLICATION_ID belum dikonfigurasi dengan benar.';
+    }
     if (!hasCoreConfiguration) {
       return 'CORE_API_BASE_URL belum dikonfigurasi.';
     }
@@ -79,6 +82,12 @@ class ClientRuntimeConfig {
         uri.host == '127.0.0.1' ||
         uri.host == 'host.docker.internal';
     return scheme == 'https' || (scheme == 'http' && localDevelopmentHost);
+  }
+
+  static bool _isValidApplicationId(String value) {
+    return RegExp(
+      r'^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$',
+    ).hasMatch(value.trim());
   }
 
   static bool _isForbiddenProductionBinding(String value) {

@@ -4,8 +4,10 @@
 import '../api/api_models.dart';
 import '../api/authenticated_core_api_client.dart';
 import '../api/http_core_api_client.dart';
+import '../api/platform_transport_factory.dart';
 import '../api/request_ids.dart';
 import '../auth/supabase_auth.dart';
+import '../auth/platform_session_store_factory.dart';
 import '../navigation/app_routes.dart';
 import 'client_runtime_config.dart';
 import '../../features/library/core_library_repository.dart';
@@ -54,14 +56,14 @@ class ProductionClientRuntime {
 
     final auth = SupabaseAuthSessionManager(
       anonKey: config.supabaseAnonKey,
-      transport: IoCoreHttpTransport(baseUri: config.supabaseUri!),
-      store: FlutterSecureAuthSessionStore(),
+      transport: createPlatformCoreHttpTransport(baseUri: config.supabaseUri!),
+      store: createPlatformAuthSessionStore(),
     );
     await auth.restore();
 
     final authenticatedClient = AuthenticatedCoreApiClient(
       delegate: HttpCoreApiClient(
-        transport: IoCoreHttpTransport(baseUri: config.coreApiUri!),
+        transport: createPlatformCoreHttpTransport(baseUri: config.coreApiUri!),
       ),
       session: auth,
     );

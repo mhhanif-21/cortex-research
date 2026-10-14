@@ -119,7 +119,7 @@ void main() {
       ).readAsString();
       final source = <String>[app, runtime, main, login, screen].join('\n');
 
-      expect(runtime, contains('FlutterSecureAuthSessionStore'));
+      expect(runtime, contains('createPlatformAuthSessionStore'));
       expect(runtime, contains('CoreOnboardingRepository'));
       expect(main, isNot(contains('enableLocalFallback')));
       expect(main, contains('productionRuntime: runtime'));
