@@ -19,8 +19,8 @@ param logAnalyticsWorkspaceName string
 @description('Key Vault name.')
 param keyVaultName string
 
-@description('Container Apps Environment name.')
-param containerAppsEnvironmentName string
+@description('Optional existing Container Apps Environment resource ID to reuse without changing its configuration.')
+param existingContainerAppsEnvironmentId string = ''
 
 @description('User-assigned identity used by Core.')
 param coreIdentityName string
@@ -55,7 +55,7 @@ resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
   }
 }
 
-resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2022-10-01' = {
+resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2022-10-01' = if (empty(existingContainerAppsEnvironmentId)) {
   name: logAnalyticsWorkspaceName
   location: location
   tags: union(tags, {
@@ -111,23 +111,6 @@ resource acrPullIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-
   tags: tags
 }
 
-resource containerAppsEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' = {
-  name: containerAppsEnvironmentName
-  location: location
-  tags: tags
-  properties: {
-    appLogsConfiguration: {
-      destination: 'log-analytics'
-      logAnalyticsConfiguration: {
-        customerId: logAnalytics.properties.customerId
-        // The API requires listKeys to receive the resource ID string here.
-        #disable-next-line use-resource-symbol-reference
-        sharedKey: listKeys(logAnalytics.id, '2022-10-01').primarySharedKey
-      }
-    }
-  }
-}
-
 var acrPullRoleDefinitionId = subscriptionResourceId(
   'Microsoft.Authorization/roleDefinitions',
   '7f951dda-4ed3-4680-a7ca-43fe172d538d'
@@ -171,7 +154,8 @@ output acrId string = acr.id
 output acrLoginServer string = acr.properties.loginServer
 output keyVaultId string = keyVault.id
 output keyVaultUri string = keyVault.properties.vaultUri
-output containerAppsEnvironmentId string = containerAppsEnvironment.id
+output logAnalyticsId string = empty(existingContainerAppsEnvironmentId) ? logAnalytics!.id : ''
+output logAnalyticsCustomerId string = empty(existingContainerAppsEnvironmentId) ? logAnalytics!.properties.customerId : ''
 output coreIdentityId string = coreIdentity.id
 output workerIdentityId string = workerIdentity.id
 output acrPullIdentityId string = acrPullIdentity.id

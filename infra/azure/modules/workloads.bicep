@@ -22,11 +22,20 @@ param rollbackCoreRevisionName string = ''
 @description('Worker Container Apps Job name.')
 param workerJobName string
 
+@description('Manual Alembic migration Job name.')
+param migrationJobName string
+
 @description('One-time owner profile bootstrap Job name.')
 param ownerBootstrapJobName string
 
 @description('Creates the bounded owner bootstrap Job. Keep false except during the F134-T03 production bootstrap.')
 param deployOwnerBootstrapJob bool = false
+
+@description('Explicit browser origin allowlist for the Core API.')
+param corsAllowedOrigins array
+
+@description('Private Supabase Storage bucket used by report assets.')
+param reportAssetBucket string
 
 @description('Core repository name inside the provisioned ACR.')
 param coreImageRepository string
@@ -174,7 +183,7 @@ var coreIngressTraffic = empty(rollbackCoreRevisionName) ? [
 var coreSecrets = [
   {
     name: 'database-url'
-    keyVaultUrl: '${keyVaultUri}secrets/database-url'
+    keyVaultUrl: '${keyVaultUri}secrets/core-database-url'
     identity: coreIdentityId
   }
   {
@@ -203,23 +212,31 @@ var coreSecrets = [
   }
 ]
 
-var ownerBootstrapSecrets = [
+var workloadSecrets = [
   {
     name: 'database-url'
     keyVaultUrl: '${keyVaultUri}secrets/database-url'
     identity: coreIdentityId
   }
+]
+
+var ownerBootstrapSecrets = concat(workloadSecrets, [
   {
     name: 'owner-bootstrap-id'
     keyVaultUrl: '${keyVaultUri}secrets/owner-bootstrap-user-id'
     identity: coreIdentityId
   }
-]
+])
 
 var workerSecrets = [
   {
     name: 'database-url'
-    keyVaultUrl: '${keyVaultUri}secrets/database-url'
+    keyVaultUrl: '${keyVaultUri}secrets/worker-database-url'
+    identity: workerIdentityId
+  }
+  {
+    name: 'keda-database-url'
+    keyVaultUrl: '${keyVaultUri}secrets/worker-keda-database-url'
     identity: workerIdentityId
   }
   {
@@ -302,11 +319,11 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
             }
             {
               name: 'CORE_ENABLED_CAPABILITIES'
-              value: 'papers,triage,settings,library,model-routes,personalization-models,manual-arxiv'
+              value: 'papers,triage,settings,library,model-routes,personalization-models,manual-arxiv,custom-search'
             }
             {
               name: 'CORE_REPOSITORY_BINDING'
-              value: 'asyncpg-paper-daily,asyncpg-triage-audit,asyncpg-settings-configuration,asyncpg-report-library-notifications,asyncpg-model-routes,asyncpg-personalization-models-private-storage,asyncpg-manual-arxiv'
+              value: 'asyncpg-paper-daily,asyncpg-triage-audit,asyncpg-settings-configuration,asyncpg-report-library-notifications,asyncpg-model-routes,asyncpg-personalization-models-private-storage,asyncpg-manual-arxiv,asyncpg-custom-search'
             }
             {
               name: 'CORE_PROVIDER_MODE'
@@ -326,7 +343,11 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
             }
             {
               name: 'SUPABASE_REPORT_ASSET_BUCKET'
-              value: 'private-report-assets'
+              value: reportAssetBucket
+            }
+            {
+              name: 'CORE_CORS_ALLOWED_ORIGINS'
+              value: join(corsAllowedOrigins, ',')
             }
             {
               name: 'UNDO_SECRET_KEY'
@@ -347,9 +368,20 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
           ]
           probes: [
             {
-              type: 'Readiness'
+              type: 'Liveness'
               httpGet: {
                 path: '/health'
+                port: 8000
+              }
+              initialDelaySeconds: 10
+              periodSeconds: 30
+              timeoutSeconds: 3
+              failureThreshold: 3
+            }
+            {
+              type: 'Readiness'
+              httpGet: {
+                path: '/ready'
                 port: 8000
               }
               initialDelaySeconds: 10
@@ -400,8 +432,8 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
               name: 'job-queue-depth'
               type: 'postgresql'
               metadata: {
-                connectionFromEnv: 'DATABASE_URL'
-                query: 'SELECT COALESCE(COUNT(*), 0) FROM job_queue WHERE status IN (\'queued\', \'retryable\') AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())'
+                connectionFromEnv: 'KEDA_DATABASE_URL'
+                query: 'SELECT COALESCE(COUNT(*), 0) FROM cortex.job_queue WHERE status IN (\'queued\', \'retryable\') AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())'
                 targetQueryValue: '1'
               }
             }
@@ -443,6 +475,10 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
               secretRef: 'database-url'
             }
             {
+              name: 'KEDA_DATABASE_URL'
+              secretRef: 'keda-database-url'
+            }
+            {
               name: 'SUPABASE_URL'
               secretRef: 'supabase-url'
             }
@@ -452,7 +488,7 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
             }
             {
               name: 'SUPABASE_REPORT_ASSET_BUCKET'
-              value: 'private-report-assets'
+              value: reportAssetBucket
             }
             {
               name: 'WORKER_ID'
@@ -609,8 +645,61 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
   }
 }
 
-// This manual Job uses the Core image but does not start the Core HTTP app.
-// It has least-privilege database and owner-identity secret references only.
+// Job migrasi manual memakai image Core dan hanya mengakses secret database.
+resource migrationJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
+  name: migrationJobName
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${coreIdentityId}': {}
+      '${acrPullIdentityId}': {}
+    }
+  }
+  properties: {
+    environmentId: containerAppsEnvironmentId
+    configuration: {
+      triggerType: 'Manual'
+      replicaTimeout: 1800
+      replicaRetryLimit: 0
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      registries: [
+        {
+          server: acrLoginServer
+          identity: acrPullIdentityId
+        }
+      ]
+      secrets: workloadSecrets
+    }
+    template: {
+      containers: [
+        {
+          name: 'database-migration'
+          image: '${acrLoginServer}/${coreImageRepository}@${coreImageDigest}'
+          command: ['alembic']
+          args: ['upgrade', 'head']
+          resources: {
+            cpu: json(coreCpu)
+            memory: coreMemory
+          }
+          env: [
+            {
+              name: 'DATABASE_URL'
+              secretRef: 'database-url'
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+
+// Bootstrap tetap memiliki job, secret, dan sakelar independen dari migrasi.
+// Job ini memakai identitas pemilik hanya ketika bootstrap diminta eksplisit.
 resource ownerBootstrapJob 'Microsoft.App/jobs@2024-03-01' = if (deployOwnerBootstrapJob) {
   name: ownerBootstrapJobName
   location: location
@@ -674,3 +763,4 @@ resource ownerBootstrapJob 'Microsoft.App/jobs@2024-03-01' = if (deployOwnerBoot
 
 output coreAppId string = deployWorkloads ? coreApp.id : ''
 output workerJobId string = deployWorkloads ? workerJob.id : ''
+output migrationJobId string = deployWorkloads ? migrationJob.id : ''

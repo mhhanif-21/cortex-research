@@ -1,0 +1,15 @@
+{
+  "resource_group": "cortex-validation-rg",
+  "core_app": "cortex-validation-core",
+  "worker_job": "cortex-validation-worker",
+  "migrate_job": "cortex-validation-migrate",
+  "registry": "cortexvalidationregistry",
+  "location": "indonesiacentral",
+  "database_schema": "cortex",
+  "core_api_url": "https://replace-with-validation-api.example.com",
+  "supabase_url": "https://replace-with-validation-project.supabase.co",
+  "key_vault": "cortex-validation-vault",
+  "supabase_anon_key_secret_name": "supabase-anon-key",
+  "android_application_id": "com.cortexresearch.validation",
+  "android_signing_config": "client/signing.local.json"
+}

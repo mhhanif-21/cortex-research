@@ -55,11 +55,20 @@ param rollbackCoreRevisionName string = ''
 @description('Worker Container Apps Job name.')
 param workerJobName string = 'cortex-worker'
 
+@description('Manual Alembic migration Job name. The Job is never started by deployment.')
+param migrationJobName string = 'cortex-migrations'
+
 @description('One-time owner profile bootstrap Job name.')
 param ownerBootstrapJobName string = 'cortex-owner-bootstrap'
 
 @description('Creates the bounded owner bootstrap Job. Keep false except during the F134-T03 production bootstrap.')
 param deployOwnerBootstrapJob bool = false
+
+@description('Allowed browser origins for Core CORS; provide explicit HTTP(S) origins per environment.')
+param corsAllowedOrigins array = []
+
+@description('Private Supabase Storage bucket used by report assets.')
+param reportAssetBucket string = 'private-report-assets'
 
 @description('Core repository name inside the provisioned ACR.')
 param coreImageRepository string = 'core-service'
@@ -173,6 +182,9 @@ param logRetentionDays int = 30
 @description('Log Analytics daily ingestion cap in GB. This value is also recorded in the resource tags and must be verified in Azure after deployment.')
 param logDailyIngestionCapGb string = '0.1'
 
+@description('Optional existing Container Apps Environment resource ID. When set, foundation uses it without modifying its configuration.')
+param existingContainerAppsEnvironmentId string = ''
+
 var tags = {
   project: projectTag
   environment: environmentTag
@@ -220,7 +232,7 @@ module foundation 'modules/foundation.bicep' = {
     acrName: generatedAcrName
     logAnalyticsWorkspaceName: generatedLogAnalyticsName
     keyVaultName: generatedKeyVaultName
-    containerAppsEnvironmentName: generatedContainerAppsEnvironmentName
+    existingContainerAppsEnvironmentId: existingContainerAppsEnvironmentId
     coreIdentityName: '${toLower(resourceGroupName)}-core-mi'
     workerIdentityName: '${toLower(resourceGroupName)}-worker-mi'
     acrPullIdentityName: '${toLower(resourceGroupName)}-acr-mi'
@@ -229,6 +241,22 @@ module foundation 'modules/foundation.bicep' = {
     enablePurgeProtection: keyVaultPurgeProtection
   }
 }
+
+module containerAppsEnvironment 'modules/container_apps_environment.bicep' = if (empty(existingContainerAppsEnvironmentId)) {
+  name: 'cortex-environment-${uniqueString(resourceGroup.id)}'
+  scope: resourceGroup
+  params: {
+    location: location
+    tags: tags
+    environmentName: generatedContainerAppsEnvironmentName
+    logAnalyticsWorkspaceId: foundation.outputs.logAnalyticsId
+    logAnalyticsCustomerId: foundation.outputs.logAnalyticsCustomerId
+  }
+}
+
+var containerAppsEnvironmentId = empty(existingContainerAppsEnvironmentId)
+  ? containerAppsEnvironment!.outputs.environmentId
+  : existingContainerAppsEnvironmentId
 
 module workloads 'modules/workloads.bicep' = {
   name: 'cortex-workloads-${uniqueString(resourceGroup.id)}'
@@ -240,14 +268,17 @@ module workloads 'modules/workloads.bicep' = {
     coreAppName: coreAppName
     rollbackCoreRevisionName: rollbackCoreRevisionName
     workerJobName: workerJobName
+    migrationJobName: migrationJobName
     ownerBootstrapJobName: ownerBootstrapJobName
     deployOwnerBootstrapJob: deployOwnerBootstrapJob
+    corsAllowedOrigins: corsAllowedOrigins
+    reportAssetBucket: reportAssetBucket
     coreImageRepository: coreImageRepository
     coreImageDigest: coreImageDigest
     ownerBootstrapImageDigest: ownerBootstrapImageDigest
     workerImageRepository: workerImageRepository
     workerImageDigest: workerImageDigest
-    containerAppsEnvironmentId: foundation.outputs.containerAppsEnvironmentId
+    containerAppsEnvironmentId: containerAppsEnvironmentId
     acrLoginServer: foundation.outputs.acrLoginServer
     acrPullIdentityId: foundation.outputs.acrPullIdentityId
     coreIdentityId: foundation.outputs.coreIdentityId
@@ -286,7 +317,7 @@ output resourceGroupId string = resourceGroup.id
 output budgetId string = budget.outputs.budgetId
 output acrLoginServer string = foundation.outputs.acrLoginServer
 output keyVaultUri string = foundation.outputs.keyVaultUri
-output containerAppsEnvironmentId string = foundation.outputs.containerAppsEnvironmentId
+output containerAppsEnvironmentId string = containerAppsEnvironmentId
 output coreIdentityId string = foundation.outputs.coreIdentityId
 output workerIdentityId string = foundation.outputs.workerIdentityId
 output acrPullIdentityId string = foundation.outputs.acrPullIdentityId

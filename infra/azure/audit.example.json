@@ -1,0 +1,9 @@
+{
+  "resource_group": "<resource-group>",
+  "core_app": "<api-container-app>",
+  "worker_job": "<worker-job>",
+  "migrate_job": "<migration-job>",
+  "registry": "<registry-name>",
+  "location": "<azure-location>",
+  "database_schema": "cortex"
+}

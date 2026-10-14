@@ -21,6 +21,11 @@ param budgetContactEmails = [
 param deployWorkloads = true
 param coreAppName = 'cortex-core'
 param workerJobName = 'cortex-worker'
+param migrationJobName = 'cortex-migrations'
+param corsAllowedOrigins = [
+  'https://cortex.example'
+]
+param reportAssetBucket = 'private-report-assets'
 
 // Replace the zero digests with the exact digest returned by ACR. The
 // template constructs image@sha256:<digest> and cannot deploy a tag.

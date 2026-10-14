@@ -23,12 +23,13 @@ def test_core_workload_bindings_pass_the_real_production_guard(monkeypatch) -> N
 
     source = _WORKLOADS.read_text(encoding="utf-8")
     capabilities = (
-        "papers,triage,settings,library,model-routes,personalization-models,manual-arxiv"
+        "papers,triage,settings,library,model-routes,personalization-models,manual-arxiv,custom-search"
     )
     bindings = (
         "asyncpg-paper-daily,asyncpg-triage-audit,asyncpg-settings-configuration,"
         "asyncpg-report-library-notifications,asyncpg-model-routes,"
-        "asyncpg-personalization-models-private-storage,asyncpg-manual-arxiv"
+        "asyncpg-personalization-models-private-storage,asyncpg-manual-arxiv,"
+        "asyncpg-custom-search"
     )
 
     assert f"value: '{capabilities}'" in source
@@ -70,3 +71,13 @@ def test_core_rollout_preserves_the_previous_healthy_revision_for_rollback() -> 
     assert "param rollbackCoreRevisionName string = ''" in workloads_source
     assert "revisionName: rollbackCoreRevisionName" in workloads_source
     assert "traffic: coreIngressTraffic" in workloads_source
+
+
+def test_core_readiness_uses_database_probe_and_liveness_stays_lightweight() -> None:
+    """Azure distinguishes process liveness from database and schema readiness."""
+    workloads_source = _WORKLOADS.read_text(encoding="utf-8")
+    assert "path: '/health'" in workloads_source
+    assert "path: '/ready'" in workloads_source
+    assert "type: 'Liveness'" in workloads_source
+    assert "type: 'Readiness'" in workloads_source
+    assert "CORE_CORS_ALLOWED_ORIGINS" in workloads_source
