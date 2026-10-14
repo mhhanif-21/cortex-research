@@ -169,7 +169,7 @@ void main() {
     },
   );
 
-  test('failed papers surface on the failed tab', () async {
+  test('failed papers remain in the needs-attention state', () async {
     final failed = PendingPaper(
       paper: DailyPaper(
         id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
@@ -189,10 +189,8 @@ void main() {
     );
 
     await viewModel.load();
-    viewModel.setTab(PendingTab.failed);
-
     expect(viewModel.state.failedPapers, hasLength(1));
-    expect(viewModel.state.papers.single.reportFailed, isTrue);
+    expect(viewModel.state.failedPapers.single.reportFailed, isTrue);
     viewModel.dispose();
   });
 
@@ -205,8 +203,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('pending-empty')), findsOneWidget);
-    expect(find.textContaining('No deferred papers yet'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('activity-empty-needs-attention')),
+      findsOneWidget,
+    );
+    expect(find.text('No papers need attention right now.'), findsOneWidget);
     viewModel.dispose();
   });
 
@@ -237,11 +238,21 @@ void main() {
       find.byKey(ValueKey('pending-generate-${pending.paper.id}')),
       findsOneWidget,
     );
+    await tester.ensureVisible(
+      find.byKey(ValueKey('pending-generate-${pending.paper.id}')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(ValueKey('pending-generate-${pending.paper.id}')),
     );
     await tester.pumpAndSettle();
 
+    expect(viewModel.state.generationState, ReportGenerationState.failed);
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    scrollable.position.jumpTo(scrollable.position.minScrollExtent);
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('pending-job-banner')), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(
@@ -273,7 +284,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Deferred ('), findsWidgets);
+    expect(find.text('Needs attention'), findsOneWidget);
     expect(
       find.text('Reliable Retrieval for Small Research Teams'),
       findsOneWidget,
@@ -318,16 +329,16 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
-
-      // Switch to processing tab
-      await tester.tap(find.textContaining('Processing ('));
+      // Indikator proses terus beranimasi sehingga pembangunan data memakai pump terbatas.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.textContaining('Processing ('), findsOneWidget);
+      expect(find.text('In progress'), findsOneWidget);
       expect(find.text('View progress'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('View progress'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.text('View progress'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
@@ -338,7 +349,7 @@ void main() {
     },
   );
 
-  testWidgets('pending failed tab shows the failed badge and retry action', (
+  testWidgets('Activity needs-attention group shows failure and retry action', (
     tester,
   ) async {
     final failed = PendingPaper(
@@ -366,10 +377,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.textContaining('Failed ('));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-
     expect(
       find.byKey(ValueKey('pending-card-${failed.paper.id}')),
       findsOneWidget,
@@ -377,11 +384,15 @@ void main() {
     expect(find.byKey(const ValueKey('pending-failed-badge')), findsOneWidget);
     expect(find.text('Report failed'), findsOneWidget);
 
+    await tester.ensureVisible(
+      find.byKey(ValueKey('pending-retry-${failed.paper.id}')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('pending-retry-${failed.paper.id}')));
     await tester.pumpAndSettle();
 
     expect(repository.generatedPaperIds, <String>[failed.paper.id]);
-    expect(viewModel.state.papers, isEmpty);
+    expect(viewModel.state.failedPapers, isEmpty);
     viewModel.dispose();
   });
 
@@ -405,7 +416,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Activity could not be loaded'), findsOneWidget);
+      expect(find.text('Needs attention could not be loaded'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('activity-custom-research')));
       await tester.pumpAndSettle();
@@ -418,4 +429,43 @@ void main() {
       viewModel.dispose();
     },
   );
+
+  testWidgets('Activity groups expand and collapse independently', (
+    tester,
+  ) async {
+    final viewModel = PendingViewModel(
+      repository: FakePendingRepository(papers: const <PendingPaper>[]),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: PendingScreen(viewModel: viewModel)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('In progress'), findsOneWidget);
+    expect(find.text('Needs attention'), findsOneWidget);
+    expect(find.text('Completed'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('activity-empty-completed')),
+      findsOneWidget,
+    );
+
+    await tester.ensureVisible(find.text('Completed'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Completed'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('activity-empty-completed')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('activity-empty-needs-attention')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('activity-custom-research')),
+      findsOneWidget,
+    );
+    viewModel.dispose();
+  });
 }

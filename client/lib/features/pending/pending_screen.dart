@@ -1,17 +1,30 @@
 // Purpose: merender paper tertunda dan state job generasi laporan yang eksplisit.
-// Layar hanya memicu kontrak repositori lokal/fake yang disuntikkan.
+// Layar menjalankan aksi melalui kontrak repositori yang diinjeksi oleh runtime.
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/navigation/app_routes.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_appearance.dart';
+import '../../core/theme/app_theme_tokens.dart';
 import '../../core/utils/date_time.dart';
 import '../../core/widgets/primary_navigation_shell.dart';
 import '../../core/widgets/status_view.dart';
 import 'pending_models.dart';
 import 'pending_view_model.dart';
+part 'pending_screen_sections.dart';
 part 'pending_screen_widgets.dart';
+
+/// Mengambil token aktif dengan fallback sesuai kecerahan tema widget test.
+AppThemeTokens _themeTokens(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.extension<AppThemeTokens>() ??
+      AppThemeTokens.forMode(
+        theme.brightness == Brightness.light
+            ? AppThemeMode.light
+            : AppThemeMode.dark,
+      );
+}
 
 class PendingScreen extends StatefulWidget {
   const PendingScreen({
@@ -32,8 +45,16 @@ class PendingScreen extends StatefulWidget {
   State<PendingScreen> createState() => _PendingScreenState();
 }
 
-class _PendingScreenState extends State<PendingScreen> {
+class _PendingScreenState extends State<PendingScreen>
+    with _PendingScreenSections {
+  @override
   PendingViewModel get viewModel => widget.viewModel;
+  @override
+  final Set<String> _expandedSections = <String>{
+    'in-progress',
+    'needs-attention',
+    'completed',
+  };
 
   @override
   void initState() {
@@ -57,22 +78,13 @@ class _PendingScreenState extends State<PendingScreen> {
   String _formatTimestamp(DateTime time) =>
       formatDayMonthYearTime(time.toLocal());
 
+  @override
   String _tabLabel(PendingTab tab) {
     return switch (tab) {
       PendingTab.deferred => 'Deferred',
       PendingTab.processing => 'Processing',
       PendingTab.completed => 'Completed',
       PendingTab.failed => 'Failed',
-    };
-  }
-
-  String _emptyMessage(PendingTab tab) {
-    return switch (tab) {
-      PendingTab.deferred =>
-        'No deferred papers yet. Review today’s papers to get started.',
-      PendingTab.processing => 'No papers are processing right now.',
-      PendingTab.completed => 'Completed reports will appear here.',
-      PendingTab.failed => 'No failed reports. Your recent jobs are healthy.',
     };
   }
 
@@ -99,24 +111,16 @@ class _PendingScreenState extends State<PendingScreen> {
   @override
   Widget build(BuildContext context) {
     final state = viewModel.state;
+    final tokens = _themeTokens(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: tokens.background,
       appBar: PrimaryTopBar(
         title: const Text('Activity'),
-        onExploreRequested: widget.onExploreRequested,
         onNotificationsRequested: widget.onNotificationsRequested,
-        actions: <Widget>[
-          IconButton(
-            key: const ValueKey('pending-refresh-button'),
-            tooltip: 'Refresh',
-            onPressed: viewModel.refresh,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
       ),
       body: RefreshIndicator(
-        color: AppColors.copper,
-        backgroundColor: AppColors.surface2,
+        color: tokens.copper,
+        backgroundColor: tokens.surface2,
         onRefresh: viewModel.refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -129,20 +133,8 @@ class _PendingScreenState extends State<PendingScreen> {
                   Navigator.of(context).pushNamed(AppRoutes.manualArxiv),
             ),
             const SizedBox(height: 14),
-            _SegmentedControl(
-              selected: state.currentTab,
-              deferredCount: state.deferredPapers.length,
-              processingCount: state.processingPapers.length,
-              completedCount: state.completedPapers.length,
-              failedCount: state.failedPapers.length,
-              onChanged: (tab) {
-                if (tab != null) viewModel.setTab(tab);
-              },
-            ),
-            const SizedBox(height: 14),
-
             if (state.generationState != ReportGenerationState.idle) ...[
-              _buildJobBanner(state),
+              _buildJobBanner(context, state),
               const SizedBox(height: 12),
             ],
 
@@ -153,37 +145,8 @@ class _PendingScreenState extends State<PendingScreen> {
     );
   }
 
-  Widget _buildContent(BuildContext context, PendingViewState state) {
-    if (state.syncState == PendingSyncState.loading && state.papers.isEmpty) {
-      return const _EmptySlate(message: 'Loading activity…');
-    }
-    if (state.papers.isEmpty && state.syncState == PendingSyncState.failure) {
-      return SizedBox(
-        height: 260,
-        child: StatusView(
-          key: const ValueKey('pending-error'),
-          label: 'Activity could not be loaded',
-          message: state.message.isEmpty
-              ? 'Try again when a connection is available.'
-              : state.message,
-          icon: Icons.cloud_off_outlined,
-        ),
-      );
-    }
-    if (state.papers.isEmpty) {
-      return _EmptySlate(
-        key: const ValueKey('pending-empty'),
-        message: _emptyMessage(state.currentTab),
-      );
-    }
-    return Column(
-      children: state.papers
-          .map((p) => _buildPaperCard(context, state, p))
-          .toList(growable: false),
-    );
-  }
-
-  Widget _buildJobBanner(PendingViewState state) {
+  Widget _buildJobBanner(BuildContext context, PendingViewState state) {
+    final tokens = _themeTokens(context);
     final canOpenJob =
         state.activePaperId != null &&
         state.jobId != null &&
@@ -196,8 +159,8 @@ class _PendingScreenState extends State<PendingScreen> {
       child: Container(
         key: const ValueKey('pending-job-banner'),
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          border: Border.all(color: AppColors.border),
+          color: tokens.surface,
+          border: Border.all(color: tokens.border),
           borderRadius: BorderRadius.circular(14),
         ),
         child: ListTile(
@@ -207,7 +170,7 @@ class _PendingScreenState extends State<PendingScreen> {
           ),
           leading: Icon(
             _jobIcon(state.generationState),
-            color: AppColors.copper,
+            color: tokens.copper,
             size: 20,
           ),
           title: Text(
@@ -215,7 +178,7 @@ class _PendingScreenState extends State<PendingScreen> {
             style: GoogleFonts.ibmPlexSans(
               fontSize: 13.5,
               fontWeight: FontWeight.w600,
-              color: AppColors.ink,
+              color: tokens.ink,
             ),
           ),
           subtitle: state.message.isNotEmpty
@@ -223,7 +186,7 @@ class _PendingScreenState extends State<PendingScreen> {
                   state.message,
                   style: GoogleFonts.ibmPlexSans(
                     fontSize: 12,
-                    color: AppColors.inkSoft,
+                    color: tokens.inkSoft,
                   ),
                 )
               : null,
@@ -242,11 +205,14 @@ class _PendingScreenState extends State<PendingScreen> {
     );
   }
 
+  @override
   Widget _buildPaperCard(
     BuildContext context,
     PendingViewState state,
     PendingPaper pending,
+    PendingTab tab,
   ) {
+    final tokens = _themeTokens(context);
     final paper = pending.paper;
     final isActive = state.activePaperId == paper.id;
     final isProcessing =
@@ -260,14 +226,13 @@ class _PendingScreenState extends State<PendingScreen> {
     return Semantics(
       key: ValueKey('pending-semantic-${paper.id}'),
       container: true,
-      label:
-          '${paper.title}, ${paper.authors}, status ${_tabLabel(state.currentTab)}',
+      label: '${paper.title}, ${paper.authors}, status ${_tabLabel(tab)}',
       child: Container(
         key: ValueKey('pending-card-${paper.id}'),
         margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          border: Border.all(color: AppColors.border),
+          color: tokens.surface,
+          border: Border.all(color: tokens.border),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Padding(
@@ -280,7 +245,7 @@ class _PendingScreenState extends State<PendingScreen> {
                 style: GoogleFonts.sourceSerif4(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+                  color: tokens.ink,
                   height: 1.35,
                 ),
               ),
@@ -289,7 +254,7 @@ class _PendingScreenState extends State<PendingScreen> {
                 'By ${paper.authors}',
                 style: GoogleFonts.ibmPlexSans(
                   fontSize: 12.5,
-                  color: AppColors.inkSoft,
+                  color: tokens.inkSoft,
                 ),
               ),
               const SizedBox(height: 2),
@@ -297,22 +262,29 @@ class _PendingScreenState extends State<PendingScreen> {
                 'Added ${_formatTimestamp(pending.deferredAtUtc)}',
                 style: GoogleFonts.ibmPlexMono(
                   fontSize: 11.5,
-                  color: AppColors.inkFaint,
+                  color: tokens.inkFaint,
                 ),
               ),
 
-              if (state.currentTab == PendingTab.processing) ...[
+              if (tab == PendingTab.processing) ...[
                 const SizedBox(height: 14),
                 _StepIndicator(pending: pending),
                 const SizedBox(height: 12),
-              ] else if (state.currentTab == PendingTab.failed) ...[
+              ] else if (tab == PendingTab.failed) ...[
                 const SizedBox(height: 12),
                 const _FailedBadge(),
                 const SizedBox(height: 12),
               ] else
                 const SizedBox(height: 12),
 
-              _buildTabActions(context, state, pending, isProcessing, isRetry),
+              _buildTabActions(
+                context,
+                state,
+                pending,
+                tab,
+                isProcessing,
+                isRetry,
+              ),
             ],
           ),
         ),
@@ -324,12 +296,14 @@ class _PendingScreenState extends State<PendingScreen> {
     BuildContext context,
     PendingViewState state,
     PendingPaper pending,
+    PendingTab tab,
     bool isProcessing,
     bool isRetry,
   ) {
+    final tokens = _themeTokens(context);
     final paper = pending.paper;
 
-    if (state.currentTab == PendingTab.processing) {
+    if (tab == PendingTab.processing) {
       final isScheduled =
           pending.nextAttemptAt != null &&
           pending.nextAttemptAt!.isAfter(DateTime.now());
@@ -343,8 +317,8 @@ class _PendingScreenState extends State<PendingScreen> {
           const Spacer(),
           FilledButton.tonal(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.steelTint,
-              foregroundColor: AppColors.steel,
+              backgroundColor: tokens.steelTint,
+              foregroundColor: tokens.steel,
               textStyle: GoogleFonts.ibmPlexSans(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -371,27 +345,27 @@ class _PendingScreenState extends State<PendingScreen> {
       );
     }
 
-    if (state.currentTab == PendingTab.completed) {
+    if (tab == PendingTab.completed) {
       return Row(
         children: <Widget>[
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: AppColors.sageTint,
+              color: tokens.sageTint,
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: AppColors.sage.withValues(alpha: 0.3)),
+              border: Border.all(color: tokens.sage.withValues(alpha: 0.3)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                const Icon(Icons.check_circle, size: 13, color: AppColors.sage),
+                Icon(Icons.check_circle, size: 13, color: tokens.sage),
                 const SizedBox(width: 5),
                 Text(
                   'Completed',
                   style: GoogleFonts.ibmPlexSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.sage,
+                    color: tokens.sage,
                   ),
                 ),
               ],
@@ -400,8 +374,8 @@ class _PendingScreenState extends State<PendingScreen> {
           const Spacer(),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.copper,
-              foregroundColor: AppColors.onCopper,
+              backgroundColor: tokens.copper,
+              foregroundColor: tokens.onCopper,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
               ),
@@ -423,7 +397,7 @@ class _PendingScreenState extends State<PendingScreen> {
       );
     }
 
-    if (state.currentTab == PendingTab.failed) {
+    if (tab == PendingTab.failed) {
       return Row(
         children: <Widget>[
           Expanded(
@@ -433,7 +407,7 @@ class _PendingScreenState extends State<PendingScreen> {
                   : 'The report could not be generated.',
               style: GoogleFonts.ibmPlexSans(
                 fontSize: 11.5,
-                color: AppColors.inkFaint,
+                color: _themeTokens(context).inkFaint,
               ),
             ),
           ),

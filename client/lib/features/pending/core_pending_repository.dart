@@ -21,40 +21,62 @@ class CorePendingRepository implements PendingRepository {
   final CoreApiClient _client;
   final ReportPipelineApi _reportApi;
   final ReportRequestMetadataFactory _metadataFactory;
-  List<PendingPaper> _cache = const <PendingPaper>[];
+  final Map<String, List<PendingPaper>> _cacheByStatus =
+      <String, List<PendingPaper>>{};
 
   @override
-  Future<PendingLoadResult> loadPending() =>
-      _loadFromEndpoint('/v1/papers?status=deferred&page_size=100');
+  Future<PendingLoadResult> loadPending({String? cursor}) =>
+      _loadFromEndpoint('deferred', cursor: cursor);
 
   @override
-  Future<PendingLoadResult> loadProcessing() =>
-      _loadFromEndpoint('/v1/papers?status=processing&page_size=100');
+  Future<PendingLoadResult> loadProcessing({String? cursor}) =>
+      _loadFromEndpoint('processing', cursor: cursor);
 
   @override
-  Future<PendingLoadResult> loadCompleted() =>
-      _loadFromEndpoint('/v1/papers?status=report_ready&page_size=100');
+  Future<PendingLoadResult> loadCompleted({String? cursor}) =>
+      _loadFromEndpoint('report_ready', cursor: cursor);
 
   @override
-  Future<PendingLoadResult> loadFailed() =>
-      _loadFromEndpoint('/v1/papers?status=report_failed&page_size=100');
+  Future<PendingLoadResult> loadFailed({String? cursor}) =>
+      _loadFromEndpoint('report_failed', cursor: cursor);
 
-  Future<PendingLoadResult> _loadFromEndpoint(String path) async {
+  Future<PendingLoadResult> _loadFromEndpoint(
+    String status, {
+    String? cursor,
+  }) async {
+    final query = <String, String>{'status': status, 'page_size': '100'};
+    if (cursor != null && cursor.isNotEmpty) query['cursor'] = cursor;
+    final path = Uri(path: '/v1/papers', queryParameters: query).toString();
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(path: path, metadata: _metadataFactory()),
     );
     if (!result.isSuccess) {
-      return _cache.isNotEmpty
-          ? PendingLoadResult.offline(papers: _cache)
+      final cached = _cacheByStatus[status] ?? const <PendingPaper>[];
+      if (cursor != null) {
+        return PendingLoadResult.offline(
+          papers: const <PendingPaper>[],
+          message:
+              result.error?.message ?? 'Activity page could not be loaded.',
+        );
+      }
+      return cached.isNotEmpty
+          ? PendingLoadResult.offline(papers: cached)
           : PendingLoadResult.failure(
               result.error?.message ??
                   'Daftar paper belum dapat dimuat dari Core API.',
             );
     }
     try {
-      final papers = _papersFromPayload(result.value);
-      _cache = List<PendingPaper>.unmodifiable(papers);
-      return PendingLoadResult.success(_cache);
+      final page = _pageFromPayload(result.value);
+      final cached = cursor == null
+          ? page.papers
+          : <PendingPaper>[...?_cacheByStatus[status], ...page.papers];
+      final immutable = List<PendingPaper>.unmodifiable(cached);
+      _cacheByStatus[status] = immutable;
+      return PendingLoadResult.success(
+        page.papers,
+        nextCursor: page.nextCursor,
+      );
     } on FormatException {
       return PendingLoadResult.failure(
         'Daftar paper menerima data yang tidak valid.',
@@ -86,11 +108,16 @@ class CorePendingRepository implements PendingRepository {
     );
   }
 
-  static List<PendingPaper> _papersFromPayload(Object? payload) {
+  static ({List<PendingPaper> papers, String? nextCursor}) _pageFromPayload(
+    Object? payload,
+  ) {
     final value = requireJsonObject(payload);
     final items = value['items'];
-    if (items is! List) throw const FormatException();
-    return items
+    final nextCursor = value['next_cursor'];
+    if (items is! List || (nextCursor != null && nextCursor is! String)) {
+      throw const FormatException();
+    }
+    final papers = items
         .map((item) {
           final paper = requireJsonObject(item);
           final rawStatus = requireJsonString(paper, 'status').toUpperCase();
@@ -123,6 +150,7 @@ class CorePendingRepository implements PendingRepository {
           );
         })
         .toList(growable: false);
+    return (papers: papers, nextCursor: nextCursor as String?);
   }
 
   static String _authors(Object? value) =>

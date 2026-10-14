@@ -43,6 +43,22 @@ class PendingViewModel extends ChangeNotifier {
       failedPapers: failed,
       syncState: deferredResult.syncState,
       message: deferredResult.message,
+      deferredSyncState: deferredResult.syncState,
+      processingSyncState: processingResult.syncState,
+      completedSyncState: completedResult.syncState,
+      failedSyncState: failedResult.syncState,
+      deferredMessage: deferredResult.message,
+      processingMessage: processingResult.message,
+      completedMessage: completedResult.message,
+      failedMessage: failedResult.message,
+      deferredCursor: deferredResult.nextCursor,
+      clearDeferredCursor: deferredResult.nextCursor == null,
+      processingCursor: processingResult.nextCursor,
+      clearProcessingCursor: processingResult.nextCursor == null,
+      completedCursor: completedResult.nextCursor,
+      clearCompletedCursor: completedResult.nextCursor == null,
+      failedCursor: failedResult.nextCursor,
+      clearFailedCursor: failedResult.nextCursor == null,
     );
     notifyListeners();
   }
@@ -58,26 +74,112 @@ class PendingViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Memuat lanjutan satu status tanpa mencampur cursor status lain.
+  Future<void> loadMore(PendingTab tab) async {
+    final cursor = switch (tab) {
+      PendingTab.deferred => state.deferredCursor,
+      PendingTab.processing => state.processingCursor,
+      PendingTab.completed => state.completedCursor,
+      PendingTab.failed => state.failedCursor,
+    };
+    if (cursor == null) return;
+    final result = switch (tab) {
+      PendingTab.deferred => await repository.loadPending(cursor: cursor),
+      PendingTab.processing => await repository.loadProcessing(cursor: cursor),
+      PendingTab.completed => await repository.loadCompleted(cursor: cursor),
+      PendingTab.failed => await repository.loadFailed(cursor: cursor),
+    };
+    final appended = _newestFirst(<PendingPaper>[
+      ..._papersFor(tab),
+      ...result.papers,
+    ]);
+    state = switch (tab) {
+      PendingTab.deferred => state.copyWith(
+        deferredPapers: appended,
+        deferredSyncState: result.syncState,
+        deferredMessage: result.message,
+        deferredCursor: result.nextCursor,
+        clearDeferredCursor: result.nextCursor == null,
+      ),
+      PendingTab.processing => state.copyWith(
+        processingPapers: appended,
+        processingSyncState: result.syncState,
+        processingMessage: result.message,
+        processingCursor: result.nextCursor,
+        clearProcessingCursor: result.nextCursor == null,
+      ),
+      PendingTab.completed => state.copyWith(
+        completedPapers: appended,
+        completedSyncState: result.syncState,
+        completedMessage: result.message,
+        completedCursor: result.nextCursor,
+        clearCompletedCursor: result.nextCursor == null,
+      ),
+      PendingTab.failed => state.copyWith(
+        failedPapers: appended,
+        failedSyncState: result.syncState,
+        failedMessage: result.message,
+        failedCursor: result.nextCursor,
+        clearFailedCursor: result.nextCursor == null,
+      ),
+    };
+    notifyListeners();
+  }
+
+  /// Mengambil koleksi status yang dipilih untuk deduplikasi pagination.
+  List<PendingPaper> _papersFor(PendingTab tab) => switch (tab) {
+    PendingTab.deferred => state.deferredPapers,
+    PendingTab.processing => state.processingPapers,
+    PendingTab.completed => state.completedPapers,
+    PendingTab.failed => state.failedPapers,
+  };
+
   Future<void> generateReport(String paperId) async {
     if (state.generationState == ReportGenerationState.processing) return;
-    if (!state.papers.any((pending) => pending.paper.id == paperId)) return;
+    final allPapers = <PendingPaper>[
+      ...state.deferredPapers,
+      ...state.processingPapers,
+      ...state.completedPapers,
+      ...state.failedPapers,
+    ];
+    if (!allPapers.any((pending) => pending.paper.id == paperId)) return;
 
     state = state.copyWith(
       generationState: ReportGenerationState.processing,
       activePaperId: paperId,
-      message: 'Generasi report sedang diproses...',
+      message: 'Generating your report...',
       retryAllowed: false,
     );
     notifyListeners();
 
     final outcome = await repository.generateReport(paperId: paperId);
-    final remaining = outcome.state == ReportGenerationState.ready
-        ? state.papers
-              .where((pending) => pending.paper.id != paperId)
-              .toList(growable: false)
-        : state.papers;
+    List<PendingPaper> withoutGenerated(List<PendingPaper> papers) => papers
+        .where((pending) => pending.paper.id != paperId)
+        .toList(growable: false);
+    final deferred = outcome.state == ReportGenerationState.ready
+        ? withoutGenerated(state.deferredPapers)
+        : state.deferredPapers;
+    final processing = outcome.state == ReportGenerationState.ready
+        ? withoutGenerated(state.processingPapers)
+        : state.processingPapers;
+    final completed = outcome.state == ReportGenerationState.ready
+        ? withoutGenerated(state.completedPapers)
+        : state.completedPapers;
+    final failed = outcome.state == ReportGenerationState.ready
+        ? withoutGenerated(state.failedPapers)
+        : state.failedPapers;
+    final remaining = switch (state.currentTab) {
+      PendingTab.deferred => deferred,
+      PendingTab.processing => processing,
+      PendingTab.completed => completed,
+      PendingTab.failed => failed,
+    };
     state = state.copyWith(
       papers: remaining,
+      deferredPapers: deferred,
+      processingPapers: processing,
+      completedPapers: completed,
+      failedPapers: failed,
       syncState:
           remaining.isEmpty && outcome.state == ReportGenerationState.ready
           ? PendingSyncState.empty

@@ -12,8 +12,9 @@ class _ActivityShortcuts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = _themeTokens(context);
     return Card(
-      color: AppColors.surface,
+      color: tokens.surface,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -24,7 +25,7 @@ class _ActivityShortcuts extends StatelessWidget {
               style: GoogleFonts.sourceSerif4(
                 fontSize: 17,
                 fontWeight: FontWeight.w600,
-                color: AppColors.ink,
+                color: tokens.ink,
               ),
             ),
             const SizedBox(height: 10),
@@ -53,93 +54,6 @@ class _ActivityShortcuts extends StatelessWidget {
   }
 }
 
-class _SegmentedControl extends StatelessWidget {
-  const _SegmentedControl({
-    required this.selected,
-    required this.deferredCount,
-    required this.processingCount,
-    required this.completedCount,
-    required this.failedCount,
-    required this.onChanged,
-  });
-
-  final PendingTab selected;
-  final int deferredCount;
-  final int processingCount;
-  final int completedCount;
-  final int failedCount;
-  final ValueChanged<PendingTab?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.surface2,
-        borderRadius: BorderRadius.circular(11),
-      ),
-      child: SegmentedButton<PendingTab>(
-        showSelectedIcon: false,
-        segments: <ButtonSegment<PendingTab>>[
-          ButtonSegment<PendingTab>(
-            value: PendingTab.deferred,
-            label: Text('Deferred ($deferredCount)'),
-            icon: const Icon(Icons.pause_circle_outline, size: 15),
-          ),
-          ButtonSegment<PendingTab>(
-            value: PendingTab.processing,
-            label: Text('Processing ($processingCount)'),
-            icon: const Icon(Icons.sync, size: 15),
-          ),
-          ButtonSegment<PendingTab>(
-            value: PendingTab.completed,
-            label: Text('Completed ($completedCount)'),
-            icon: const Icon(Icons.check_circle_outline, size: 15),
-          ),
-          ButtonSegment<PendingTab>(
-            value: PendingTab.failed,
-            label: Text('Failed ($failedCount)'),
-            icon: const Icon(Icons.error_outline, size: 15),
-          ),
-        ],
-        selected: <PendingTab>{selected},
-        onSelectionChanged: (s) => onChanged(s.isNotEmpty ? s.first : null),
-        style: ButtonStyle(
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) {
-              return AppColors.steel;
-            }
-            return AppColors.transparent;
-          }),
-          foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) {
-              return AppColors.onSteel;
-            }
-            return AppColors.inkSoft;
-          }),
-          overlayColor: WidgetStateProperty.all(AppColors.steel.withAlpha(20)),
-          side: WidgetStateProperty.all(BorderSide.none),
-          shape: WidgetStateProperty.all(
-            const RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(8)),
-            ),
-          ),
-          textStyle: WidgetStateProperty.all(
-            GoogleFonts.ibmPlexSans(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          iconSize: WidgetStateProperty.all(15),
-          padding: WidgetStateProperty.all(
-            const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // Step indicator (Queued → Running → Done)
 
 class _StepIndicator extends StatelessWidget {
@@ -149,6 +63,7 @@ class _StepIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = _themeTokens(context);
     final isScheduled =
         pending.nextAttemptAt != null &&
         pending.nextAttemptAt!.isAfter(DateTime.now());
@@ -174,7 +89,7 @@ class _StepIndicator extends StatelessWidget {
           return Expanded(
             child: Container(
               height: 2,
-              color: isDone ? AppColors.sage : AppColors.border,
+              color: isDone ? tokens.sage : tokens.border,
             ),
           );
         }
@@ -206,19 +121,20 @@ class _StepDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = _themeTokens(context);
     final Color dotColor;
     final List<BoxShadow> shadows;
 
     if (isDone) {
-      dotColor = AppColors.sage;
+      dotColor = tokens.sage;
       shadows = const [];
     } else if (isCurrent) {
-      dotColor = AppColors.copper;
-      shadows = const [
-        BoxShadow(color: AppColors.copperTint, blurRadius: 6, spreadRadius: 1),
+      dotColor = tokens.copper;
+      shadows = <BoxShadow>[
+        BoxShadow(color: tokens.copperTint, blurRadius: 6, spreadRadius: 1),
       ];
     } else {
-      dotColor = AppColors.border;
+      dotColor = tokens.border;
       shadows = const [];
     }
 
@@ -234,7 +150,7 @@ class _StepDot extends StatelessWidget {
             boxShadow: shadows,
           ),
           child: isDone
-              ? const Icon(Icons.check, size: 8, color: AppColors.onSage)
+              ? Icon(Icons.check, size: 8, color: tokens.onSage)
               : null,
         ),
         const SizedBox(height: 4),
@@ -244,10 +160,10 @@ class _StepDot extends StatelessWidget {
             fontSize: 9.5,
             fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
             color: isCurrent
-                ? AppColors.copper
+                ? tokens.copper
                 : isDone
-                ? AppColors.sage
-                : AppColors.inkFaint,
+                ? tokens.sage
+                : tokens.inkFaint,
           ),
         ),
       ],
@@ -270,25 +186,26 @@ class _StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = _themeTokens(context);
     if (isScheduled) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: AppColors.copperTint,
+          color: tokens.copperTint,
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: AppColors.copper.withValues(alpha: 0.3)),
+          border: Border.all(color: tokens.copper.withValues(alpha: 0.3)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const Icon(Icons.schedule, size: 13, color: AppColors.copper),
+            Icon(Icons.schedule, size: 13, color: tokens.copper),
             const SizedBox(width: 5),
             Text(
               'Queued for ${formatTimeOnly(pending.nextAttemptAt!)}',
               style: GoogleFonts.ibmPlexMono(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: AppColors.copper,
+                color: tokens.copper,
               ),
             ),
           ],
@@ -300,19 +217,19 @@ class _StatusBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: AppColors.steelTint,
+        color: tokens.steelTint,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.steel.withValues(alpha: 0.3)),
+        border: Border.all(color: tokens.steel.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const SizedBox(
+          SizedBox(
             width: 12,
             height: 12,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: AppColors.steel,
+              color: tokens.steel,
             ),
           ),
           const SizedBox(width: 6),
@@ -321,7 +238,7 @@ class _StatusBadge extends StatelessWidget {
             style: GoogleFonts.ibmPlexSans(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.steel,
+              color: tokens.steel,
             ),
           ),
         ],
@@ -337,29 +254,26 @@ class _FailedBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = _themeTokens(context);
     return Container(
       key: const ValueKey('pending-failed-badge'),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: AppColors.terracottaTint,
+        color: tokens.terracottaTint,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.terracotta.withValues(alpha: 0.3)),
+        border: Border.all(color: tokens.terracotta.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const Icon(
-            Icons.error_outline,
-            size: 13,
-            color: AppColors.terracotta,
-          ),
+          Icon(Icons.error_outline, size: 13, color: tokens.terracotta),
           const SizedBox(width: 5),
           Text(
             'Report failed',
             style: GoogleFonts.ibmPlexSans(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.terracotta,
+              color: tokens.terracotta,
             ),
           ),
         ],
@@ -377,12 +291,13 @@ class _EmptySlate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = _themeTokens(context);
     return Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border.all(color: AppColors.border),
+        color: tokens.surface,
+        border: Border.all(color: tokens.border),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Center(
@@ -391,7 +306,7 @@ class _EmptySlate extends StatelessWidget {
           textAlign: TextAlign.center,
           style: GoogleFonts.ibmPlexSans(
             fontSize: 13.5,
-            color: AppColors.inkSoft,
+            color: tokens.inkSoft,
             height: 1.5,
           ),
         ),

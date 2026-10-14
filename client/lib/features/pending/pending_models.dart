@@ -30,15 +30,21 @@ class PendingLoadResult {
     required this.papers,
     required this.syncState,
     this.message = '',
+    this.nextCursor,
   });
 
   final List<PendingPaper> papers;
   final PendingSyncState syncState;
   final String message;
+  final String? nextCursor;
 
-  factory PendingLoadResult.success(List<PendingPaper> papers) {
+  factory PendingLoadResult.success(
+    List<PendingPaper> papers, {
+    String? nextCursor,
+  }) {
     return PendingLoadResult._(
       papers: List<PendingPaper>.unmodifiable(papers),
+      nextCursor: nextCursor,
       syncState: papers.isEmpty
           ? PendingSyncState.empty
           : PendingSyncState.ready,
@@ -48,9 +54,11 @@ class PendingLoadResult {
   factory PendingLoadResult.offline({
     required List<PendingPaper> papers,
     String message = 'Offline - menampilkan paper tertunda dari lokal.',
+    String? nextCursor,
   }) {
     return PendingLoadResult._(
       papers: List<PendingPaper>.unmodifiable(papers),
+      nextCursor: nextCursor,
       syncState: PendingSyncState.offline,
       message: message,
     );
@@ -119,13 +127,13 @@ class ReportGenerationOutcome {
 enum PendingTab { deferred, processing, completed, failed }
 
 abstract interface class PendingRepository {
-  Future<PendingLoadResult> loadPending();
+  Future<PendingLoadResult> loadPending({String? cursor});
 
-  Future<PendingLoadResult> loadProcessing();
+  Future<PendingLoadResult> loadProcessing({String? cursor});
 
-  Future<PendingLoadResult> loadCompleted();
+  Future<PendingLoadResult> loadCompleted({String? cursor});
 
-  Future<PendingLoadResult> loadFailed();
+  Future<PendingLoadResult> loadFailed({String? cursor});
 
   Future<ReportGenerationOutcome> generateReport({required String paperId});
 }
@@ -139,6 +147,18 @@ class PendingViewState {
     this.failedPapers = const <PendingPaper>[],
     this.currentTab = PendingTab.deferred,
     this.syncState = PendingSyncState.loading,
+    this.deferredSyncState = PendingSyncState.loading,
+    this.processingSyncState = PendingSyncState.loading,
+    this.completedSyncState = PendingSyncState.loading,
+    this.failedSyncState = PendingSyncState.loading,
+    this.deferredMessage = '',
+    this.processingMessage = '',
+    this.completedMessage = '',
+    this.failedMessage = '',
+    this.deferredCursor,
+    this.processingCursor,
+    this.completedCursor,
+    this.failedCursor,
     this.generationState = ReportGenerationState.idle,
     this.activePaperId,
     this.message = '',
@@ -153,6 +173,18 @@ class PendingViewState {
   final List<PendingPaper> failedPapers;
   final PendingTab currentTab;
   final PendingSyncState syncState;
+  final PendingSyncState deferredSyncState;
+  final PendingSyncState processingSyncState;
+  final PendingSyncState completedSyncState;
+  final PendingSyncState failedSyncState;
+  final String deferredMessage;
+  final String processingMessage;
+  final String completedMessage;
+  final String failedMessage;
+  final String? deferredCursor;
+  final String? processingCursor;
+  final String? completedCursor;
+  final String? failedCursor;
   final ReportGenerationState generationState;
   final String? activePaperId;
   final String message;
@@ -167,6 +199,22 @@ class PendingViewState {
     List<PendingPaper>? failedPapers,
     PendingTab? currentTab,
     PendingSyncState? syncState,
+    PendingSyncState? deferredSyncState,
+    PendingSyncState? processingSyncState,
+    PendingSyncState? completedSyncState,
+    PendingSyncState? failedSyncState,
+    String? deferredMessage,
+    String? processingMessage,
+    String? completedMessage,
+    String? failedMessage,
+    String? deferredCursor,
+    bool clearDeferredCursor = false,
+    String? processingCursor,
+    bool clearProcessingCursor = false,
+    String? completedCursor,
+    bool clearCompletedCursor = false,
+    String? failedCursor,
+    bool clearFailedCursor = false,
     ReportGenerationState? generationState,
     String? activePaperId,
     bool clearActivePaper = false,
@@ -196,6 +244,26 @@ class PendingViewState {
       failedPapers: failed,
       currentTab: activeTab,
       syncState: syncState ?? this.syncState,
+      deferredSyncState: deferredSyncState ?? this.deferredSyncState,
+      processingSyncState: processingSyncState ?? this.processingSyncState,
+      completedSyncState: completedSyncState ?? this.completedSyncState,
+      failedSyncState: failedSyncState ?? this.failedSyncState,
+      deferredMessage: deferredMessage ?? this.deferredMessage,
+      processingMessage: processingMessage ?? this.processingMessage,
+      completedMessage: completedMessage ?? this.completedMessage,
+      failedMessage: failedMessage ?? this.failedMessage,
+      deferredCursor: clearDeferredCursor
+          ? null
+          : (deferredCursor ?? this.deferredCursor),
+      processingCursor: clearProcessingCursor
+          ? null
+          : (processingCursor ?? this.processingCursor),
+      completedCursor: clearCompletedCursor
+          ? null
+          : (completedCursor ?? this.completedCursor),
+      failedCursor: clearFailedCursor
+          ? null
+          : (failedCursor ?? this.failedCursor),
       generationState: generationState ?? this.generationState,
       activePaperId: clearActivePaper
           ? null
