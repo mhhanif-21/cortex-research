@@ -22,22 +22,53 @@ class CoreNotificationRepository implements NotificationRepository {
 
   @override
   Future<List<NotificationEvent>> load() async {
+    return (await loadPage()).items;
+  }
+
+  @override
+  Future<NotificationPage> loadPage({String? cursor, int pageSize = 25}) async {
+    if (pageSize < 1 || pageSize > 100) {
+      throw const NotificationRepositoryException('Invalid inbox page size.');
+    }
+    final query = <String, String>{'page_size': '$pageSize'};
+    if (cursor != null && cursor.isNotEmpty) query['cursor'] = cursor;
+    final path = Uri(
+      path: '/v1/notifications',
+      queryParameters: query,
+    ).toString();
     final result = await _client.fetch<Object?>(
-      ApiQuery<Object?>(
-        path: '/v1/notifications',
-        metadata: _metadataFactory(),
-      ),
+      ApiQuery<Object?>(path: path, metadata: _metadataFactory()),
     );
     if (!result.isSuccess || result.value == null) {
-      return const <NotificationEvent>[];
+      throw NotificationRepositoryException(
+        result.error?.message ?? 'Notifications could not be loaded.',
+      );
     }
-    final items = _items(result.value);
+    if (result.value is! Map) {
+      throw const NotificationRepositoryException('Invalid inbox response.');
+    }
+    final payload = (result.value as Map).cast<Object?, Object?>();
+    final rawItems = payload['items'];
+    final nextCursor = payload['next_cursor'];
+    final unreadCount = payload['unread_count'];
+    if (rawItems is! List ||
+        (nextCursor != null && nextCursor is! String) ||
+        unreadCount is! int) {
+      throw const NotificationRepositoryException('Invalid inbox response.');
+    }
     final events = <NotificationEvent>[];
-    for (final item in items) {
+    for (final item in rawItems) {
       final event = _parse(item);
-      if (event != null) events.add(event);
+      if (event == null) {
+        throw const NotificationRepositoryException('Invalid inbox item.');
+      }
+      events.add(event);
     }
-    return List<NotificationEvent>.unmodifiable(events);
+    return NotificationPage(
+      items: List<NotificationEvent>.unmodifiable(events),
+      nextCursor: nextCursor as String?,
+      unreadCount: unreadCount,
+    );
   }
 
   @override
@@ -53,7 +84,7 @@ class CoreNotificationRepository implements NotificationRepository {
   @override
   Future<void> markRead(String notificationId) async {
     if (notificationId.trim().isEmpty) return;
-    await _client.send<Object?>(
+    final result = await _client.send<Object?>(
       ApiCommand<Object?>(
         method: 'PATCH',
         path: '/v1/notifications/${Uri.encodeComponent(notificationId)}',
@@ -65,14 +96,36 @@ class CoreNotificationRepository implements NotificationRepository {
         },
       ),
     );
+    if (!result.isSuccess) {
+      throw NotificationRepositoryException(
+        result.error?.message ?? 'Notification could not be marked read.',
+      );
+    }
   }
 
-  static List<Object?> _items(Object? payload) {
-    if (payload is List) return payload.cast<Object?>();
-    if (payload is Map && payload['items'] is List) {
-      return (payload['items'] as List).cast<Object?>();
+  @override
+  Future<int> markAllRead() async {
+    final result = await _client.send<Object?>(
+      ApiCommand<Object?>(
+        method: 'POST',
+        path: '/v1/notifications/read-all',
+        metadata: _metadataFactory(
+          idempotencyKey: newIdempotencyKey('notification-read-all'),
+        ),
+      ),
+    );
+    if (!result.isSuccess || result.value is! Map) {
+      throw NotificationRepositoryException(
+        result.error?.message ?? 'Notifications could not be marked read.',
+      );
     }
-    return const <Object?>[];
+    final unreadCount = (result.value as Map)['unread_count'];
+    if (unreadCount is! int) {
+      throw const NotificationRepositoryException(
+        'Invalid bulk-read response.',
+      );
+    }
+    return unreadCount;
   }
 
   static NotificationEvent? _parse(Object? payload) {

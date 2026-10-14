@@ -3,18 +3,14 @@
 
 import 'package:flutter/widgets.dart';
 
-import '../core_workflows/core_workflow_repository.dart';
-import 'notification_models.dart';
-
-typedef NotificationInboxLoader =
-    Future<CoreWorkflowResult<List<NotificationEvent>>> Function();
+import 'notification_repository.dart';
 
 /// Pengendali jumlah notifikasi belum dibaca yang dipakai lencana shell.
 class NotificationBadgeController extends ChangeNotifier {
-  NotificationBadgeController({required NotificationInboxLoader loadInbox})
-    : _loadInbox = loadInbox;
+  NotificationBadgeController({required NotificationRepository repository})
+    : _repository = repository;
 
-  final NotificationInboxLoader _loadInbox;
+  final NotificationRepository _repository;
   int _unreadCount = 0;
 
   int get unreadCount => _unreadCount;
@@ -23,14 +19,12 @@ class NotificationBadgeController extends ChangeNotifier {
 
   /// Memuat ulang jumlah notifikasi belum dibaca dari inbox Core.
   Future<void> refresh() async {
-    final result = await _loadInbox();
-    if (result.state == CoreWorkflowState.empty) {
-      // Inbox kosong adalah hasil baca yang sah, sehingga jumlah lama tidak boleh bertahan.
-      _updateCount(0);
-      return;
+    try {
+      final page = await _repository.loadPage();
+      _updateCount(page.unreadCount);
+    } on NotificationRepositoryException {
+      // Kegagalan mempertahankan nilai terakhir agar badge tidak berkedip ke nol.
     }
-    if (!result.isReady || result.value == null) return;
-    _updateCount(result.value!.where((event) => !event.isRead).length);
   }
 
   /// Menyimpan jumlah baru dan memberi tahu pendengar hanya saat nilainya berubah.
