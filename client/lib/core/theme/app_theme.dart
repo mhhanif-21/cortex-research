@@ -1,11 +1,20 @@
-// Purpose: mendefinisikan ColorScheme gelap Slate & Copper tunggal beserta ThemeData.
-// Seluruh nilai hex berasal langsung dari CSS var cortex-research-prototype.html; layar mengimpor AppColors/AppTheme dan tidak memakai hex mentah di luar berkas ini.
+// Menyediakan warna kompatibel dan pintu masuk tema untuk seluruh layar.
+// Seluruh nilai warna terpusat di sini agar layar tidak mendefinisikan warna mentah.
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-// Design tokens
+import 'app_appearance.dart';
+import 'app_theme_data.dart';
 
+export 'app_appearance.dart';
+export 'app_appearance_secure_storage.dart';
+export 'app_typography.dart';
+export 'app_theme_tokens.dart';
+
+// Token warna lama dan palet mode terang.
+
+/// Menjaga simbol warna lama sambil menyediakan palet mode terang.
 abstract final class AppColors {
   // Nilai transparan bersama agar layar tidak memakai Colors mentah.
   static const transparent = Color(0x00000000);
@@ -24,22 +33,22 @@ abstract final class AppColors {
   static const inkSoft = Color(0xFF9296A0);
   static const inkFaint = Color(0xFF5C616A);
 
-  // Primary — Copper
+  // Aksen utama copper.
   static const copper = Color(0xFFE0A458);
   static const onCopper = Color(0xFF1C1710);
   static const copperTint = Color(0xFF2B2216);
 
-  // Secondary — Steel
+  // Aksen sekunder steel.
   static const steel = Color(0xFF4D7EA8);
   static const onSteel = Color(0xFFF2F6FA);
   static const steelTint = Color(0xFF1E2A34);
 
-  // Success — Sage
+  // Warna status berhasil sage.
   static const sage = Color(0xFF6FA089);
   static const onSage = Color(0xFF12241D);
   static const sageTint = Color(0xFF1B2721);
 
-  // Danger — Terracotta
+  // Warna status berbahaya terracotta.
   static const terracotta = Color(0xFFC1665A);
   static const onTerracotta = Color(0xFFFFFFFF);
   static const terracottaTint = Color(0xFF2A1917);
@@ -49,6 +58,30 @@ abstract final class AppColors {
   static const onOverlay = Color(0xFFFFFFFF);
   static const overlayBorder = Color(0x1FFFFFFF);
   static const overlayBorderStrong = Color(0x3DFFFFFF);
+
+  // Light-mode palette stays beside the legacy palette for centralized color values.
+  static const lightBackground = Color(0xFFF7F5F0);
+  static const lightSurface = Color(0xFFFFFFFF);
+  static const lightSurface2 = Color(0xFFEDEAE3);
+  static const lightBorder = Color(0xFFD8D3C9);
+  static const lightBorderSoft = Color(0xFFE7E3DB);
+  static const lightInk = Color(0xFF24221E);
+  static const lightInkSoft = Color(0xFF625F59);
+  static const lightInkFaint = Color(0xFF817D75);
+  static const lightCopper = Color(0xFF8A4B08);
+  static const lightOnCopper = Color(0xFFFFFFFF);
+  static const lightCopperTint = Color(0xFFF4E3CE);
+  static const lightSteel = Color(0xFF315C7C);
+  static const lightOnSteel = Color(0xFFFFFFFF);
+  static const lightSteelTint = Color(0xFFDCEAF3);
+  static const lightSage = Color(0xFF3E7058);
+  static const lightOnSage = Color(0xFFFFFFFF);
+  static const lightSageTint = Color(0xFFDFEEE5);
+  static const lightTerracotta = Color(0xFF9C3F34);
+  static const lightOnTerracotta = Color(0xFFFFFFFF);
+  static const lightTerracottaTint = Color(0xFFF4E0DC);
+  static const scrim = Color(0x99000000);
+  static const shadow = Color(0xFF000000);
 
   // Category palette (categorical only — not for semantic use)
   static const catAI = Color(0xFFE0A458);
@@ -78,10 +111,11 @@ abstract final class AppColors {
   }
 }
 
-// Typography
+// Gaya tipografi konten yang dipakai layar lama.
 
+/// Mempertahankan gaya tipografi kompatibel untuk konten layar lama.
 abstract final class AppTextStyles {
-  // Mono style used for metadata (arXiv ID, dates, timestamps).
+  /// Membentuk gaya monospace untuk metadata.
   static TextStyle mono({
     double fontSize = 12,
     Color color = AppColors.inkSoft,
@@ -92,7 +126,7 @@ abstract final class AppTextStyles {
     fontWeight: fontWeight,
   );
 
-  // Serif style used for paper titles and reader content.
+  /// Membentuk gaya serif untuk judul paper dan isi Reader.
   static TextStyle serif({
     double fontSize = 15,
     Color color = AppColors.ink,
@@ -104,358 +138,28 @@ abstract final class AppTextStyles {
   );
 }
 
-// ThemeData
+// Pintu masuk tema yang dipakai aplikasi dan layar.
 
+/// Menyediakan tema lama dan tema yang mengikuti preferensi aplikasi.
 abstract final class AppTheme {
-  static ThemeData get dark {
-    final base = ThemeData.dark(useMaterial3: true);
-    final textTheme = GoogleFonts.ibmPlexSansTextTheme(base.textTheme).copyWith(
-      // Serif headings
-      headlineLarge: GoogleFonts.sourceSerif4(
-        fontSize: 26,
-        fontWeight: FontWeight.w600,
-        color: AppColors.ink,
-        height: 1.28,
-      ),
-      headlineMedium: GoogleFonts.sourceSerif4(
-        fontSize: 22,
-        fontWeight: FontWeight.w600,
-        color: AppColors.ink,
-        height: 1.3,
-      ),
-      headlineSmall: GoogleFonts.sourceSerif4(
-        fontSize: 19,
-        fontWeight: FontWeight.w600,
-        color: AppColors.ink,
-        height: 1.32,
-      ),
-      titleLarge: GoogleFonts.sourceSerif4(
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
-        color: AppColors.ink,
-      ),
-      // Sans UI text
-      bodyLarge: GoogleFonts.ibmPlexSans(
-        fontSize: 14,
-        color: AppColors.ink,
-        height: 1.5,
-      ),
-      bodyMedium: GoogleFonts.ibmPlexSans(
-        fontSize: 13,
-        color: AppColors.inkSoft,
-        height: 1.5,
-      ),
-      bodySmall: GoogleFonts.ibmPlexSans(
-        fontSize: 11.5,
-        color: AppColors.inkSoft,
-      ),
-      labelLarge: GoogleFonts.ibmPlexSans(
-        fontSize: 13.5,
-        fontWeight: FontWeight.w600,
-        color: AppColors.ink,
-      ),
-      labelMedium: GoogleFonts.ibmPlexSans(
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-        color: AppColors.inkSoft,
-      ),
-      labelSmall: GoogleFonts.ibmPlexMono(
-        fontSize: 10.8,
-        letterSpacing: 0.03,
-        color: AppColors.inkFaint,
-      ),
-    );
+  /// Mengembalikan tema gelap lama agar pemanggil terdahulu tetap berfungsi.
+  static ThemeData get dark => AppThemeData.dark;
 
-    const scheme = ColorScheme(
-      brightness: Brightness.dark,
-      // Copper → primary
-      primary: AppColors.copper,
-      onPrimary: AppColors.onCopper,
-      primaryContainer: AppColors.copperTint,
-      onPrimaryContainer: AppColors.copper,
-      // Steel → secondary
-      secondary: AppColors.steel,
-      onSecondary: AppColors.onSteel,
-      secondaryContainer: AppColors.steelTint,
-      onSecondaryContainer: AppColors.steel,
-      // Terracotta → error
-      error: AppColors.terracotta,
-      onError: AppColors.onTerracotta,
-      errorContainer: AppColors.terracottaTint,
-      onErrorContainer: AppColors.terracotta,
-      // Surfaces
-      surface: AppColors.surface,
-      onSurface: AppColors.ink,
-      surfaceContainerLowest: AppColors.background,
-      surfaceContainerLow: AppColors.background,
-      surfaceContainer: AppColors.surface2,
-      surfaceContainerHigh: AppColors.surface2,
-      surfaceContainerHighest: AppColors.surface2,
-      onSurfaceVariant: AppColors.inkSoft,
-      outline: AppColors.border,
-      outlineVariant: AppColors.borderSoft,
-      scrim: Color(0x99000000),
-      inverseSurface: AppColors.ink,
-      onInverseSurface: AppColors.background,
-      inversePrimary: AppColors.copperTint,
-      shadow: Color(0xFF000000),
-      surfaceTint: Colors.transparent,
-    );
+  /// Mengembalikan tema terang aplikasi.
+  static ThemeData get light => AppThemeData.light;
 
-    return base.copyWith(
-      colorScheme: scheme,
-      scaffoldBackgroundColor: AppColors.background,
-      textTheme: textTheme,
-      primaryTextTheme: textTheme,
-      // AppBar
-      appBarTheme: AppBarTheme(
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.ink,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: false,
-        titleTextStyle: GoogleFonts.sourceSerif4(
-          fontSize: 20,
-          fontWeight: FontWeight.w600,
-          color: AppColors.ink,
-          letterSpacing: 0.01,
-        ),
-        iconTheme: const IconThemeData(color: AppColors.inkSoft),
-        actionsIconTheme: const IconThemeData(color: AppColors.inkSoft),
-        toolbarHeight: 56,
-        shadowColor: Colors.transparent,
-        shape: const Border(
-          bottom: BorderSide(color: AppColors.borderSoft, width: 1),
-        ),
-      ),
-      // Bottom NavigationBar
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: AppColors.surface,
-        surfaceTintColor: Colors.transparent,
-        shadowColor: Colors.transparent,
-        elevation: 0,
-        indicatorColor: AppColors.copperTint,
-        indicatorShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
-        iconTheme: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return const IconThemeData(color: AppColors.copper, size: 22);
-          }
-          return const IconThemeData(color: AppColors.inkSoft, size: 22);
-        }),
-        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return GoogleFonts.ibmPlexSans(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: AppColors.copper,
-            );
-          }
-          return GoogleFonts.ibmPlexSans(
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            color: AppColors.inkSoft,
-          );
-        }),
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        overlayColor: WidgetStateProperty.all(Colors.transparent),
-      ),
-      // NavigationRail
-      navigationRailTheme: const NavigationRailThemeData(
-        backgroundColor: AppColors.surface,
-        selectedIconTheme: IconThemeData(color: AppColors.copper),
-        unselectedIconTheme: IconThemeData(color: AppColors.inkSoft),
-        indicatorColor: AppColors.copperTint,
-        useIndicator: true,
-      ),
-      // Cards
-      cardTheme: const CardThemeData(
-        elevation: 0,
-        color: AppColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-          side: BorderSide(color: AppColors.border, width: 1),
-        ),
-        margin: EdgeInsets.only(bottom: 12),
-        surfaceTintColor: Colors.transparent,
-      ),
-      // Filled + Outlined Buttons
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: AppColors.copper,
-          foregroundColor: AppColors.onCopper,
-          textStyle: GoogleFonts.ibmPlexSans(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-          elevation: 0,
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.ink,
-          side: const BorderSide(color: AppColors.border, width: 1.4),
-          textStyle: GoogleFonts.ibmPlexSans(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: AppColors.copper,
-          textStyle: GoogleFonts.ibmPlexSans(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      // Input fields
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: AppColors.surface2,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.border),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.copper, width: 1.5),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.terracotta),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.terracotta, width: 1.5),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 12,
-        ),
-        hintStyle: GoogleFonts.ibmPlexSans(
-          fontSize: 13,
-          color: AppColors.inkFaint,
-        ),
-        labelStyle: GoogleFonts.ibmPlexSans(
-          fontSize: 13,
-          color: AppColors.inkSoft,
-        ),
-        floatingLabelStyle: GoogleFonts.ibmPlexSans(
-          fontSize: 12,
-          color: AppColors.copper,
-        ),
-      ),
-      // Chips
-      chipTheme: ChipThemeData(
-        backgroundColor: AppColors.surface,
-        selectedColor: AppColors.steel,
-        labelStyle: GoogleFonts.ibmPlexSans(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          color: AppColors.inkSoft,
-        ),
-        selectedShadowColor: Colors.transparent,
-        shadowColor: Colors.transparent,
-        elevation: 0,
-        pressElevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: AppColors.border, width: 1.4),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-      ),
-      // Divider
-      dividerTheme: const DividerThemeData(
-        color: AppColors.borderSoft,
-        thickness: 1,
-        space: 1,
-      ),
-      // Segmented button
-      segmentedButtonTheme: SegmentedButtonThemeData(
-        style: ButtonStyle(
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) return AppColors.steel;
-            return AppColors.surface2;
-          }),
-          foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) return AppColors.onSteel;
-            return AppColors.inkSoft;
-          }),
-          side: WidgetStateProperty.all(BorderSide.none),
-          shape: WidgetStateProperty.all(
-            const RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(8)),
-            ),
-          ),
-          textStyle: WidgetStateProperty.all(
-            GoogleFonts.ibmPlexSans(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ),
-      // SnackBar
-      snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.surface2,
-        contentTextStyle: GoogleFonts.ibmPlexSans(
-          fontSize: 13,
-          color: AppColors.ink,
-        ),
-        actionTextColor: AppColors.copper,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        behavior: SnackBarBehavior.floating,
-      ),
-      // Progress indicator
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: AppColors.copper,
-        linearTrackColor: AppColors.surface2,
-      ),
-      // Switch
-      switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return AppColors.copper;
-          return AppColors.inkSoft;
-        }),
-        trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return AppColors.copperTint;
-          }
-          return AppColors.surface2;
-        }),
-        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return AppColors.copper;
-          return AppColors.border;
-        }),
-      ),
-      // Scrollbar
-      scrollbarTheme: const ScrollbarThemeData(
-        thumbColor: WidgetStatePropertyAll(AppColors.border),
-      ),
-    );
-  }
+  /// Memilih tema berdasarkan preferensi tampilan yang tersimpan.
+  static ThemeData forPreferences(AppAppearancePreferences preferences) =>
+      AppThemeData.build(
+        preferences.themeMode,
+        preferences.fontFamily,
+        fontSize: preferences.fontSize,
+      );
 }
 
-// iOS-style push transition
+// Transisi rute horizontal.
 
-/// Standard slide-from-right transition matching the prototype's
-/// `cubic-bezier(.32,.72,0,1)` easing.
+/// Menggerakkan rute baru dari kanan dengan kurva easing aplikasi.
 Route<T> slideRoute<T>(Widget screen, {RouteSettings? settings}) {
   return PageRouteBuilder<T>(
     settings: settings,
