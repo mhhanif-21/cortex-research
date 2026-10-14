@@ -19,6 +19,13 @@ client/android/.gradle/
 .env
 supabase/*
 *.local.bicepparam
+infra/azure/*.audit.local.json
+infra/azure/*.deployment.local.json
+client/android/signing.local.json
+client/android/signing-passwords.local.json
+client/signing.local.json
+client/signing-passwords.local.json
+release-output/
 *.secret
 *.secrets
 *.secret.json
@@ -31,3 +38,4 @@ secrets.json
 *.keystore
 apk-output/
 diagnostics/
+.env.validation
