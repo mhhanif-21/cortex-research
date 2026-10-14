@@ -9,3 +9,5 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+/signing.local.json
+/signing-passwords.local.json

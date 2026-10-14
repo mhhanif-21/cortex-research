@@ -18,24 +18,16 @@ val configuredApplicationId =
 val hasExplicitApplicationId =
     applicationIdFromProperty != null || applicationIdFromEnvironment != null
 
-val releaseKeystorePath = providers.gradleProperty("androidKeystorePath")
-    .orNull
+val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: System.getenv("ANDROID_KEYSTORE_PATH")?.trim()?.takeIf { it.isNotEmpty() }
-val releaseKeystorePassword = providers.gradleProperty("androidKeystorePassword")
-    .orNull
+val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
     ?.takeIf { it.isNotEmpty() }
-    ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() }
-val releaseKeyAlias = providers.gradleProperty("androidKeyAlias")
-    .orNull
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: System.getenv("ANDROID_KEY_ALIAS")?.trim()?.takeIf { it.isNotEmpty() }
-val releaseKeyPassword = providers.gradleProperty("androidKeyPassword")
-    .orNull
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
     ?.takeIf { it.isNotEmpty() }
-    ?: System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
 val hasReleaseSigning = listOf(
     releaseKeystorePath,
     releaseKeystorePassword,
