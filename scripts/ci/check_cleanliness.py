@@ -11,6 +11,7 @@ from pathlib import Path
 
 DEFAULT_SCAN_DIRS = [
     "contracts",
+    "persistence",
     "core-service/src",
     "compute-worker/src",
     "client/lib",
@@ -20,6 +21,7 @@ DEFAULT_SCAN_DIRS = [
 
 DOCSTRING_SCAN_DIRS = [
     "contracts",
+    "persistence",
     "core-service/src",
     "compute-worker/src",
 ]
@@ -27,6 +29,7 @@ DOCSTRING_SCAN_DIRS = [
 DOCSTRING_BASELINE_PATH = Path("scripts/ci/docstring_baseline.txt")
 
 SIZE_RULES = [
+    ("persistence", ".py", 350),
     ("core-service/src", ".py", 350),
     ("compute-worker/src", ".py", 350),
     ("contracts", ".py", 350),
