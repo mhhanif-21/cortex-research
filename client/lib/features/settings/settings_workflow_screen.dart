@@ -3,6 +3,8 @@
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_appearance.dart';
+import '../../core/theme/app_appearance_scope.dart';
 import '../../core/widgets/primary_navigation_shell.dart';
 import '../reader/reader_preferences.dart';
 import 'core_settings_workflow_repository.dart';
@@ -216,16 +218,7 @@ class _CoreSettingsWorkflowScreenState
     return Scaffold(
       appBar: PrimaryTopBar(
         title: const Text('Settings'),
-        onExploreRequested: widget.onExploreRequested,
         onNotificationsRequested: widget.onNotificationsRequested,
-        actions: <Widget>[
-          IconButton(
-            key: const ValueKey('settings-reload'),
-            tooltip: 'Refresh settings',
-            onPressed: _saving ? null : _load,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
       ),
       body: ListView(
         key: const ValueKey('core-settings-scroll'),
@@ -251,6 +244,7 @@ class _CoreSettingsWorkflowScreenState
               child: const Text('Save daily time'),
             ),
           ),
+          _appearanceSection(context),
           const Divider(height: 32),
           _sectionTitle('Active subcategories'),
           Text(
@@ -300,11 +294,107 @@ class _CoreSettingsWorkflowScreenState
 
   Widget _sectionTitle(String label) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
-    child: Text(
-      label,
-      style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
-    ),
+    child: Text(label, style: Theme.of(context).textTheme.headlineSmall),
   );
+
+  /// Menampilkan preferensi tema dan tipografi global yang tersimpan per akun.
+  Widget _appearanceSection(BuildContext context) {
+    final store = AppAppearanceScope.maybeOf(context);
+    if (store == null) return const SizedBox.shrink();
+    final preferences = store.preferences;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Divider(height: 32),
+        _sectionTitle('Application appearance'),
+        Text('Theme', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        SegmentedButton<AppThemeMode>(
+          key: const ValueKey('settings-app-theme'),
+          segments: const <ButtonSegment<AppThemeMode>>[
+            ButtonSegment<AppThemeMode>(
+              value: AppThemeMode.light,
+              label: Text('Light'),
+              icon: Icon(Icons.light_mode_outlined),
+            ),
+            ButtonSegment<AppThemeMode>(
+              value: AppThemeMode.dark,
+              label: Text('Dark'),
+              icon: Icon(Icons.dark_mode_outlined),
+            ),
+          ],
+          selected: <AppThemeMode>{preferences.themeMode},
+          onSelectionChanged: _saving
+              ? null
+              : (selection) =>
+                    _saveAppearance(() => store.setThemeMode(selection.single)),
+        ),
+        const SizedBox(height: 16),
+        DropdownButtonFormField<AppFontFamily>(
+          key: const ValueKey('settings-app-font-family'),
+          initialValue: preferences.fontFamily,
+          decoration: const InputDecoration(labelText: 'Font family'),
+          items: AppFontFamily.values
+              .map(
+                (family) => DropdownMenuItem<AppFontFamily>(
+                  value: family,
+                  child: Text(family.label),
+                ),
+              )
+              .toList(growable: false),
+          onChanged: _saving
+              ? null
+              : (family) {
+                  if (family != null) {
+                    _saveAppearance(() => store.setFontFamily(family));
+                  }
+                },
+        ),
+        const SizedBox(height: 16),
+        Text('Font size', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        SegmentedButton<AppFontSize>(
+          key: const ValueKey('settings-app-font-size'),
+          segments: AppFontSize.values
+              .map(
+                (size) => ButtonSegment<AppFontSize>(
+                  value: size,
+                  label: Text(size.label),
+                ),
+              )
+              .toList(growable: false),
+          selected: <AppFontSize>{preferences.fontSize},
+          onSelectionChanged: _saving
+              ? null
+              : (selection) =>
+                    _saveAppearance(() => store.setFontSize(selection.single)),
+        ),
+      ],
+    );
+  }
+
+  /// Menyimpan preferensi tampilan dan menampilkan hasilnya pada layar.
+  Future<void> _saveAppearance(Future<void> Function() operation) async {
+    setState(() {
+      _saving = true;
+      _failure = null;
+      _notice = null;
+    });
+    try {
+      await operation();
+      if (mounted) setState(() => _notice = 'Appearance saved.');
+    } on Object {
+      if (mounted) {
+        setState(
+          () => _failure = const SettingsWorkflowFailure(
+            'Appearance could not be saved.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   Widget _statusBanner() {
     final failure = _failure;
@@ -320,7 +410,6 @@ class _CoreSettingsWorkflowScreenState
   Widget _failureScreen() => Scaffold(
     appBar: PrimaryTopBar(
       title: const Text('Settings'),
-      onExploreRequested: widget.onExploreRequested,
       onNotificationsRequested: widget.onNotificationsRequested,
     ),
     body: Center(

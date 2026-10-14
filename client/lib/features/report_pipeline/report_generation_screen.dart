@@ -100,21 +100,19 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
     final title = state.job?.paperTitle ?? 'Research report';
     final authors = state.job?.paperAuthors ?? const <String>[];
     final cleanMessage = _getCleanMessage(state);
+    final colors = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Report generation')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
-          Text(
-            title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
+          Text(title, style: Theme.of(context).textTheme.headlineSmall),
           if (authors.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
               'Authors: ${authors.join(", ")}',
-              style: TextStyle(color: AppColors.inkSoft, fontSize: 13),
+              style: Theme.of(context).textTheme.bodyMedium,
             ),
           ],
           const SizedBox(height: 16),
@@ -137,7 +135,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                       children: [
                         Icon(
                           _statusIcon(state.status),
-                          color: _statusColor(state.status),
+                          color: _statusColor(context, state.status),
                           size: 20,
                         ),
                         const SizedBox(width: 8),
@@ -145,8 +143,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                           _statusBadgeTitle(state.status),
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: _statusColor(state.status),
-                            fontSize: 14,
+                            color: _statusColor(context, state.status),
                           ),
                         ),
                       ],
@@ -155,7 +152,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                     Text(
                       cleanMessage,
                       key: const ValueKey('report-generation-status'),
-                      style: const TextStyle(fontSize: 14),
+                      style: Theme.of(context).textTheme.bodyLarge,
                     ),
                     if (state.status == ReportGenerationViewStatus.running ||
                         state.status ==
@@ -168,7 +165,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                       Text(
                         'Last updated: ${_formatTime(state.lastRefreshedAt!)}',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppColors.inkSoft,
+                          color: colors.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -177,10 +174,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                       const SizedBox(height: 6),
                       Text(
                         'Attempts today: ${state.job!.attemptsToday}/${state.job!.maxAttemptsPerDay ?? 3}',
-                        style: TextStyle(
-                          color: AppColors.inkSoft,
-                          fontSize: 12,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
                   ],
@@ -247,6 +241,9 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
   }
 
   Widget _buildProcessStepper(ReportGenerationViewStatus status) {
+    final colors = Theme.of(context).colorScheme;
+    final successColor = _successColor(context);
+    final onSuccessColor = _onSuccessColor(context);
     int activeStep = 0;
     if (status == ReportGenerationViewStatus.queued ||
         status == ReportGenerationViewStatus.submitting) {
@@ -283,7 +280,7 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
               return Expanded(
                 child: Container(
                   height: 2,
-                  color: isPassed ? AppColors.sage : AppColors.border,
+                  color: isPassed ? successColor : colors.outline,
                 ),
               );
             }
@@ -291,28 +288,28 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
             final isCurrent = stepIndex == activeStep;
             final isPassed = stepIndex < activeStep;
 
-            Color circleColor = AppColors.border;
-            Color iconColor = AppColors.inkSoft;
+            Color circleColor = colors.outline;
+            Color iconColor = colors.onSurfaceVariant;
             IconData icon = Icons.circle;
 
             if (isPassed ||
                 (stepIndex == 3 &&
                     status == ReportGenerationViewStatus.succeeded)) {
-              circleColor = AppColors.sage;
-              iconColor = AppColors.onSage;
+              circleColor = successColor;
+              iconColor = onSuccessColor;
               icon = Icons.check;
             } else if (isCurrent) {
               if (status == ReportGenerationViewStatus.failed) {
-                circleColor = AppColors.terracotta;
-                iconColor = AppColors.onTerracotta;
+                circleColor = colors.error;
+                iconColor = colors.onError;
                 icon = Icons.error_outline;
               } else if (status == ReportGenerationViewStatus.retryable) {
-                circleColor = AppColors.copper;
-                iconColor = AppColors.onCopper;
+                circleColor = colors.primary;
+                iconColor = colors.onPrimary;
                 icon = Icons.access_time;
               } else {
-                circleColor = Theme.of(context).colorScheme.primary;
-                iconColor = AppColors.onCopper;
+                circleColor = colors.primary;
+                iconColor = colors.onPrimary;
                 icon = Icons.hourglass_top;
               }
             }
@@ -328,12 +325,13 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
                 const SizedBox(height: 4),
                 Text(
                   steps[stepIndex].$1,
-                  style: TextStyle(
-                    fontSize: 11,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
                     color: isCurrent
-                        ? Theme.of(context).colorScheme.primary
-                        : (isPassed ? AppColors.ink : AppColors.inkFaint),
+                        ? colors.primary
+                        : (isPassed
+                              ? colors.onSurface
+                              : colors.onSurfaceVariant),
                   ),
                 ),
               ],
@@ -357,18 +355,29 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
     };
   }
 
-  Color _statusColor(ReportGenerationViewStatus status) {
+  Color _statusColor(BuildContext context, ReportGenerationViewStatus status) {
+    final colors = Theme.of(context).colorScheme;
     return switch (status) {
-      ReportGenerationViewStatus.ready => AppColors.steel,
-      ReportGenerationViewStatus.submitting => AppColors.steel,
-      ReportGenerationViewStatus.queued => AppColors.steel,
-      ReportGenerationViewStatus.running => AppColors.steel,
-      ReportGenerationViewStatus.retryable => AppColors.copper,
-      ReportGenerationViewStatus.succeeded => AppColors.sage,
-      ReportGenerationViewStatus.failed => AppColors.terracotta,
-      ReportGenerationViewStatus.unavailable => AppColors.terracotta,
+      ReportGenerationViewStatus.ready => colors.secondary,
+      ReportGenerationViewStatus.submitting => colors.secondary,
+      ReportGenerationViewStatus.queued => colors.secondary,
+      ReportGenerationViewStatus.running => colors.secondary,
+      ReportGenerationViewStatus.retryable => colors.primary,
+      ReportGenerationViewStatus.succeeded => _successColor(context),
+      ReportGenerationViewStatus.failed => colors.error,
+      ReportGenerationViewStatus.unavailable => colors.error,
     };
   }
+
+  /// Mengambil warna sukses dari token aktif atau skema tema bawaan.
+  Color _successColor(BuildContext context) =>
+      Theme.of(context).extension<AppThemeTokens>()?.sage ??
+      Theme.of(context).colorScheme.tertiary;
+
+  /// Mengambil warna kontras sukses dari token aktif atau skema tema bawaan.
+  Color _onSuccessColor(BuildContext context) =>
+      Theme.of(context).extension<AppThemeTokens>()?.onSage ??
+      Theme.of(context).colorScheme.onTertiary;
 
   String _statusBadgeTitle(ReportGenerationViewStatus status) {
     return switch (status) {

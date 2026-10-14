@@ -34,6 +34,11 @@ abstract interface class ReportPipelineApi {
 }
 
 abstract interface class ReportLibraryApi {
+  /// Membaca kategori dan format yang tersedia di seluruh pustaka akun.
+  Future<ApiResult<ReportFacets>> listFacets({
+    required ApiRequestMetadata metadata,
+  });
+
   Future<ApiResult<ReportLibraryPage>> listReports({
     required ApiRequestMetadata metadata,
     String? cursor,
@@ -61,23 +66,11 @@ abstract interface class ReportFormatsApi {
 }
 
 class ReportLibraryQuery {
-  const ReportLibraryQuery({
-    this.keyword,
-    this.category,
-    this.relevanceTag,
-    this.contributionType,
-    this.minimumRating,
-    this.generatedFrom,
-    this.generatedTo,
-  });
+  const ReportLibraryQuery({this.keyword, this.category, this.pipelineVersion});
 
   final String? keyword;
   final String? category;
-  final String? relevanceTag;
-  final String? contributionType;
-  final int? minimumRating;
-  final DateTime? generatedFrom;
-  final DateTime? generatedTo;
+  final String? pipelineVersion;
 }
 
 class CoreReportPipelineApi
@@ -85,6 +78,17 @@ class CoreReportPipelineApi
   CoreReportPipelineApi({required CoreApiClient client}) : _client = client;
 
   final CoreApiClient _client;
+
+  /// Mengambil pilihan filter lengkap untuk pustaka pengguna.
+  @override
+  Future<ApiResult<ReportFacets>> listFacets({
+    required ApiRequestMetadata metadata,
+  }) async {
+    final result = await _client.fetch<Object?>(
+      ApiQuery<Object?>(path: '/v1/reports/facets', metadata: metadata),
+    );
+    return _decode(result, _reportFacetsFromJson);
+  }
 
   @override
   Future<ApiResult<ReportGenerationSubmission>> submit({
@@ -178,22 +182,17 @@ class CoreReportPipelineApi
     if (pageSize < 1 || pageSize > 100) {
       return _validationFailure<ReportLibraryPage>();
     }
+    if (query.pipelineVersion != null &&
+        !supportedPipelineVersions.contains(query.pipelineVersion)) {
+      return _validationFailure<ReportLibraryPage>();
+    }
     final queryParameters = <String, String>{'page_size': '$pageSize'};
     if (cursor != null && cursor.trim().isNotEmpty) {
       queryParameters['cursor'] = cursor.trim();
     }
     _putText(queryParameters, 'keyword', query.keyword);
     _putText(queryParameters, 'category', query.category);
-    _putText(queryParameters, 'contribution_type', query.contributionType);
-    _putText(queryParameters, 'relevance_tag', query.relevanceTag);
-    if (query.minimumRating != null) {
-      if (query.minimumRating! < 1 || query.minimumRating! > 10) {
-        return _validationFailure<ReportLibraryPage>();
-      }
-      queryParameters['min_rating'] = '${query.minimumRating}';
-    }
-    _putTimestamp(queryParameters, 'generated_from', query.generatedFrom);
-    _putTimestamp(queryParameters, 'generated_to', query.generatedTo);
+    _putText(queryParameters, 'pipeline_version', query.pipelineVersion);
     final queryString = Uri(queryParameters: queryParameters).query;
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(path: '/v1/reports?$queryString', metadata: metadata),
@@ -371,6 +370,36 @@ ReportFormats _reportFormatsFromJson(Map<String, Object?> value) {
   return ReportFormats(items: items);
 }
 
+ReportFacets _reportFacetsFromJson(Map<String, Object?> value) {
+  final rawCategories = value['categories'];
+  final rawFormats = value['formats'];
+  if (rawCategories is! List || rawFormats is! List) {
+    throw const FormatException();
+  }
+  final categories = rawCategories
+      .map((item) {
+        if (item is! String || item.trim().isEmpty) {
+          throw const FormatException();
+        }
+        return item;
+      })
+      .toList(growable: false);
+  final formats = rawFormats
+      .map((raw) {
+        final item = requireJsonObject(raw);
+        final version = requireJsonString(item, 'pipeline_version');
+        if (!supportedPipelineVersions.contains(version)) {
+          throw const FormatException();
+        }
+        return ReportFacetFormat(
+          pipelineVersion: version,
+          formatLabel: requireJsonString(item, 'format_label'),
+        );
+      })
+      .toList(growable: false);
+  return ReportFacets(categories: categories, formats: formats);
+}
+
 ReportLibraryPage _libraryPageFromJson(Map<String, Object?> value) {
   final rawItems = value['items'];
   if (rawItems is! List) throw const FormatException();
@@ -408,10 +437,6 @@ ReportLibraryItem _libraryItemFromJson(Map<String, Object?> value) {
 void _putText(Map<String, String> values, String key, String? value) {
   final normalized = value?.trim();
   if (normalized != null && normalized.isNotEmpty) values[key] = normalized;
-}
-
-void _putTimestamp(Map<String, String> values, String key, DateTime? value) {
-  if (value != null) values[key] = value.toUtc().toIso8601String();
 }
 
 ReportGenerationStatus _status(Map<String, Object?> value) {

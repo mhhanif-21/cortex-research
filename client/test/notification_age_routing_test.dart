@@ -5,9 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
-import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
-import 'package:cortex_research_client/features/core_workflows/core_workflow_screens.dart';
+import 'package:cortex_research_client/features/notifications/core_notification_repository.dart';
 import 'package:cortex_research_client/features/notifications/notification_deeplink.dart';
+import 'package:cortex_research_client/features/notifications/notification_inbox_screen.dart';
 import 'package:cortex_research_client/features/notifications/notification_models.dart';
 import 'support/fake_core_api_client.dart';
 
@@ -167,7 +167,7 @@ void main() {
     (tester) async {
       final client = FakeCoreApiClient()
         ..respondWith<Object?>(
-          '/v1/notifications',
+          '/v1/notifications?page_size=25',
           ApiResult<Object?>.success(<String, Object?>{
             'items': <Object?>[
               _backendItem(
@@ -185,9 +185,11 @@ void main() {
                 isExpired: true,
               ),
             ],
+            'next_cursor': null,
+            'unread_count': 2,
           }),
         );
-      final repository = CoreWorkflowRepository(
+      final repository = CoreNotificationRepository(
         client: client,
         metadataFactory: ({String? idempotencyKey}) => ApiRequestMetadata(
           correlationId: 'correlation-1',
@@ -195,10 +197,13 @@ void main() {
         ),
       );
       final observer = _RecordingObserver();
+      final navigatorKey = GlobalKey<NavigatorState>();
       final historyRoute = AppRoutes.dailyListHistory('2026-01-31');
+      final selectionRoute = AppRoutes.dailyListSelection('2026-02-01');
 
       await tester.pumpWidget(
         MaterialApp(
+          navigatorKey: navigatorKey,
           navigatorObservers: <NavigatorObserver>[observer],
           onGenerateRoute: (settings) {
             if (settings.name == AppRoutes.today) {
@@ -213,11 +218,30 @@ void main() {
                 builder: (_) => const Text('Daily history'),
               );
             }
+            if (settings.name == selectionRoute) {
+              return MaterialPageRoute<void>(
+                settings: settings,
+                builder: (_) => const Text('Daily list selection'),
+              );
+            }
             return MaterialPageRoute<void>(
               settings: settings,
-              builder: (_) => CoreNotificationWorkflowScreen(
+              builder: (_) => NotificationInboxScreen(
                 repository: repository,
                 session: session,
+                onDailyListRequested: (event) {
+                  final decision = NotificationDeepLinkAuthorizer()
+                      .authorizeEvent(event, session);
+                  if (!decision.isAllowed) {
+                    navigatorKey.currentState!.pushNamed('/not-found');
+                    return;
+                  }
+                  final date = decision.resourceId!;
+                  final route = event.isExpiredDailyList
+                      ? AppRoutes.dailyListHistory(date)
+                      : AppRoutes.dailyListSelection(date);
+                  navigatorKey.currentState!.pushNamed(route);
+                },
               ),
             );
           },
@@ -227,17 +251,21 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(
-        find.byKey(const ValueKey('core-notification-$freshId')),
+        find.byKey(const ValueKey('notification-open-$freshId')),
       );
       await tester.pumpAndSettle();
 
-      expect(observer.lastRouteName, AppRoutes.today);
-      expect(find.text('Paper selection'), findsOneWidget);
+      expect(observer.lastRouteName, selectionRoute);
+      expect(find.text('Daily list selection'), findsOneWidget);
 
-      Navigator.of(tester.element(find.text('Paper selection'))).pop();
+      Navigator.of(tester.element(find.text('Daily list selection'))).pop();
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('core-notification-$oldId')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('notification-$oldId')),
+      );
+      expect(find.text('Daily list is read-only'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('notification-open-$oldId')));
       await tester.pumpAndSettle();
 
       expect(observer.lastRouteName, historyRoute);

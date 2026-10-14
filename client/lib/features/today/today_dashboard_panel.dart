@@ -1,4 +1,4 @@
-// Purpose: menampilkan hitungan status dan penghitung arXiv pada dashboard Today.
+// Purpose: menampilkan metrik riset sepanjang waktu dan panel arXiv harian.
 
 import 'package:flutter/material.dart';
 
@@ -46,7 +46,7 @@ class TodayDashboardPanel extends StatelessWidget {
     }
 
     final summary = result.value!;
-    final counts = summary.statusCounts;
+    final metrics = summary.researchMetrics;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -57,33 +57,32 @@ class TodayDashboardPanel extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    const Expanded(
-                      child: Text(
-                        'All-time research',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    Text('${summary.total} total'),
-                  ],
+                const Text(
+                  'All-time Research',
+                  style: TextStyle(fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: <Widget>[
-                    _StatusCount(label: 'Discovered', count: counts.discovered),
-                    _StatusCount(label: 'Offered', count: counts.offered),
-                    _StatusCount(
-                      label: 'Pending triage',
-                      count: counts.pendingTriage,
+                    _MetricCount(
+                      label: 'Unique papers in reports',
+                      count: metrics.reportsGenerated,
                     ),
-                    _StatusCount(label: 'Accepted', count: counts.accepted),
-                    _StatusCount(label: 'Rejected', count: counts.rejected),
-                    _StatusCount(label: 'Failed', count: counts.failed),
-                    _StatusCount(label: 'Deferred', count: counts.deferred),
-                    _StatusCount(label: 'Processing', count: counts.processing),
+                    _MetricCount(
+                      label: 'Rejected by you',
+                      count: metrics.rejectedByUser,
+                    ),
+                    _MetricCount(
+                      label: 'Selected by LLM',
+                      count: metrics.selectedByLlm,
+                    ),
+                    _MetricCount(
+                      label: 'Skipped by LLM',
+                      count: metrics.skippedByLlm,
+                    ),
+                    _MetricCount(label: 'Total papers', count: summary.total),
                   ],
                 ),
               ],
@@ -97,8 +96,8 @@ class TodayDashboardPanel extends StatelessWidget {
   }
 }
 
-class _StatusCount extends StatelessWidget {
-  const _StatusCount({required this.label, required this.count});
+class _MetricCount extends StatelessWidget {
+  const _MetricCount({required this.label, required this.count});
 
   final String label;
   final int count;
@@ -126,20 +125,55 @@ class _ArxivCountCard extends StatelessWidget {
       );
     }
     final item = count!;
-    return Card(
-      key: const ValueKey('today-arxiv-count'),
-      child: ListTile(
-        leading: const Icon(Icons.insights_outlined),
-        title: const Text('New arXiv papers today'),
-        subtitle: Text(
-          '${item.localDate} · ${item.timezone} · Updated '
-          '${formatAuditTimestamp(item.updatedAt)}',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Card(
+          key: const ValueKey('today-arxiv-count'),
+          child: ListTile(
+            leading: const Icon(Icons.insights_outlined),
+            title: const Text('New arXiv papers today'),
+            subtitle: Text('${item.localDate} · ${item.timezone}'),
+            trailing: Text(
+              '${item.count}',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+          ),
         ),
-        trailing: Text(
-          '${item.count}',
-          style: Theme.of(context).textTheme.headlineSmall,
+        if (item.categories.isNotEmpty)
+          Card(
+            key: const ValueKey('today-arxiv-categories'),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Text('By arXiv category'),
+                  const SizedBox(height: 8),
+                  ...item.categories.map(
+                    (category) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(child: Text(category.categoryCode)),
+                          Text('${category.count}'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        Card(
+          key: const ValueKey('today-arxiv-updated-at'),
+          child: ListTile(
+            leading: const Icon(Icons.schedule),
+            title: const Text('arXiv data updated'),
+            subtitle: Text(formatAuditTimestamp(item.updatedAt)),
+          ),
         ),
-      ),
+      ],
     );
   }
 }

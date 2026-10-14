@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
 import 'package:cortex_research_client/core/widgets/primary_navigation_shell.dart';
-import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
+import 'package:cortex_research_client/features/notifications/core_notification_repository.dart';
 import 'package:cortex_research_client/features/notifications/notification_badge.dart';
 import 'support/fake_core_api_client.dart';
 import 'support/notification_fixtures.dart';
@@ -20,7 +20,7 @@ void main() {
     const readAt = '2026-08-17T01:00:00Z';
     final client = FakeCoreApiClient()
       ..respondWith<Object?>(
-        '/v1/notifications',
+        '/v1/notifications?page_size=25',
         ApiResult<Object?>.success(<String, Object?>{
           'items': <Object?>[
             backendNotificationItem(
@@ -39,15 +39,15 @@ void main() {
               readAt: readAt,
             ),
           ],
+          'next_cursor': null,
+          'unread_count': 1,
         }),
       );
-    final repository = CoreWorkflowRepository(
+    final repository = CoreNotificationRepository(
       client: client,
       metadataFactory: notificationMetadata,
     );
-    final controller = NotificationBadgeController(
-      loadInbox: repository.loadNotifications,
-    );
+    final controller = NotificationBadgeController(repository: repository);
     addTearDown(controller.dispose);
 
     await controller.refresh();
@@ -82,7 +82,7 @@ void main() {
     );
 
     client.respondWith<Object?>(
-      '/v1/notifications',
+      '/v1/notifications?page_size=25',
       ApiResult<Object?>.success(<String, Object?>{
         'items': <Object?>[
           backendNotificationItem(
@@ -102,6 +102,8 @@ void main() {
             readAt: readAt,
           ),
         ],
+        'next_cursor': null,
+        'unread_count': 0,
       }),
     );
     await controller.refresh();
@@ -120,7 +122,7 @@ void main() {
       const firstId = '99999999-9999-9999-9999-999999999999';
       final client = FakeCoreApiClient()
         ..respondWith<Object?>(
-          '/v1/notifications',
+          '/v1/notifications?page_size=25',
           ApiResult<Object?>.success(<String, Object?>{
             'items': <Object?>[
               backendNotificationItem(
@@ -131,30 +133,34 @@ void main() {
                 deepLink: '/daily-lists/2026-02-01',
               ),
             ],
+            'next_cursor': null,
+            'unread_count': 1,
           }),
         );
-      final repository = CoreWorkflowRepository(
+      final repository = CoreNotificationRepository(
         client: client,
         metadataFactory: notificationMetadata,
       );
-      final controller = NotificationBadgeController(
-        loadInbox: repository.loadNotifications,
-      );
+      final controller = NotificationBadgeController(repository: repository);
       addTearDown(controller.dispose);
 
       await controller.refresh();
       expect(controller.unreadCount, 1);
 
       client.respondWith<Object?>(
-        '/v1/notifications',
+        '/v1/notifications?page_size=25',
         ApiResult<Object?>.failure(ApiError.fromStatusCode(503)),
       );
       await controller.refresh();
       expect(controller.unreadCount, 1);
 
       client.respondWith<Object?>(
-        '/v1/notifications',
-        ApiResult<Object?>.success(<String, Object?>{'items': <Object?>[]}),
+        '/v1/notifications?page_size=25',
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[],
+          'next_cursor': null,
+          'unread_count': 0,
+        }),
       );
       await controller.refresh();
       expect(controller.unreadCount, 0);

@@ -64,12 +64,13 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: theme.colorScheme.surfaceContainerLowest,
       appBar: AppBar(
-        backgroundColor: AppColors.surface,
+        backgroundColor: theme.colorScheme.surface,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.ink),
+          icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Column(
@@ -80,14 +81,14 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
               style: GoogleFonts.sourceSerif4(
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
-                color: AppColors.ink,
+                color: theme.colorScheme.onSurface,
               ),
             ),
             Text(
               'Curation date: ${widget.targetDate}',
               style: GoogleFonts.ibmPlexMono(
                 fontSize: 11,
-                color: AppColors.inkSoft,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
           ],
@@ -98,10 +99,9 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
   }
 
   Widget _buildBody() {
+    final theme = Theme.of(context);
     if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppColors.copper),
-      );
+      return const Center(child: CircularProgressIndicator());
     }
 
     if (_errorMessage != null && _papers.isEmpty) {
@@ -111,10 +111,10 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.error_outline,
                 size: 48,
-                color: AppColors.terracotta,
+                color: theme.colorScheme.error,
               ),
               const SizedBox(height: 16),
               Text(
@@ -122,14 +122,16 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
                 style: GoogleFonts.sourceSerif4(
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
               const SizedBox(height: 8),
               Text(
                 _errorMessage!,
                 textAlign: TextAlign.center,
-                style: GoogleFonts.ibmPlexSans(color: AppColors.inkSoft),
+                style: GoogleFonts.ibmPlexSans(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 24),
               OutlinedButton(onPressed: _load, child: const Text('Try again')),
@@ -151,7 +153,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
 
     return RefreshIndicator(
       onRefresh: _load,
-      color: AppColors.copper,
+      color: theme.colorScheme.primary,
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         itemCount: _papers.length + 1,
@@ -168,26 +170,28 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
   }
 
   Widget _buildSummaryHeader(List<PaperStatusCount> summary) {
+    final theme = Theme.of(context);
+    final tokens = context.appThemeTokens;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: AppColors.surface2,
+        color: theme.colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.borderSoft),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.history, size: 16, color: AppColors.copper),
+              Icon(Icons.history, size: 16, color: theme.colorScheme.primary),
               const SizedBox(width: 8),
               Text(
                 'Historical Triage Summary',
                 style: GoogleFonts.ibmPlexMono(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.inkSoft,
+                  color: theme.colorScheme.onSurfaceVariant,
                   letterSpacing: 0.5,
                 ),
               ),
@@ -201,8 +205,8 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
                 .map(
                   (item) => _buildCountBadge(
                     '${item.count} ${paperStatusSummaryLabel(item.status)}',
-                    _summaryColor(item.status),
-                    _summaryBackground(item.status),
+                    _summaryColor(tokens, item.status),
+                    _summaryBackground(tokens, item.status),
                   ),
                 )
                 .toList(growable: false),
@@ -213,26 +217,28 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
   }
 
   /// Warna teks lencana ringkasan untuk setiap status paper.
-  Color _summaryColor(PaperStatus status) => switch (status) {
-    PaperStatus.accepted => AppColors.sage,
-    PaperStatus.processing => AppColors.copper,
-    PaperStatus.deferred => AppColors.steel,
-    PaperStatus.rejected => AppColors.terracotta,
-    PaperStatus.reportFailed => AppColors.terracotta,
-    PaperStatus.selectedByAi => AppColors.copper,
-    PaperStatus.newPaper => AppColors.steel,
-  };
+  Color _summaryColor(AppThemeTokens tokens, PaperStatus status) =>
+      switch (status) {
+        PaperStatus.accepted => tokens.sage,
+        PaperStatus.processing => tokens.copper,
+        PaperStatus.deferred => tokens.steel,
+        PaperStatus.rejected => tokens.terracotta,
+        PaperStatus.reportFailed => tokens.terracotta,
+        PaperStatus.selectedByAi => tokens.copper,
+        PaperStatus.newPaper => tokens.steel,
+      };
 
   /// Warna latar lencana ringkasan untuk setiap status paper.
-  Color _summaryBackground(PaperStatus status) => switch (status) {
-    PaperStatus.accepted => AppColors.sageTint,
-    PaperStatus.processing => AppColors.copperTint,
-    PaperStatus.deferred => AppColors.steelTint,
-    PaperStatus.rejected => AppColors.terracottaTint,
-    PaperStatus.reportFailed => AppColors.terracottaTint,
-    PaperStatus.selectedByAi => AppColors.copperTint,
-    PaperStatus.newPaper => AppColors.steelTint,
-  };
+  Color _summaryBackground(AppThemeTokens tokens, PaperStatus status) =>
+      switch (status) {
+        PaperStatus.accepted => tokens.sageTint,
+        PaperStatus.processing => tokens.copperTint,
+        PaperStatus.deferred => tokens.steelTint,
+        PaperStatus.rejected => tokens.terracottaTint,
+        PaperStatus.reportFailed => tokens.terracottaTint,
+        PaperStatus.selectedByAi => tokens.copperTint,
+        PaperStatus.newPaper => tokens.steelTint,
+      };
 
   Widget _buildCountBadge(String label, Color color, Color bg) {
     return Container(

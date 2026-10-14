@@ -94,7 +94,10 @@ class CoreTodayRepository implements TodayRepository {
       abstractSnippet: availabilityFailed
           ? abstractEnglish
           : (abstractIndonesian ?? abstractEnglish),
-      category: readJsonString(value, 'category') ?? '',
+      category:
+          readJsonString(value, 'category') ??
+          readJsonString(value, 'category_name') ??
+          '',
       sourceUrl: arxivId.startsWith('http')
           ? arxivId
           : 'https://arxiv.org/abs/$arxivId',

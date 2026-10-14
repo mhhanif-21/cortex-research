@@ -5,11 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
-import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
-import 'package:cortex_research_client/features/core_workflows/core_workflow_screens.dart';
 import 'package:cortex_research_client/features/notifications/core_notification_repository.dart';
 import 'package:cortex_research_client/features/notifications/notification_deeplink.dart';
 import 'package:cortex_research_client/features/notifications/notification_handler.dart';
+import 'package:cortex_research_client/features/notifications/notification_inbox_screen.dart';
 import 'package:cortex_research_client/features/notifications/notification_models.dart';
 import 'package:cortex_research_client/features/notifications/notification_repository.dart';
 import 'support/fake_core_api_client.dart';
@@ -122,7 +121,7 @@ void main() {
   ) async {
     final client = FakeCoreApiClient()
       ..respondWith<Object?>(
-        '/v1/notifications',
+        '/v1/notifications?page_size=25',
         ApiResult<Object?>.success(<String, Object?>{
           'items': <Object?>[
             _payload(
@@ -131,9 +130,11 @@ void main() {
               deepLink: '/reports/$ownedId',
             ),
           ],
+          'next_cursor': null,
+          'unread_count': 1,
         }),
       );
-    final repository = CoreWorkflowRepository(
+    final repository = CoreNotificationRepository(
       client: client,
       metadataFactory: ({String? idempotencyKey}) => ApiRequestMetadata(
         correlationId: 'correlation-1',
@@ -154,7 +155,7 @@ void main() {
           }
           return MaterialPageRoute<void>(
             settings: settings,
-            builder: (_) => CoreNotificationWorkflowScreen(
+            builder: (_) => NotificationInboxScreen(
               repository: repository,
               session: const SessionState(
                 isActive: true,
@@ -169,14 +170,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Laporan paper selesai dibuat.'), findsOneWidget);
-    expect(find.byKey(ValueKey('core-notification-$ownedId')), findsOneWidget);
-    expect(
-      find.byKey(ValueKey('notification-read-state-$ownedId')),
-      findsOneWidget,
-    );
+    expect(find.byKey(ValueKey('notification-$ownedId')), findsOneWidget);
     expect(find.text('Unread'), findsOneWidget);
 
-    await tester.tap(find.byKey(ValueKey('core-notification-$ownedId')));
+    await tester.tap(find.byKey(ValueKey('notification-open-$ownedId')));
     await tester.pumpAndSettle();
 
     expect(observer.lastRouteName, AppRoutes.report(ownedId));
@@ -191,17 +188,21 @@ void main() {
   ) async {
     final client = FakeCoreApiClient()
       ..respondWith<Object?>(
-        '/v1/notifications',
-        ApiResult<Object?>.success(<String, Object?>{'items': <Object?>[]}),
+        '/v1/notifications?page_size=25',
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[],
+          'next_cursor': null,
+          'unread_count': 0,
+        }),
       );
-    final repository = CoreWorkflowRepository(
+    final repository = CoreNotificationRepository(
       client: client,
       metadataFactory: notificationMetadata,
     );
 
     await tester.pumpWidget(
       MaterialApp(
-        home: CoreNotificationWorkflowScreen(
+        home: NotificationInboxScreen(
           repository: repository,
           session: const SessionState(isActive: true),
         ),
@@ -211,7 +212,7 @@ void main() {
     expect(find.text('You’re all caught up'), findsOneWidget);
 
     client.respondWith<Object?>(
-      '/v1/notifications',
+      '/v1/notifications?page_size=25',
       ApiResult<Object?>.failure(ApiError.fromStatusCode(503)),
     );
     await tester.drag(find.byType(ListView), const Offset(0, 300));
@@ -244,7 +245,7 @@ void main() {
     () async {
       final client = FakeCoreApiClient();
       client.respondWith(
-        '/v1/notifications',
+        '/v1/notifications?page_size=25',
         ApiResult.success({
           'items': [
             {
@@ -253,6 +254,8 @@ void main() {
             },
             {..._payload(notificationId: 'server-notif-2'), 'read_at': null},
           ],
+          'next_cursor': null,
+          'unread_count': 1,
         }),
       );
       final repo = CoreNotificationRepository(
@@ -362,7 +365,7 @@ void main() {
     const inactivityId = '55555555-5555-5555-5555-555555555555';
     final client = FakeCoreApiClient()
       ..respondWith<Object?>(
-        '/v1/notifications',
+        '/v1/notifications?page_size=25',
         ApiResult<Object?>.success(<String, Object?>{
           'items': <Object?>[
             backendNotificationItem(
@@ -388,16 +391,18 @@ void main() {
               paperTitles: const <String>['Judul Satu', 'Judul Dua'],
             ),
           ],
+          'next_cursor': null,
+          'unread_count': 3,
         }),
       );
-    final repository = CoreWorkflowRepository(
+    final repository = CoreNotificationRepository(
       client: client,
       metadataFactory: notificationMetadata,
     );
 
     await tester.pumpWidget(
       MaterialApp(
-        home: CoreNotificationWorkflowScreen(
+        home: NotificationInboxScreen(
           repository: repository,
           session: const SessionState(
             isActive: true,
@@ -409,15 +414,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.byKey(const ValueKey('core-notification-$completeId')),
+      find.byKey(const ValueKey('notification-$completeId')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey('core-notification-$failedId')),
+      find.byKey(const ValueKey('notification-$failedId')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey('core-notification-$inactivityId')),
+      find.byKey(const ValueKey('notification-$inactivityId')),
       findsOneWidget,
     );
     expect(find.text('Laporan selesai'), findsOneWidget);
@@ -463,6 +468,16 @@ class _RecordingNotificationRepository implements NotificationRepository {
   Future<List<NotificationEvent>> load() async => const <NotificationEvent>[];
 
   @override
+  Future<NotificationPage> loadPage({
+    String? cursor,
+    int pageSize = 25,
+  }) async => const NotificationPage(
+    items: <NotificationEvent>[],
+    nextCursor: null,
+    unreadCount: 0,
+  );
+
+  @override
   Future<bool> persistBeforePush(
     NotificationEvent event, {
     required bool pushSucceeds,
@@ -473,4 +488,7 @@ class _RecordingNotificationRepository implements NotificationRepository {
 
   @override
   Future<void> markRead(String notificationId) async {}
+
+  @override
+  Future<int> markAllRead() async => 0;
 }

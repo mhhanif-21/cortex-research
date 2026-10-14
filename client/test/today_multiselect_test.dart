@@ -50,6 +50,7 @@ void main() {
         home: CoreTodayWorkflowScreen(
           repository: repository,
           onTriageRequested: (_) {},
+          startInSelectionMode: true,
         ),
       ),
     );
@@ -63,6 +64,7 @@ void main() {
       ..respondWith<Object?>(
         todayPath(),
         ApiResult<Object?>.success(<String, Object?>{
+          'can_select': true,
           'items': <Object?>[
             paper(id: firstPaperId, title: 'Paper One'),
             paper(id: secondPaperId, title: 'Paper Two'),
@@ -83,12 +85,7 @@ void main() {
       metadataFactory: metadata,
     );
     await pumpToday(tester, repository);
-    expect(find.textContaining('Today’s offers ·'), findsOneWidget);
-
-    await tester.tap(
-      find.byKey(const ValueKey('core-today-card-$firstPaperId')),
-    );
-    await tester.pumpAndSettle();
+    expect(find.textContaining('Select today’s offers ·'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('core-today-select-$firstPaperId')),
     );
@@ -102,6 +99,7 @@ void main() {
     client.respondWith<Object?>(
       todayPath(),
       ApiResult<Object?>.success(<String, Object?>{
+        'can_select': true,
         'items': <Object?>[
           paper(id: firstPaperId, title: 'Paper One', status: 'PROCESSING'),
           paper(id: secondPaperId, title: 'Paper Two', status: 'PROCESSING'),
@@ -114,7 +112,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('2 reports queued'), findsOneWidget);
-    expect(find.textContaining('1 skipped by AI'), findsOneWidget);
+    expect(find.textContaining('1 rejected by you'), findsOneWidget);
+    expect(find.textContaining('skipped by AI'), findsNothing);
     expect(find.text('Processing'), findsNWidgets(2));
 
     final generateRequests = client.requests
@@ -127,7 +126,7 @@ void main() {
     expect(body['paper_ids'], <String>[firstPaperId, secondPaperId]);
     expect(
       client.requests.where((request) => request.method == 'GET').length,
-      6,
+      4,
     );
   });
 

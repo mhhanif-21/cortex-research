@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/utils/date_time.dart';
 import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
+import 'package:cortex_research_client/features/core_workflows/core_workflow_screens.dart';
 import 'package:cortex_research_client/features/today/today_dashboard_screen.dart';
 import 'support/fake_core_api_client.dart';
 
@@ -23,6 +24,12 @@ void main() {
 
   Map<String, Object?> summary({int count = 12}) => <String, Object?>{
     'total': 4,
+    'research_metrics': <String, Object?>{
+      'reports_generated': 21,
+      'rejected_by_user': 3,
+      'selected_by_llm': 4,
+      'skipped_by_llm': 5,
+    },
     'status_counts': <String, Object?>{
       'discovered': 1,
       'offered': 2,
@@ -39,6 +46,10 @@ void main() {
       'updated_at': '2026-10-12T09:00:00Z',
       'timezone': 'Asia/Jakarta',
       'active': true,
+      'categories': <Object?>[
+        <String, Object?>{'category_code': 'cs.AI', 'count': 7},
+        <String, Object?>{'category_code': 'cs.LG', 'count': 5},
+      ],
     },
   };
 
@@ -51,9 +62,10 @@ void main() {
     'status': 'PENDING_TRIAGE',
     'version': 1,
     'updated_at': '2026-10-11T00:00:00Z',
+    'category_name': 'Computer Science',
   };
 
-  testWidgets('dashboard renders all-time counts and arXiv update metadata', (
+  testWidgets('dashboard renders five research metrics and arXiv breakdown', (
     tester,
   ) async {
     final client = FakeCoreApiClient()
@@ -64,6 +76,7 @@ void main() {
       ..respondWith<Object?>(
         '/v1/daily-lists/$today',
         ApiResult<Object?>.success(<String, Object?>{
+          'can_select': true,
           'items': <Object?>[paper()],
         }),
       );
@@ -83,12 +96,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('4 total'), findsOneWidget);
-    expect(find.text('Accepted: 4'), findsOneWidget);
-    expect(find.text('Processing: 8'), findsOneWidget);
+    expect(find.text('All-time Research'), findsOneWidget);
+    expect(find.text('Unique papers in reports: 21'), findsOneWidget);
+    expect(find.text('Rejected by you: 3'), findsOneWidget);
+    expect(find.text('Selected by LLM: 4'), findsOneWidget);
+    expect(find.text('Skipped by LLM: 5'), findsOneWidget);
+    expect(find.text('Total papers: 4'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
     expect(find.textContaining('Asia/Jakarta'), findsOneWidget);
-    expect(find.textContaining('Today’s offers · $today'), findsOneWidget);
+    expect(find.text('cs.AI'), findsOneWidget);
+    expect(find.text('cs.LG'), findsOneWidget);
+    expect(find.text('arXiv data updated'), findsOneWidget);
+    expect(find.textContaining('Today’s offers'), findsOneWidget);
+    expect(find.textContaining('Computer Science: 1'), findsOneWidget);
   });
 
   testWidgets(
@@ -102,12 +122,14 @@ void main() {
         ..respondWith<Object?>(
           '/v1/daily-lists/$today',
           ApiResult<Object?>.success(<String, Object?>{
+            'can_select': false,
             'items': const <Object?>[],
           }),
         )
         ..respondWith<Object?>(
           '/v1/daily-lists/$yesterday',
           ApiResult<Object?>.success(<String, Object?>{
+            'can_select': true,
             'items': <Object?>[paper()],
           }),
         )
@@ -124,28 +146,26 @@ void main() {
         nowUtc: () => now,
       );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: TodayDashboardScreen(
-            repository: repository,
-            onTriageRequested: (_) {},
-          ),
-        ),
-      );
+      await tester.pumpWidget(_todayTestApp(repository));
       await tester.pumpAndSettle();
 
       expect(find.text('0'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('core-today-card-$paperId')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('today-open-daily-offers')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('today-open-daily-offers')));
       await tester.pumpAndSettle();
       expect(find.text('Select today’s offers · $yesterday'), findsOneWidget);
       expect(find.text('0 selected'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Today’s offers · $yesterday'),
-        findsOneWidget,
+      expect(find.textContaining('Today’s offers'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('today-open-daily-offers')),
       );
-      await tester.tap(find.byKey(const ValueKey('core-today-card-$paperId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('today-open-daily-offers')));
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('core-today-select-$paperId')),
@@ -175,6 +195,7 @@ void main() {
       ..respondWith<Object?>(
         '/v1/daily-lists/$today',
         ApiResult<Object?>.success(<String, Object?>{
+          'can_select': true,
           'items': <Object?>[paper()],
         }),
       );
@@ -195,6 +216,38 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard summary is unavailable.'), findsOneWidget);
-    expect(find.text('A Daily Research Offer'), findsOneWidget);
+    expect(find.textContaining('Computer Science: 1'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('today-open-daily-offers')),
+      findsOneWidget,
+    );
   });
 }
+
+Widget _todayTestApp(CoreWorkflowRepository repository) => MaterialApp(
+  onGenerateRoute: (settings) {
+    final route = settings.name ?? '';
+    if (route.startsWith('/daily-lists/') && route.endsWith('/select')) {
+      final date = route
+          .substring('/daily-lists/'.length)
+          .replaceFirst(RegExp(r'/select$'), '');
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => CoreTodayWorkflowScreen(
+          repository: repository,
+          onTriageRequested: (_) {},
+          targetDate: date,
+          startInSelectionMode: true,
+        ),
+      );
+    }
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: (_) => TodayDashboardScreen(
+        repository: repository,
+        onTriageRequested: (_) {},
+      ),
+    );
+  },
+  home: TodayDashboardScreen(repository: repository, onTriageRequested: (_) {}),
+);

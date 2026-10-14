@@ -11,6 +11,7 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     this.retryHandler,
     this.reportHandler,
     this.libraryHandler,
+    this.facetsHandler,
     this.rateHandler,
   });
 
@@ -40,6 +41,8 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     int pageSize,
   )?
   libraryHandler;
+  final Future<ApiResult<ReportFacets>> Function(ApiRequestMetadata metadata)?
+  facetsHandler;
   final Future<ApiResult<int>> Function(
     String reportId,
     int rating,
@@ -54,6 +57,7 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
   final List<String> readReportIds = <String>[];
   final List<String?> listedCursors = <String?>[];
   final List<ReportLibraryQuery> listedQueries = <ReportLibraryQuery>[];
+  final List<ApiRequestMetadata> facetRequests = <ApiRequestMetadata>[];
   final List<String> ratedReportIds = <String>[];
   final List<int> ratedScores = <int>[];
 
@@ -103,6 +107,20 @@ class FakeReportPipelineApi implements ReportPipelineApi, ReportLibraryApi {
     readReportIds.add(reportId);
     if (reportHandler != null) return reportHandler!(reportId, metadata);
     return ApiResult<ReportArtifactRead>.failure(ApiError.fromStatusCode(503));
+  }
+
+  @override
+  Future<ApiResult<ReportFacets>> listFacets({
+    required ApiRequestMetadata metadata,
+  }) async {
+    facetRequests.add(metadata);
+    if (facetsHandler != null) return facetsHandler!(metadata);
+    return ApiResult<ReportFacets>.success(
+      const ReportFacets(
+        categories: <String>[],
+        formats: <ReportFacetFormat>[],
+      ),
+    );
   }
 
   @override

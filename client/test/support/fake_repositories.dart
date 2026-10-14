@@ -30,6 +30,17 @@ class FakeNotificationRepository implements NotificationRepository {
   }
 
   @override
+  Future<NotificationPage> loadPage({String? cursor, int pageSize = 25}) async {
+    final start = cursor == null ? 0 : int.parse(cursor);
+    final end = (start + pageSize).clamp(0, _notifications.length).toInt();
+    return NotificationPage(
+      items: _notifications.sublist(start, end),
+      nextCursor: end < _notifications.length ? '$end' : null,
+      unreadCount: _notifications.where((item) => !item.isRead).length,
+    );
+  }
+
+  @override
   Future<bool> persistBeforePush(
     NotificationEvent event, {
     required bool pushSucceeds,
@@ -50,6 +61,14 @@ class FakeNotificationRepository implements NotificationRepository {
     );
     if (index < 0) return;
     _notifications[index] = _notifications[index].copyWith(isRead: true);
+  }
+
+  @override
+  Future<int> markAllRead() async {
+    for (var index = 0; index < _notifications.length; index++) {
+      _notifications[index] = _notifications[index].copyWith(isRead: true);
+    }
+    return 0;
   }
 }
 
@@ -123,6 +142,7 @@ typedef LibraryDeleteHandler =
 class FakeLibraryRepository implements LibraryRepository {
   FakeLibraryRepository({
     List<LibraryReport>? cachedReports,
+    this.facets,
     this.pageHandler,
     this.ratingHandler,
     this.deleteHandler,
@@ -131,6 +151,7 @@ class FakeLibraryRepository implements LibraryRepository {
        );
 
   final List<LibraryReport> cachedReports;
+  final LibraryFacets? facets;
   final LibraryPageHandler? pageHandler;
   final LibraryRatingHandler? ratingHandler;
   final LibraryDeleteHandler? deleteHandler;
@@ -140,6 +161,26 @@ class FakeLibraryRepository implements LibraryRepository {
 
   @override
   Future<List<LibraryReport>> loadCached() async => cachedReports;
+
+  /// Mengembalikan facet pustaka yang berasal dari data fixture.
+  @override
+  Future<LibraryFacets?> loadFacets() async =>
+      facets ??
+      LibraryFacets(
+        categories: cachedReports
+            .map((report) => report.category)
+            .toSet()
+            .toList(),
+        formats: cachedReports
+            .map((report) => report.pipelineVersion)
+            .where((version) => version.isNotEmpty)
+            .toSet()
+            .map(
+              (version) =>
+                  LibraryFormatOption(pipelineVersion: version, label: version),
+            )
+            .toList(growable: false),
+      );
 
   @override
   Future<LibraryPageResult> fetchPage({
@@ -181,13 +222,8 @@ class FakeLibraryRepository implements LibraryRepository {
           return (keyword.isEmpty || text.contains(keyword)) &&
               (filters.category == null ||
                   report.category == filters.category) &&
-              (filters.relevanceTag == null ||
-                  report.relevanceTags.contains(filters.relevanceTag)) &&
-              (filters.contributionType == null ||
-                  report.contributionType == filters.contributionType) &&
-              (filters.minimumRating == null ||
-                  (report.rating != null &&
-                      report.rating! >= filters.minimumRating!));
+              (filters.pipelineVersion == null ||
+                  report.pipelineVersion == filters.pipelineVersion);
         })
         .toList(growable: false);
   }
@@ -226,22 +262,22 @@ class FakePendingRepository implements PendingRepository {
   final List<String> generatedPaperIds = <String>[];
 
   @override
-  Future<PendingLoadResult> loadPending() async {
+  Future<PendingLoadResult> loadPending({String? cursor}) async {
     return loadResult ?? PendingLoadResult.success(papers);
   }
 
   @override
-  Future<PendingLoadResult> loadProcessing() async {
+  Future<PendingLoadResult> loadProcessing({String? cursor}) async {
     return PendingLoadResult.success(_processingPapers);
   }
 
   @override
-  Future<PendingLoadResult> loadCompleted() async {
+  Future<PendingLoadResult> loadCompleted({String? cursor}) async {
     return PendingLoadResult.success(_completedPapers);
   }
 
   @override
-  Future<PendingLoadResult> loadFailed() async {
+  Future<PendingLoadResult> loadFailed({String? cursor}) async {
     return PendingLoadResult.success(_failedPapers);
   }
 

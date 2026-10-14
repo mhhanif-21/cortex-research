@@ -45,6 +45,7 @@ void main() {
       ..respondWith<Object?>(
         todayPath(),
         ApiResult<Object?>.success(<String, Object?>{
+          'can_select': true,
           'items': <Object?>[
             paper(id: firstPaperId, title: 'Paper One'),
             paper(id: secondPaperId, title: 'Paper Two', status: 'ACCEPTED'),
@@ -71,7 +72,7 @@ void main() {
     expect(client.requests.single.path, todayPath());
   });
 
-  testWidgets('Today renders progress and reports triage navigation', (
+  testWidgets('daily selection without eligibility remains read-only', (
     tester,
   ) async {
     final client = FakeCoreApiClient()
@@ -95,23 +96,24 @@ void main() {
         home: CoreTodayWorkflowScreen(
           repository: repository,
           onTriageRequested: (paperId) => selectedPaperId = paperId,
+          startInSelectionMode: true,
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Today’s offers ·'), findsOneWidget);
+    expect(find.textContaining('Select today’s offers ·'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('core-today-card-$firstPaperId')),
       findsOneWidget,
     );
 
-    await tester.tap(
+    expect(find.byKey(const ValueKey('daily-list-read-only')), findsOneWidget);
+    expect(
       find.byKey(const ValueKey('core-today-review-$firstPaperId')),
+      findsNothing,
     );
-    await tester.pumpAndSettle();
-
-    expect(selectedPaperId, firstPaperId);
+    expect(selectedPaperId, isNull);
   });
 
   testWidgets('Today card shows category, topic, and translation notice', (
@@ -141,6 +143,7 @@ void main() {
         home: CoreTodayWorkflowScreen(
           repository: repository,
           onTriageRequested: (_) {},
+          startInSelectionMode: true,
         ),
       ),
     );
@@ -174,7 +177,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Offers unavailable'), findsOneWidget);
-    expect(find.byKey(const ValueKey('core-today-refresh')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('today-dashboard-scroll-view')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Today empty state quick actions navigate to their routes', (

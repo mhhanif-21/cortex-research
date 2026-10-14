@@ -125,6 +125,55 @@ void main() {
     },
   );
 
+  test('library facets cover every category and stored format', () async {
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/reports/facets',
+        ApiResult<Object?>.success(<String, Object?>{
+          'categories': <String>['cs.ai', 'cs.cv'],
+          'formats': <Object?>[
+            <String, Object?>{
+              'pipeline_version': proseSummaryV1,
+              'format_label': 'Prose Summary',
+            },
+          ],
+        }),
+      );
+
+    final result = await CoreReportPipelineApi(
+      client: client,
+    ).listFacets(metadata: metadata);
+
+    expect(result.isSuccess, isTrue);
+    expect(result.value?.categories, <String>['cs.ai', 'cs.cv']);
+    expect(result.value?.formats.single.pipelineVersion, proseSummaryV1);
+    expect(client.requests.single.path, '/v1/reports/facets');
+  });
+
+  test('library query forwards report format as pipeline version', () async {
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/reports?page_size=25&category=cs.ai&pipeline_version=$proseSummaryV1',
+        ApiResult<Object?>.success(<String, Object?>{
+          'items': <Object?>[],
+          'next_cursor': null,
+        }),
+      );
+
+    await CoreReportPipelineApi(client: client).listReports(
+      metadata: metadata,
+      query: const ReportLibraryQuery(
+        category: 'cs.ai',
+        pipelineVersion: proseSummaryV1,
+      ),
+    );
+
+    expect(
+      client.requests.single.path,
+      '/v1/reports?page_size=25&category=cs.ai&pipeline_version=$proseSummaryV1',
+    );
+  });
+
   test('Core adapter rejects malformed or non-v2 report data safely', () async {
     final client = FakeCoreApiClient();
     client.respondWith<Object?>(

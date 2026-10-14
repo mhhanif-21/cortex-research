@@ -165,3 +165,22 @@ class ReportLibraryPage {
   final List<ReportLibraryItem> items;
   final String? nextCursor;
 }
+
+/// Mewakili pilihan filter yang dihitung dari seluruh pustaka akun.
+class ReportFacets {
+  const ReportFacets({required this.categories, required this.formats});
+
+  final List<String> categories;
+  final List<ReportFacetFormat> formats;
+}
+
+/// Menyimpan versi pipeline dan label format pada facet pustaka.
+class ReportFacetFormat {
+  const ReportFacetFormat({
+    required this.pipelineVersion,
+    required this.formatLabel,
+  });
+
+  final String pipelineVersion;
+  final String formatLabel;
+}

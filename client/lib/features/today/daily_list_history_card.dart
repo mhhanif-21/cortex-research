@@ -17,14 +17,16 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
   @override
   Widget build(BuildContext context) {
     final paper = widget.paper;
-    final (catBg, catFg) = AppColors.categoryColors(paper.category);
+    final theme = Theme.of(context);
+    final tokens = context.appThemeTokens;
+    final catBg = _categoryColors(tokens, paper.category).$1;
     final translationNotice = translationStatusNotice(paper.translationStatus);
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: theme.colorScheme.outline),
       ),
       clipBehavior: Clip.antiAlias,
       child: IntrinsicHeight(
@@ -45,7 +47,7 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
                       style: GoogleFonts.sourceSerif4(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
+                        color: theme.colorScheme.onSurface,
                         height: 1.3,
                       ),
                     ),
@@ -61,7 +63,7 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.ibmPlexMono(
                               fontSize: 11,
-                              color: AppColors.inkSoft,
+                              color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ),
@@ -81,7 +83,7 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
                               style: GoogleFonts.ibmPlexMono(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w500,
-                                color: catBg,
+                                color: theme.colorScheme.onSurface,
                               ),
                             ),
                           ),
@@ -100,7 +102,7 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
                             : TextOverflow.ellipsis,
                         style: GoogleFonts.ibmPlexSans(
                           fontSize: 12.5,
-                          color: AppColors.inkSoft,
+                          color: theme.colorScheme.onSurfaceVariant,
                           height: 1.4,
                         ),
                       ),
@@ -113,7 +115,7 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
                             style: GoogleFonts.ibmPlexMono(
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
-                              color: AppColors.copper,
+                              color: theme.colorScheme.primary,
                             ),
                           ),
                         ),
@@ -126,7 +128,7 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
                     ],
 
                     const SizedBox(height: 10),
-                    const Divider(color: AppColors.borderSoft, height: 1),
+                    Divider(color: theme.colorScheme.outlineVariant, height: 1),
                     const SizedBox(height: 10),
 
                     // Status Badge and contextual actions
@@ -143,23 +145,24 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
 
   /// Indikator degradasi terjemahan; abstrak Inggris tetap ditampilkan.
   Widget _buildTranslationNotice(String notice) {
+    final tokens = context.appThemeTokens;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: AppColors.steelTint,
+        color: tokens.steelTint,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.steel.withValues(alpha: 0.5)),
+        border: Border.all(color: tokens.steel.withValues(alpha: 0.5)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.translate, size: 13, color: AppColors.steel),
+          Icon(Icons.translate, size: 13, color: tokens.steel),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               notice,
               style: GoogleFonts.ibmPlexMono(
                 fontSize: 10.5,
-                color: AppColors.steel,
+                color: tokens.steel,
               ),
             ),
           ),
@@ -169,6 +172,8 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
   }
 
   Widget _buildStatusFooter(BuildContext context, DailyPaper paper) {
+    final theme = Theme.of(context);
+    final tokens = context.appThemeTokens;
     switch (paper.status) {
       case PaperStatus.accepted:
       case PaperStatus.processing:
@@ -180,18 +185,18 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
                   ? Icons.autorenew
                   : Icons.check_circle_outline,
               color: paper.status == PaperStatus.processing
-                  ? AppColors.copper
-                  : AppColors.sage,
+                  ? tokens.copper
+                  : tokens.sage,
               background: paper.status == PaperStatus.processing
-                  ? AppColors.copperTint
-                  : AppColors.sageTint,
+                  ? tokens.copperTint
+                  : tokens.sageTint,
             ),
             const Spacer(),
             if (paper.reportId != null)
               FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.copper,
-                  foregroundColor: AppColors.onCopper,
+                  backgroundColor: theme.colorScheme.primary,
+                  foregroundColor: theme.colorScheme.onPrimary,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 6,
@@ -222,8 +227,8 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
           icon: paper.status == PaperStatus.reportFailed
               ? Icons.error_outline
               : Icons.close,
-          color: AppColors.terracotta,
-          background: AppColors.terracottaTint,
+          color: tokens.terracotta,
+          background: tokens.terracottaTint,
         );
 
       case PaperStatus.deferred:
@@ -232,14 +237,14 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
             _statusBadge(
               status: paper.status,
               icon: Icons.schedule,
-              color: AppColors.steel,
-              background: AppColors.steelTint,
+              color: tokens.steel,
+              background: tokens.steelTint,
             ),
             const Spacer(),
             OutlinedButton(
               style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.steel,
-                side: const BorderSide(color: AppColors.steel, width: 1),
+                foregroundColor: tokens.steel,
+                side: BorderSide(color: tokens.steel, width: 1),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 5,
@@ -265,16 +270,16 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
         return _statusBadge(
           status: paper.status,
           icon: Icons.auto_awesome,
-          color: AppColors.copper,
-          background: AppColors.copperTint,
+          color: tokens.copper,
+          background: tokens.copperTint,
         );
 
       case PaperStatus.newPaper:
         return _statusBadge(
           status: paper.status,
           icon: Icons.remove_circle_outline,
-          color: AppColors.steel,
-          background: AppColors.steelTint,
+          color: tokens.steel,
+          background: tokens.steelTint,
         );
     }
   }
@@ -310,4 +315,17 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
       ),
     );
   }
+}
+
+/// Memilih pasangan warna kategori dari palet yang mengikuti tema aktif.
+(Color, Color) _categoryColors(AppThemeTokens tokens, String category) {
+  return switch (category.toLowerCase()) {
+    'cs.ai' || 'ai' => (tokens.catAI, tokens.catAIText),
+    'cs.lg' || 'machine-learning' => (tokens.catLG, tokens.catLGText),
+    'cs.cl' || 'nlp' => (tokens.catCL, tokens.catCLText),
+    'cs.cv' || 'computer-vision' => (tokens.catCV, tokens.catCVText),
+    'cs.ir' || 'information-retrieval' => (tokens.catIR, tokens.catIRText),
+    'stat.ml' || 'statistical-ml' => (tokens.catStatML, tokens.catStatMLText),
+    _ => (tokens.surface2, tokens.inkSoft),
+  };
 }

@@ -4,7 +4,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:cortex_research_client/core/theme/app_appearance.dart';
+import 'package:cortex_research_client/core/theme/app_appearance_scope.dart';
 import 'package:cortex_research_client/features/reader/reader_preferences.dart';
+import 'package:cortex_research_client/features/reader/reader_models.dart';
 import 'package:cortex_research_client/features/settings/core_settings_workflow_repository.dart';
 import 'package:cortex_research_client/features/settings/settings_workflow_screen.dart';
 
@@ -137,4 +140,78 @@ void main() {
     expect(client.commands, isEmpty);
     preferences.dispose();
   });
+
+  testWidgets('settings updates account appearance without changing Reader', (
+    tester,
+  ) async {
+    final client = RecordingCoreApiClient(
+      fetchResults: settingsReaderLoadResults(),
+    );
+    final repository = CoreSettingsWorkflowRepository(
+      client: client,
+      multipartClient: client,
+      metadataFactory: settingsReaderMetadata,
+    );
+    final readerPreferences = ReaderPreferencesStore(
+      repository: SettingsReaderPreferencesDouble(),
+    );
+    final appearance = AppAppearanceStore(
+      repository: _AppearanceRepository(),
+      accountId: 'settings-account',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AppAppearanceScope(
+          store: appearance,
+          child: CoreSettingsWorkflowScreen(
+            repository: repository,
+            readerPreferences: readerPreferences,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final themeControl = find.byKey(const ValueKey('settings-app-theme'));
+    await tester.ensureVisible(themeControl);
+    await tester.tap(find.text('Light').last);
+    await tester.pumpAndSettle();
+    expect(appearance.preferences.themeMode, AppThemeMode.light);
+
+    final fontControl = find.byKey(const ValueKey('settings-app-font-family'));
+    await tester.ensureVisible(fontControl);
+    await tester.tap(fontControl);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('System Serif').last);
+    await tester.pumpAndSettle();
+    expect(appearance.preferences.fontFamily, AppFontFamily.systemSerif);
+
+    final sizeControl = find.byKey(const ValueKey('settings-app-font-size'));
+    await tester.ensureVisible(sizeControl);
+    await tester.tap(find.text('Large').last);
+    await tester.pumpAndSettle();
+    expect(appearance.preferences.fontSize, AppFontSize.large);
+    expect(readerPreferences.preferences.theme, ReaderTheme.light);
+
+    appearance.dispose();
+    readerPreferences.dispose();
+  });
+}
+
+/// Menyimpan preferensi tampilan hanya selama pengujian widget.
+class _AppearanceRepository implements AppAppearanceRepository {
+  AppAppearancePreferences _preferences = const AppAppearancePreferences();
+
+  /// Memulihkan nilai appearance untuk akun yang sedang diuji.
+  @override
+  Future<AppAppearancePreferences> load(String accountId) async => _preferences;
+
+  /// Mengingat nilai appearance terbaru yang dipilih pada layar.
+  @override
+  Future<void> save(
+    String accountId,
+    AppAppearancePreferences preferences,
+  ) async {
+    _preferences = preferences;
+  }
 }
