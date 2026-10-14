@@ -31,6 +31,8 @@ class AppRoutes {
   static String triage(String paperId) => '/today/triage/$paperId';
 
   static String dailyListHistory(String date) => '/daily-lists/$date';
+
+  static String dailyListSelection(String date) => '/daily-lists/$date/select';
 }
 
 class SessionState {

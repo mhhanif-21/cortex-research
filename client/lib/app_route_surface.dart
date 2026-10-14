@@ -66,9 +66,25 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
       return _buildPrimaryArea(context, decision.path);
     }
     if (decision.path == AppRoutes.notifications) {
-      return CoreNotificationWorkflowScreen(
-        repository: runtime.workflowRepository,
+      return NotificationInboxScreen(
+        repository: runtime.notificationRepository,
         session: _session,
+        onDailyListRequested: (event) {
+          final authorized = NotificationDeepLinkAuthorizer().authorizeEvent(
+            event,
+            _session,
+          );
+          if (!authorized.isAllowed) {
+            Navigator.of(context).pushNamed('/not-found');
+            return;
+          }
+          final date =
+              authorized.resourceId ?? jakartaDate(event.createdAt.toUtc());
+          final route = event.isExpiredDailyList
+              ? AppRoutes.dailyListHistory(date)
+              : AppRoutes.dailyListSelection(date);
+          Navigator.of(context).pushNamed(route);
+        },
       );
     }
     if (decision.path == AppRoutes.accessRevoked) {
@@ -90,9 +106,21 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
       );
     }
     if (path.startsWith('/daily-lists/')) {
-      final dateStr = path.substring('/daily-lists/'.length).trim();
+      final routeValue = path.substring('/daily-lists/'.length).trim();
+      if (routeValue.endsWith('/select')) {
+        final dateStr = routeValue.substring(
+          0,
+          routeValue.length - '/select'.length,
+        );
+        return DailyListSelectionScreen(
+          repository: runtime.workflowRepository,
+          onTriageRequested: (paperId) =>
+              Navigator.of(context).pushNamed(AppRoutes.triage(paperId)),
+          targetDate: dateStr,
+        );
+      }
       return DailyListHistoryScreen(
-        targetDate: dateStr,
+        targetDate: routeValue,
         repository: runtime.todayRepository,
       );
     }

@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 
 import '../../features/notifications/notification_badge.dart';
 import '../navigation/app_routes.dart';
-import '../theme/app_theme.dart';
 
 class PrimaryNavigationShell extends StatefulWidget {
   const PrimaryNavigationShell({
@@ -14,7 +13,6 @@ class PrimaryNavigationShell extends StatefulWidget {
     required this.currentPath,
     required this.tabs,
     required this.onNotificationsRequested,
-    this.onExploreRequested,
     this.notificationBadge,
   });
 
@@ -23,7 +21,6 @@ class PrimaryNavigationShell extends StatefulWidget {
   /// Isi keempat tab utama dengan urutan sama seperti daftar path di shell.
   final List<Widget> tabs;
   final VoidCallback onNotificationsRequested;
-  final VoidCallback? onExploreRequested;
   final NotificationBadgeController? notificationBadge;
 
   @override
@@ -139,10 +136,7 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
                   ? Row(
                       children: <Widget>[
                         _buildRail(context),
-                        const VerticalDivider(
-                          width: 1,
-                          color: AppColors.borderSoft,
-                        ),
+                        const VerticalDivider(width: 1),
                         Expanded(child: _buildTabStack()),
                       ],
                     )
@@ -156,22 +150,16 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
   }
 
   Widget _buildRail(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final hasUnread =
         NotificationBadgeScope.maybeOf(context)?.hasUnread ?? false;
     return NavigationRail(
       selectedIndex: _selectedIndex,
       onDestinationSelected: _select,
-      backgroundColor: AppColors.surface,
       leading: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           const SizedBox(height: 8),
-          if (widget.onExploreRequested != null)
-            _TopBarIconButton(
-              tooltip: 'Explore',
-              icon: Icons.explore_outlined,
-              onPressed: widget.onExploreRequested!,
-            ),
           _TopBarIconButton(
             tooltip: 'Notifications',
             icon: Icons.notifications_outlined,
@@ -184,13 +172,15 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
       ),
       labelType: NavigationRailLabelType.all,
       useIndicator: true,
-      indicatorColor: AppColors.copperTint,
       destinations: List.generate(4, (i) {
         return NavigationRailDestination(
-          icon: Icon(_tabIcon(i, selected: false), color: AppColors.inkSoft),
+          icon: Icon(
+            _tabIcon(i, selected: false),
+            color: colorScheme.onSurfaceVariant,
+          ),
           selectedIcon: Icon(
             _tabIcon(i, selected: true),
-            color: AppColors.copper,
+            color: colorScheme.primary,
           ),
           label: Text(_tabDisplayLabel(i)),
         );
@@ -199,6 +189,7 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
   }
 
   Widget _buildBottomNav(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: 8),
@@ -206,11 +197,11 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
         key: const ValueKey('primary-floating-dock'),
         margin: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: colorScheme.surface,
           borderRadius: BorderRadius.circular(24),
           boxShadow: <BoxShadow>[
             BoxShadow(
-              color: AppColors.ink.withValues(alpha: 0.12),
+              color: colorScheme.shadow.withValues(alpha: 0.12),
               blurRadius: 20,
               offset: const Offset(0, 6),
             ),
@@ -221,10 +212,10 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
           child: NavigationBar(
             selectedIndex: _selectedIndex,
             onDestinationSelected: _select,
-            backgroundColor: AppColors.surface,
-            indicatorColor: AppColors.copperTint,
-            surfaceTintColor: AppColors.transparent,
-            shadowColor: AppColors.transparent,
+            backgroundColor: colorScheme.surface,
+            indicatorColor: colorScheme.primaryContainer,
+            surfaceTintColor: colorScheme.surfaceTint,
+            shadowColor: colorScheme.shadow,
             elevation: 0,
             height: 64,
             destinations: List.generate(4, (i) {
@@ -260,6 +251,7 @@ class _TopBarIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Stack(
@@ -271,9 +263,9 @@ class _TopBarIconButton extends StatelessWidget {
               HapticFeedback.lightImpact();
               onPressed();
             },
-            icon: Icon(icon, size: 22, color: AppColors.inkSoft),
+            icon: Icon(icon, size: 22, color: colorScheme.onSurfaceVariant),
             style: IconButton.styleFrom(
-              backgroundColor: AppColors.surface2,
+              backgroundColor: colorScheme.surfaceContainer,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
               ),
@@ -298,26 +290,25 @@ class _UnreadDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       key: dotKey,
       width: 8,
       height: 8,
       decoration: BoxDecoration(
-        color: AppColors.terracotta,
+        color: colorScheme.error,
         shape: BoxShape.circle,
-        border: Border.all(color: AppColors.surface, width: 1.5),
+        border: Border.all(color: colorScheme.surface, width: 1.5),
       ),
     );
   }
 }
 
-/// Shared top-bar widget that all four primary screens use to display
-/// the compass (Explore) and bell (Notifications) icons consistently.
+/// Bilah atas bersama yang menampilkan pintasan notifikasi secara konsisten.
 class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
   const PrimaryTopBar({
     super.key,
     required this.title,
-    this.onExploreRequested,
     this.onNotificationsRequested,
     this.hasUnreadNotification,
     this.bottom,
@@ -325,7 +316,6 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   final Widget title;
-  final VoidCallback? onExploreRequested;
   final VoidCallback? onNotificationsRequested;
 
   /// Bila null, status unread diambil dari NotificationBadgeScope terdekat.
@@ -339,29 +329,20 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final hasUnread =
         hasUnreadNotification ??
         NotificationBadgeScope.maybeOf(context)?.hasUnread ??
         false;
     return AppBar(
       title: title,
-      backgroundColor: AppColors.surface,
-      surfaceTintColor: AppColors.transparent,
+      backgroundColor: colorScheme.surface,
+      surfaceTintColor: colorScheme.surfaceTint,
       elevation: 0,
       scrolledUnderElevation: 0,
       bottom: bottom,
       actions: [
         ...actions,
-        if (onExploreRequested != null)
-          IconButton(
-            key: const ValueKey('explore-entry'),
-            tooltip: 'Explore',
-            onPressed: () {
-              HapticFeedback.lightImpact();
-              onExploreRequested!();
-            },
-            icon: const Icon(Icons.explore_outlined, size: 22),
-          ),
         if (onNotificationsRequested != null)
           Stack(
             clipBehavior: Clip.none,

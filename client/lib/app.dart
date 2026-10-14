@@ -6,11 +6,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'core/theme/app_theme.dart';
-import 'features/core_workflows/core_workflow_repository.dart';
+import 'core/theme/app_appearance_scope.dart';
 import 'features/core_workflows/core_workflow_screens.dart';
 import 'features/library/library_screen.dart';
 import 'features/library/library_view_model.dart';
 import 'features/notifications/notification_badge.dart';
+import 'features/notifications/notification_deeplink.dart';
+import 'features/notifications/notification_inbox_screen.dart';
 import 'features/onboarding/onboarding_controller.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/explore/explore_screen.dart';
@@ -28,9 +30,11 @@ import 'features/report_pipeline/report_pipeline_api.dart';
 import 'features/report_pipeline/report_pipeline_models.dart';
 import 'features/settings/settings_workflow_screen.dart';
 import 'features/today/daily_list_history_screen.dart';
+import 'features/today/daily_list_selection_screen.dart';
 import 'features/today/today_dashboard_screen.dart';
 import 'core/navigation/app_routes.dart';
 import 'core/navigation/primary_navigation.dart';
+import 'core/utils/date_time.dart';
 import 'core/runtime/production_client_runtime.dart';
 import 'core/widgets/primary_navigation_shell.dart';
 import 'core/widgets/status_view.dart';
@@ -51,6 +55,7 @@ class CortexResearchApp extends StatefulWidget {
     this.onboardingRepository,
     this.runtimeConfigurationError,
     this.loginGateMessage,
+    this.appearanceStore,
   });
 
   final SessionState session;
@@ -64,6 +69,7 @@ class CortexResearchApp extends StatefulWidget {
   final OnboardingRepository? onboardingRepository;
   final String? runtimeConfigurationError;
   final String? loginGateMessage;
+  final AppAppearanceStore? appearanceStore;
 
   @override
   State<CortexResearchApp> createState() => _CortexResearchAppState();
@@ -74,11 +80,14 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   late final ReaderPreferencesStore _readerPreferences;
   late final ReaderRepository _legacyReaderRepository;
   NotificationBadgeController? _notificationBadge;
+  AppAppearanceStore? _appearanceStore;
+  bool _ownsAppearanceStore = false;
 
   @override
   void initState() {
     super.initState();
     _session = widget.session;
+    _bindAppearance();
     _readerPreferences = ReaderPreferencesStore(
       repository:
           widget.productionRuntime?.readerPreferencesRepository ??
@@ -94,7 +103,49 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   @override
   void dispose() {
     _notificationBadge?.dispose();
+    _releaseAppearance();
     super.dispose();
+  }
+
+  /// Mengikat preferensi hanya pada identitas Supabase yang benar-benar tersedia.
+  void _bindAppearance() {
+    _releaseAppearance();
+    final supplied = widget.appearanceStore;
+    final accountId = widget.productionRuntime?.auth.userId;
+    if (supplied != null) {
+      _appearanceStore = supplied;
+    } else if (accountId != null && accountId.trim().isNotEmpty) {
+      _appearanceStore = AppAppearanceStore(
+        repository: FlutterSecureAppAppearanceRepository(),
+        accountId: accountId,
+      );
+      _ownsAppearanceStore = true;
+    }
+    _appearanceStore?.addListener(_appearanceChanged);
+    final store = _appearanceStore;
+    if (store != null) unawaited(_restoreAppearance(store));
+  }
+
+  /// Menjaga startup tetap tersedia ketika preferensi tampilan perangkat gagal dibaca.
+  Future<void> _restoreAppearance(AppAppearanceStore store) async {
+    try {
+      await store.restore();
+    } catch (_) {
+      debugPrint('Application appearance preferences could not be restored.');
+    }
+  }
+
+  /// Menyegarkan theme MaterialApp setelah preferensi berhasil disimpan.
+  void _appearanceChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Melepas listener tanpa membuang controller yang dimiliki pemanggil.
+  void _releaseAppearance() {
+    _appearanceStore?.removeListener(_appearanceChanged);
+    if (_ownsAppearanceStore) _appearanceStore?.dispose();
+    _appearanceStore = null;
+    _ownsAppearanceStore = false;
   }
 
   NotificationBadgeController? get _notificationBadgeController {
@@ -103,7 +154,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     final existing = _notificationBadge;
     if (existing != null) return existing;
     final controller = NotificationBadgeController(
-      loadInbox: runtime.workflowRepository.loadNotifications,
+      repository: runtime.notificationRepository,
     );
     _notificationBadge = controller;
     unawaited(controller.refresh());
@@ -122,18 +173,34 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     if (oldWidget.session != widget.session) {
       _session = widget.session;
     }
+    if (oldWidget.session != widget.session ||
+        oldWidget.productionRuntime != widget.productionRuntime ||
+        oldWidget.appearanceStore != widget.appearanceStore) {
+      _bindAppearance();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Cortex Research',
-      theme: AppTheme.dark,
-      darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.dark,
-      initialRoute: widget.initialPath,
-      navigatorObservers: widget.navigatorObservers,
-      onGenerateRoute: _generateRoute,
+    final preferences =
+        _appearanceStore?.preferences ?? const AppAppearancePreferences();
+    return AppAppearanceScope(
+      store: _appearanceStore,
+      child: MaterialApp(
+        title: 'Cortex Research',
+        theme: AppTheme.forPreferences(
+          preferences.copyWith(themeMode: AppThemeMode.light),
+        ),
+        darkTheme: AppTheme.forPreferences(
+          preferences.copyWith(themeMode: AppThemeMode.dark),
+        ),
+        themeMode: preferences.themeMode == AppThemeMode.light
+            ? ThemeMode.light
+            : ThemeMode.dark,
+        initialRoute: widget.initialPath,
+        navigatorObservers: widget.navigatorObservers,
+        onGenerateRoute: _generateRoute,
+      ),
     );
   }
 
@@ -213,9 +280,6 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       currentPath: path,
       tabs: _primaryTabs(context),
       onNotificationsRequested: () => unawaited(_openNotifications(context)),
-      onExploreRequested: widget.productionRuntime == null
-          ? null
-          : () => openExplore(context),
       notificationBadge: _notificationBadgeController,
     );
   }
@@ -302,6 +366,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         isSetupComplete: true,
         allowServerScopedResources: widget.productionRuntime != null,
       );
+      _bindAppearance();
     });
     Navigator.of(
       context,

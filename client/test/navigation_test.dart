@@ -76,11 +76,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Today’s offers ·'), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('core-today-card-$paperId')),
+        find.byKey(const ValueKey('today-daily-offers-summary')),
         findsOneWidget,
       );
+      expect(find.text('1 papers'), findsOneWidget);
       expect(tester.takeException(), isNull);
     } finally {
       semantics.dispose();
@@ -118,6 +118,24 @@ void main() {
 
     expect(find.text('today:1'), findsOneWidget);
     expect(find.text('today:0'), findsNothing);
+  });
+
+  testWidgets('primary top bar retains notifications without extra entries', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: PrimaryTopBar(
+            title: const Text('Today'),
+            onNotificationsRequested: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('notification-bell')), findsOneWidget);
+    expect(find.byKey(const ValueKey('explore-entry')), findsNothing);
   });
 
   testWidgets(
