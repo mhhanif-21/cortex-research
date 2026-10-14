@@ -13,6 +13,7 @@ from contracts.auth import TenantScope
 from contracts.errors import ErrorCode
 from core_service.api.dependencies import get_request_context, require_active_tenant, RequestContext
 from core_service.middleware.errors import ApplicationError
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 from ..infrastructure.custom_search_runtime import (
     CustomSearchService,
     CustomSearchError,
@@ -26,18 +27,21 @@ _service: CustomSearchService | None = None
 
 def get_custom_search_service() -> CustomSearchService:
     """Mengambil layanan pencarian kustom, gagal bila belum dikonfigurasi."""
-    if _service is None:
+    service = get_runtime_binding("custom_search_service", _service)
+    if service is None:
         raise ApplicationError(
             code=ErrorCode.UNAVAILABLE,
             message="Custom search is not configured",
             status_code=503,
         )
-    return _service
+    return service
 
 
 def set_custom_search_service(service: CustomSearchService | None) -> None:
     """Menetapkan layanan pencarian kustom yang aktif."""
     global _service
+    if set_runtime_binding("custom_search_service", service):
+        return
     _service = service
 
 

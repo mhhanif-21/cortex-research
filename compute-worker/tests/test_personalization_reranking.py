@@ -35,6 +35,7 @@ from compute_worker.service.personalization_scoring import (
     SELF_HOSTED_EMBEDDING_MODEL_VERSION,
     SelfHostedEnglishAbstractEmbedding,
 )
+from support_database import create_test_pool
 
 
 FIXED_NOW = datetime(2026, 9, 1, 1, tzinfo=timezone.utc)
@@ -97,8 +98,8 @@ def _job(*, tenant_id: UUID | None = None, user_id: UUID | None = None, job_type
 async def _clean(pool: asyncpg.Pool) -> None:
     await pool.execute(
         """DO $$ DECLARE item record; BEGIN
-             FOR item IN (SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version') LOOP
-               EXECUTE 'TRUNCATE TABLE public.' || quote_ident(item.tablename) || ' CASCADE';
+             FOR item IN (SELECT tablename FROM pg_tables WHERE schemaname='cortex' AND tablename <> 'alembic_version') LOOP
+               EXECUTE 'TRUNCATE TABLE cortex.' || quote_ident(item.tablename) || ' CASCADE';
              END LOOP;
            END $$;"""
     )
@@ -314,7 +315,7 @@ def _daily_candidate() -> DiscoveryCandidate:
 
 @pytest.mark.asyncio
 async def test_daily_uses_real_gated_onnx_without_gemini_ranking() -> None:
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()
@@ -351,7 +352,7 @@ async def test_daily_uses_real_gated_onnx_without_gemini_ranking() -> None:
 
 @pytest.mark.asyncio
 async def test_tenant_cold_start_gate_and_tampered_artifact_fall_back_without_assignment_mutation() -> None:
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         storage = _TestArtifactStorage()
@@ -395,7 +396,7 @@ async def test_tenant_cold_start_gate_and_tampered_artifact_fall_back_without_as
 
 @pytest.mark.asyncio
 async def test_inactivity_model_preranks_bounded_subset_and_retains_gemini_final_selection() -> None:
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job(job_type="inactivity_autonomous_generation")

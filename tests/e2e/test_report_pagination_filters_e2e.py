@@ -150,3 +150,54 @@ async def test_rating_json_body_feeds_min_rating_filter(harness):
 
     excluded = await harness.core.get("/v1/reports?min_rating=10", headers=headers)
     assert excluded.json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_library_facets_and_combined_format_category_filter(harness):
+    """Facet memuat kategori dan format tersimpan serta menggabungkan kedua filter."""
+    tenant_id, user_id = seed.new_scope()
+    await seed.seed_scope(harness.pool, tenant_id, user_id)
+    target = await _seed_report(
+        harness, tenant_id, user_id, title="Matrix report", markdown="# Matrix",
+        generated_at=datetime(2026, 8, 1, tzinfo=timezone.utc), tags=(("category", "ml"),),
+    )
+    wrong_format = await _seed_report(
+        harness, tenant_id, user_id, title="Readthrough report", markdown="# Readthrough",
+        generated_at=datetime(2026, 8, 2, tzinfo=timezone.utc), tags=(("category", "ml"),),
+    )
+    wrong_category = await _seed_report(
+        harness, tenant_id, user_id, title="Matrix systems", markdown="# Systems",
+        generated_at=datetime(2026, 8, 3, tzinfo=timezone.utc), tags=(("category", "systems"),),
+    )
+    async with harness.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE reports SET pipeline_version='aspect_matrix_v1' WHERE id=$1", target
+        )
+        await conn.execute(
+            "UPDATE report_pipeline_artifacts SET pipeline_version='aspect_matrix_v1' WHERE report_id=$1",
+            target,
+        )
+        await conn.execute(
+            "UPDATE reports SET pipeline_version='prose_summary_v1' WHERE id=$1", wrong_category
+        )
+        await conn.execute(
+            "UPDATE report_pipeline_artifacts SET pipeline_version='prose_summary_v1' WHERE report_id=$1",
+            wrong_category,
+        )
+
+    headers = harness.auth_headers(user_id)
+    facets = await harness.core.get("/v1/reports/facets", headers=headers)
+    filtered = await harness.core.get(
+        "/v1/reports?category=ml&pipeline_version=aspect_matrix_v1", headers=headers
+    )
+    unfiltered_page = await harness.core.get("/v1/reports?page_size=1", headers=headers)
+
+    assert facets.status_code == 200, facets.text
+    assert set(facets.json()["categories"]) == {"ml", "systems"}
+    assert {item["pipeline_version"] for item in facets.json()["formats"]} == {
+        "html_single_paper_v2", "aspect_matrix_v1", "prose_summary_v1"
+    }
+    assert filtered.status_code == 200, filtered.text
+    assert [item["id"] for item in filtered.json()["items"]] == [target]
+    assert filtered.json()["items"][0]["id"] != wrong_format
+    assert unfiltered_page.json()["next_cursor"] is not None

@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-import asyncpg
 import pytest
 
 from compute_worker.app import get_job_router
@@ -20,6 +19,7 @@ from compute_worker.job_runner import validate_worker_runtime_configuration
 from compute_worker.service.daily_discovery import AsyncpgDailyDiscoveryRepository, DailyDiscoveryService
 from compute_worker.service.daily_discovery_handler import DailyDiscoveryJobHandler
 from compute_worker.service.inactivity_generation_handler import InactivityGenerationJobHandler
+from support_database import create_test_pool
 
 
 FIXED_NOW = datetime(2026, 8, 30, 8, 0, tzinfo=timezone.utc)
@@ -69,8 +69,8 @@ def _job() -> Job:
 async def _clean(pool):
     await pool.execute(
         """DO $$ DECLARE r record; BEGIN
-             FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version') LOOP
-               EXECUTE 'TRUNCATE TABLE public.' || quote_ident(r.tablename) || ' CASCADE';
+             FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname='cortex' AND tablename <> 'alembic_version') LOOP
+               EXECUTE 'TRUNCATE TABLE cortex.' || quote_ident(r.tablename) || ' CASCADE';
              END LOOP;
            END $$;"""
     )
@@ -95,7 +95,7 @@ async def _seed(pool, job: Job):
 
 @pytest.mark.asyncio
 async def test_daily_fetch_and_rank_are_idempotent_reallocate_quota_and_use_english_only():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()
@@ -136,7 +136,7 @@ async def test_daily_fetch_and_rank_are_idempotent_reallocate_quota_and_use_engl
 
 @pytest.mark.asyncio
 async def test_inline_translation_chunks_large_batch_and_persists_indonesian(monkeypatch):
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()

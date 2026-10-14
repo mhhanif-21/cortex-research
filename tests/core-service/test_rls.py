@@ -13,7 +13,7 @@ DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@cortex-t
 
 @pytest.fixture(scope="module")
 def setup_data():
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     conn.autocommit = True
     cur = conn.cursor()
     
@@ -25,8 +25,8 @@ def setup_data():
     owner_b = "aaaa2222-2222-2222-2222-222222222222"
     
     cur.execute("DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF; END $$;")
-    cur.execute("GRANT USAGE ON SCHEMA public TO authenticated;")
-    cur.execute("GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO authenticated;")
+    cur.execute("GRANT USAGE ON SCHEMA cortex TO authenticated;")
+    cur.execute("GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA cortex TO authenticated;")
     cur.execute("GRANT USAGE ON SCHEMA auth TO authenticated;")
     cur.execute("GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO authenticated;")
     
@@ -57,7 +57,7 @@ def as_user(conn, uid):
     return cur
 
 def test_owner_reads_own_tenant_rows(setup_data):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data['owner_a'])
     
     cur.execute("SELECT * FROM papers")
@@ -66,7 +66,7 @@ def test_owner_reads_own_tenant_rows(setup_data):
     assert rows[0]['title'] == 'Paper A'
 
 def test_guest_cannot_read_other_guest_rows(setup_data):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data['guest_a'])
     
     cur.execute("SELECT * FROM papers")
@@ -74,7 +74,7 @@ def test_guest_cannot_read_other_guest_rows(setup_data):
     assert len(rows) == 0
 
 def test_revoked_guest_blocked(setup_data):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data['revoked_guest_a'])
     
     cur.execute("SELECT * FROM memberships")
@@ -86,7 +86,7 @@ def test_revoked_guest_blocked(setup_data):
     assert len(cur.fetchall()) == 0
 
 def test_cross_tenant_user_blocked(setup_data):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data['owner_b'])
     
     cur.execute("SELECT * FROM papers")
@@ -95,7 +95,7 @@ def test_cross_tenant_user_blocked(setup_data):
     assert rows[0]['title'] == 'Paper B'
 
 def test_notification_read_marker(setup_data):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data['owner_a'])
     
     cur.execute("UPDATE notifications SET read_at = now() WHERE id = '33333333-3333-3333-3333-333333333333' RETURNING id")
@@ -104,7 +104,7 @@ def test_notification_read_marker(setup_data):
     conn.commit()
     conn.close()
 
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data['owner_b'])
     
     cur.execute("UPDATE notifications SET read_at = now() WHERE id = '33333333-3333-3333-3333-333333333333' RETURNING id")
@@ -112,7 +112,7 @@ def test_notification_read_marker(setup_data):
     assert len(rows) == 0
 
 def test_owner_can_insert_own_paper(setup_data):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data['owner_a'])
     
     cur.execute("INSERT INTO papers (id, tenant_id, user_id, arxiv_id, source_revision, title, status) VALUES (gen_random_uuid(), %s, %s, '999', 'v1', 'New Paper', 'discovered') RETURNING id", (setup_data['tenant_a'], setup_data['owner_a']))
@@ -124,7 +124,7 @@ def test_owner_can_insert_own_paper(setup_data):
     conn.commit()
 
 def test_owner_can_update_own_paper(setup_data):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data['owner_a'])
     
     cur.execute("UPDATE papers SET title = 'Updated Title' WHERE title = 'Paper A' RETURNING id")
@@ -133,7 +133,7 @@ def test_owner_can_update_own_paper(setup_data):
     conn.commit()
 
 def test_user_cannot_spoof_insert(setup_data):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data['owner_a'])
     
     # Try to insert a paper using owner_b's user_id
@@ -146,7 +146,7 @@ def test_dashboard_aggregate_cannot_count_other_users_or_tenants(setup_data):
     from core_service.infrastructure.dashboard_runtime import DASHBOARD_COUNTS_SQL
 
     query = DASHBOARD_COUNTS_SQL.replace("$1", "%s").replace("$2", "%s")
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     try:
         cur = as_user(conn, setup_data["owner_a"])
         cur.execute(query, (setup_data["tenant_a"], setup_data["owner_a"]))
@@ -164,9 +164,63 @@ def test_dashboard_aggregate_cannot_count_other_users_or_tenants(setup_data):
         conn.rollback()
         conn.close()
 
+
+def test_research_metrics_rls_counts_persisted_actors_only(setup_data):
+    """Memastikan metrik memakai keputusan tersimpan dan tetap dibatasi RLS."""
+    from core_service.infrastructure.dashboard_runtime import DASHBOARD_RESEARCH_METRICS_SQL
+
+    generated_id, rejected_id, selected_id, skipped_id, unknown_id = [str(uuid4()) for _ in range(5)]
+    paper_values = (
+        (generated_id, setup_data["tenant_a"], setup_data["owner_a"], "metrics-generated", "undecided", "unknown"),
+        (rejected_id, setup_data["tenant_a"], setup_data["owner_a"], "metrics-rejected", "rejected", "user"),
+        (selected_id, setup_data["tenant_a"], setup_data["owner_a"], "metrics-selected", "selected", "llm"),
+        (skipped_id, setup_data["tenant_a"], setup_data["owner_a"], "metrics-skipped", "skipped", "llm"),
+        (unknown_id, setup_data["tenant_a"], setup_data["owner_a"], "metrics-unknown", "skipped", "unknown"),
+    )
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
+    try:
+        cur = conn.cursor()
+        for paper_id, tenant_id, user_id, arxiv_id, decision, actor in paper_values:
+            cur.execute(
+                """INSERT INTO papers
+                   (id,tenant_id,user_id,arxiv_id,source_revision,title,status,decision,decision_actor)
+                   VALUES (%s,%s,%s,%s,'v1',%s,'discovered',%s,%s)""",
+                (paper_id, tenant_id, user_id, arxiv_id, arxiv_id, decision, actor),
+            )
+        cur.execute("UPDATE papers SET report_generated_at=now() WHERE id=%s", (generated_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    query = DASHBOARD_RESEARCH_METRICS_SQL.replace("$1", "%s").replace("$2", "%s")
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
+    try:
+        cur = as_user(conn, setup_data["owner_a"])
+        cur.execute(query, (setup_data["tenant_a"], setup_data["owner_a"]))
+        assert dict(cur.fetchone()) == {
+            "reports_generated": 1, "rejected_by_user": 1,
+            "selected_by_llm": 1, "skipped_by_llm": 1,
+        }
+        cur.execute(query, (setup_data["tenant_b"], setup_data["owner_b"]))
+        assert dict(cur.fetchone()) == {
+            "reports_generated": 0, "rejected_by_user": 0,
+            "selected_by_llm": 0, "skipped_by_llm": 0,
+        }
+        conn.rollback()
+
+        cur = as_user(conn, setup_data["guest_a"])
+        cur.execute(query, (setup_data["tenant_a"], setup_data["owner_a"]))
+        assert dict(cur.fetchone()) == {
+            "reports_generated": 0, "rejected_by_user": 0,
+            "selected_by_llm": 0, "skipped_by_llm": 0,
+        }
+        conn.rollback()
+    finally:
+        conn.close()
+
 def test_arxiv_counter_rls_requires_own_user_and_active_tenant(setup_data):
     """Membatasi penghitung pada pengguna sendiri dengan membership tenant aktif."""
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     try:
         cur = conn.cursor()
         for tenant, user in (
@@ -198,7 +252,7 @@ def test_arxiv_counter_rls_requires_own_user_and_active_tenant(setup_data):
 
 
 def test_deleted_user_blocked(setup_data):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     deleted_uid = "dddd1111-1111-1111-1111-111111111111"
     cur = as_user(conn, deleted_uid)
     
@@ -207,7 +261,7 @@ def test_deleted_user_blocked(setup_data):
 
 
 def test_v2_report_artifact_is_user_scoped(setup_data):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     conn.autocommit = True
     cur = conn.cursor()
     paper_id = str(uuid4())
@@ -263,14 +317,14 @@ def test_v2_report_artifact_is_user_scoped(setup_data):
     )
     conn.close()
 
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data["owner_a"])
     cur.execute("SELECT report_id FROM report_pipeline_artifacts")
     assert [str(row["report_id"]) for row in cur.fetchall()] == [report_id]
     conn.rollback()
     conn.close()
 
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = as_user(conn, setup_data["owner_b"])
     cur.execute("SELECT report_id FROM report_pipeline_artifacts")
     assert cur.fetchall() == []

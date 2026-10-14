@@ -6,8 +6,12 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from contracts.retry_configuration import (
+    DEFAULT_MAX_ATTEMPTS_PER_DAY,
+    get_max_attempts_per_day as _get_shared_max_attempts_per_day,
+)
+
 DEFAULT_RETRY_DELAY_HOURS = 4
-DEFAULT_MAX_ATTEMPTS_PER_DAY = 3
 DEFAULT_ATTEMPT_TIMEOUT_MINUTES = 35
 BUSINESS_TIMEZONE = ZoneInfo("Asia/Jakarta")
 
@@ -30,16 +34,9 @@ def get_retry_delay_hours() -> float:
 
 
 def get_max_attempts_per_day() -> int:
-    """Membaca jumlah maksimum percobaan job per hari dari environment."""
-    raw = os.getenv("REPORT_MAX_ATTEMPTS_PER_DAY")
-    if raw is not None and raw.strip():
-        try:
-            val = int(raw.strip())
-            if val > 0:
-                return val
-        except ValueError:
-            pass
-    return DEFAULT_MAX_ATTEMPTS_PER_DAY
+    """Membaca batas percobaan harian melalui konfigurasi bersama."""
+
+    return _get_shared_max_attempts_per_day()
 
 
 def get_attempt_timeout_minutes() -> int:

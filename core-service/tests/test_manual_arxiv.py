@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 import json
 import os
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import pytest
 from core_service.infrastructure import manual_arxiv_runtime
 from core_service.infrastructure.manual_arxiv_runtime import ArxivMetadata, AsyncpgManualArxivRepository, ManualArxivExcludedError, ManualArxivService, WithdrawnConfirmationRequired, parse_arxiv_reference
@@ -13,13 +14,16 @@ class _Adapter:
     def __init__(self, withdrawn=False): self.withdrawn=withdrawn
     async def resolve(self, reference): return ArxivMetadata(reference.identifier,reference.revision or "v3","Title","English abstract",["Author"],NOW,self.withdrawn)
 def job_args(): return str(uuid4()),str(uuid4())
-async def clean(pool): await pool.execute("""DO $$ DECLARE r record; BEGIN FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version') LOOP EXECUTE 'TRUNCATE TABLE public.'||quote_ident(r.tablename)||' CASCADE'; END LOOP; END $$""")
+async def clean(pool): await pool.execute("""DO $$ DECLARE r record; BEGIN FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname='cortex' AND tablename <> 'alembic_version') LOOP EXECUTE 'TRUNCATE TABLE cortex.'||quote_ident(r.tablename)||' CASCADE'; END LOOP; END $$""")
 @pytest.mark.asyncio
 async def test_manual_id_url_revision_duplicate_quota_and_withdrawn():
-    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'])
+    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'], server_settings=TEST_DATABASE_SERVER_SETTINGS)
     try:
         await clean(pool); tenant,user=job_args(); service=ManualArxivService(AsyncpgManualArxivRepository(pool,1),_Adapter())
         first=await service.submit(tenant_id=tenant,user_id=user,arxiv_input='2401.12345',idempotency_key='a'*16,withdrawn_confirmation=False,correlation_id=uuid4())
+        first_decision = await pool.fetchrow("SELECT decision,decision_actor,decided_at FROM papers WHERE id=$1", first.paper_id)
+        assert (first_decision["decision"], first_decision["decision_actor"]) == ("selected", "user")
+        assert first_decision["decided_at"] is not None
         duplicate=await service.submit(tenant_id=tenant,user_id=user,arxiv_input='https://arxiv.org/abs/2401.12345v3',idempotency_key='b'*16,withdrawn_confirmation=False,correlation_id=uuid4())
         assert first.job_id == duplicate.job_id and first.resolved_revision == 'v3'
         assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'")==1
@@ -37,6 +41,8 @@ async def test_manual_id_url_revision_duplicate_quota_and_withdrawn():
         await pool.execute("UPDATE job_queue SET status='failed'")
         second=await service.submit(tenant_id=tenant,user_id=user,arxiv_input='2501.12345',idempotency_key='d'*16,withdrawn_confirmation=False,correlation_id=uuid4())
         assert second.outcome=='deferred' and second.status=='deferred'
+        deferred_decision = await pool.fetchrow("SELECT decision,decision_actor FROM papers WHERE id=$1", second.paper_id)
+        assert (deferred_decision["decision"], deferred_decision["decision_actor"]) == ("selected", "user")
         assert await pool.fetchval("SELECT count(*) FROM triage_decisions WHERE action='defer' AND score_source='llm_proxy'") == 1
         assert await pool.fetchval("SELECT count(*) FROM training_examples WHERE label_source='manual_arxiv'") == 2
         assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='triage.proxy_interest_score'") == 2
@@ -51,7 +57,7 @@ async def test_manual_id_url_revision_duplicate_quota_and_withdrawn():
 
 @pytest.mark.asyncio
 async def test_manual_submit_honors_requested_pipeline_version():
-    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'])
+    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'], server_settings=TEST_DATABASE_SERVER_SETTINGS)
     try:
         await clean(pool); tenant,user=job_args(); service=ManualArxivService(AsyncpgManualArxivRepository(pool,5),_Adapter())
         result=await service.submit(tenant_id=tenant,user_id=user,arxiv_input='2701.11111',idempotency_key='g'*16,withdrawn_confirmation=False,pipeline_version='number_facts_v1',correlation_id=uuid4())
@@ -71,7 +77,7 @@ class _VersionedAdapter(_Adapter):
 
 @pytest.mark.asyncio
 async def test_preview_includes_translation_and_version_options(monkeypatch):
-    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'])
+    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'], server_settings=TEST_DATABASE_SERVER_SETTINGS)
     try:
         await clean(pool); tenant,user=job_args()
         async def fake_translate(texts, **kwargs): return [f"[id] {text}" for text in texts]
@@ -87,7 +93,7 @@ async def test_preview_includes_translation_and_version_options(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_preview_rejects_invalid_identifier_and_not_found():
-    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'])
+    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'], server_settings=TEST_DATABASE_SERVER_SETTINGS)
     try:
         await clean(pool); tenant,user=job_args(); service=ManualArxivService(AsyncpgManualArxivRepository(pool,1),_Adapter())
         with pytest.raises(ManualArxivError): await service.preview(tenant_id=tenant,user_id=user,arxiv_input='not-an-id')
@@ -126,7 +132,7 @@ class _TrackingPool:
 
 @pytest.mark.asyncio
 async def test_submit_translates_outside_locked_transaction(monkeypatch):
-    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'])
+    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'], server_settings=TEST_DATABASE_SERVER_SETTINGS)
     try:
         await clean(pool); tenant,user=job_args(); tracker=_TrackingPool(pool); calls=[]
         async def fake_translate(texts, **kwargs):
@@ -145,7 +151,7 @@ async def test_submit_translates_outside_locked_transaction(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_submit_reenqueues_translation_for_pending_legacy_paper():
-    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'])
+    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'], server_settings=TEST_DATABASE_SERVER_SETTINGS)
     try:
         await clean(pool); tenant,user=job_args(); tenant_uuid,user_uuid=UUID(tenant),UUID(user)
         paper_id=uuid4()
@@ -160,7 +166,7 @@ async def test_submit_reenqueues_translation_for_pending_legacy_paper():
 
 @pytest.mark.asyncio
 async def test_exclusion_blocks_preview_and_submit():
-    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'])
+    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'], server_settings=TEST_DATABASE_SERVER_SETTINGS)
     try:
         await clean(pool); tenant,user=job_args(); tenant_uuid,user_uuid=UUID(tenant),UUID(user)
         service=ManualArxivService(AsyncpgManualArxivRepository(pool,5),_Adapter())
@@ -175,7 +181,7 @@ async def test_exclusion_blocks_preview_and_submit():
 
 @pytest.mark.asyncio
 async def test_manual_quota_counts_shared_llm_ledger():
-    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'])
+    pool=await asyncpg.create_pool(os.environ['DATABASE_URL'], server_settings=TEST_DATABASE_SERVER_SETTINGS)
     try:
         await clean(pool); tenant,user=job_args(); tenant_uuid,user_uuid=UUID(tenant),UUID(user)
         await pool.execute("""INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units,correlation_id) VALUES($1,$2,$3,'report.write','gemini',CURRENT_DATE,1,$4)""", uuid4(), tenant_uuid, user_uuid, uuid4())

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import pytest
 import pytest_asyncio
 
@@ -19,7 +20,10 @@ from core_service.infrastructure.triage_runtime import AsyncpgTriageRepository, 
 
 @pytest_asyncio.fixture
 async def pool():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=4)
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], min_size=1, max_size=4,
+        server_settings=TEST_DATABASE_SERVER_SETTINGS,
+    )
     try:
         await pool.execute("TRUNCATE TABLE job_queue, audit_log, training_examples, exclusions, triage_decisions, daily_list_items, daily_lists, papers RESTART IDENTITY CASCADE")
         yield pool
@@ -52,8 +56,12 @@ async def test_first_write_wins_append_only_and_proxy_job(pool):
         return_exceptions=True,
     )
     assert sum(isinstance(value, TriageConflictError) for value in (first, second)) == 1
+    assert sum(not isinstance(value, Exception) for value in (first, second)) == 1
     assert await pool.fetchval("SELECT count(*) FROM triage_decisions") == 1
-    assert await pool.fetchval("SELECT count(*) FROM exclusions") == 1
+    winning_action = await pool.fetchval("SELECT action FROM triage_decisions")
+    assert await pool.fetchval("SELECT count(*) FROM exclusions") == int(winning_action == "reject")
+    assert await pool.fetchval("SELECT count(*) FROM training_examples") == 1
+    assert await pool.fetchval("SELECT count(*) FROM audit_log WHERE event_type='triage_applied'") == 1
     assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='triage.proxy_interest_score'") == 1
 
 
@@ -89,6 +97,8 @@ async def test_accept_enqueues_single_report_job_reused_by_submit(pool):
     )
 
     assert result.action == "accept"
+    decision = await pool.fetchrow("SELECT decision,decision_actor,decided_at FROM papers WHERE id=$1", paper)
+    assert (decision["decision"], decision["decision_actor"], decision["decided_at"]) == ("selected", "user", now)
     jobs = await pool.fetch("SELECT job_id FROM job_queue WHERE job_type='report_generation_v2'")
     assert len(jobs) == 1
     assert await pool.fetchval("SELECT status::text FROM papers WHERE id=$1", paper) == "accepted"
@@ -140,6 +150,8 @@ async def test_triage_updates_daily_item_state_links_decision_and_undo_resets(po
     )
 
     assert await pool.fetchval("SELECT triage_state FROM daily_list_items WHERE id=$1", item) == "accepted"
+    item_decision = await pool.fetchrow("SELECT decision,decision_actor,decided_at FROM daily_list_items WHERE id=$1", item)
+    assert (item_decision["decision"], item_decision["decision_actor"], item_decision["decided_at"]) == ("selected", "user", now)
     assert await pool.fetchval("SELECT daily_list_item_id FROM triage_decisions WHERE paper_id=$1", paper) == item
     assert await pool.fetchval("SELECT count(*) FROM daily_list_items WHERE triage_state='offered'") == 0
 
@@ -149,6 +161,10 @@ async def test_triage_updates_daily_item_state_links_decision_and_undo_resets(po
     )
 
     assert await pool.fetchval("SELECT triage_state FROM daily_list_items WHERE id=$1", item) == "offered"
+    item_decision = await pool.fetchrow("SELECT decision,decision_actor,decided_at FROM daily_list_items WHERE id=$1", item)
+    assert (item_decision["decision"], item_decision["decision_actor"], item_decision["decided_at"]) == ("undecided", "unknown", None)
+    paper_decision = await pool.fetchrow("SELECT decision,decision_actor,decided_at FROM papers WHERE id=$1", paper)
+    assert (paper_decision["decision"], paper_decision["decision_actor"], paper_decision["decided_at"]) == ("undecided", "unknown", None)
 
 
 @pytest.mark.asyncio
@@ -171,6 +187,8 @@ async def test_accept_defers_when_manual_daily_quota_is_exhausted(pool, monkeypa
 
     assert result.action == "defer"
     assert await pool.fetchval("SELECT status::text FROM papers WHERE id=$1", paper) == "deferred"
+    decision = await pool.fetchrow("SELECT decision,decision_actor FROM papers WHERE id=$1", paper)
+    assert (decision["decision"], decision["decision_actor"]) == ("undecided", "unknown")
     assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'") == 0
     assert await pool.fetchval("SELECT count(*) FROM quota_usage_log WHERE capability='manual-report-generation'") == 1
     audit = await pool.fetchrow("SELECT metadata FROM audit_log WHERE event_type='triage_applied'")

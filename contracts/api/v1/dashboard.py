@@ -1,6 +1,7 @@
 """Kontrak ringkasan status paper sepanjang waktu untuk dashboard pengguna."""
 
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import Field
 
@@ -20,6 +21,22 @@ class DashboardStatusCounts(ApiContractModel):
     processing: int = Field(default=0, ge=0)
 
 
+class ResearchMetrics(ApiContractModel):
+    """Menghitung paper unik menurut laporan berhasil dan keputusan eksplisit."""
+
+    reports_generated: int = Field(default=0, ge=0)
+    rejected_by_user: int = Field(default=0, ge=0)
+    selected_by_llm: int = Field(default=0, ge=0)
+    skipped_by_llm: int = Field(default=0, ge=0)
+
+
+class ArxivCategoryCount(ApiContractModel):
+    """Jumlah pengumuman baru untuk satu kategori arXiv aktif."""
+
+    category_code: str
+    count: int = Field(ge=0)
+
+
 class ArxivDailyCount(ApiContractModel):
     """Nilai arXiv harian terakhir beserta tanggal lokal dan waktu pembaruannya."""
 
@@ -28,6 +45,12 @@ class ArxivDailyCount(ApiContractModel):
     updated_at: datetime
     timezone: str
     active: bool
+    announcement_date: date | None = None
+    source_timezone: str = "America/New_York"
+    total_unique: int | None = Field(default=None, ge=0)
+    categories: list[ArxivCategoryCount] = Field(default_factory=list)
+    data_status: Literal["fresh", "stale", "unavailable", "no_announcement"] = "unavailable"
+    last_success_at: datetime | None = None
 
 
 class DashboardSummary(ApiContractModel):
@@ -36,3 +59,4 @@ class DashboardSummary(ApiContractModel):
     total: int = Field(ge=0)
     status_counts: DashboardStatusCounts
     arxiv_today: ArxivDailyCount | None = None
+    research_metrics: ResearchMetrics = Field(default_factory=ResearchMetrics)

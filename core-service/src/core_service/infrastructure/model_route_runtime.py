@@ -13,6 +13,7 @@ from contracts.api.v1.model_routes import (
     ModelRoutePatch,
 )
 from core_service.domain.identifier import parse_uuid
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 
 
 class ModelRouteConflictError(ValueError):
@@ -94,14 +95,17 @@ _model_route_repo: AsyncpgModelRouteRepository | None = None
 def set_model_route_repo(repo: AsyncpgModelRouteRepository | None) -> None:
     """Menetapkan repository rute model yang aktif."""
     global _model_route_repo
+    if set_runtime_binding("model_route_repo", repo):
+        return
     _model_route_repo = repo
 
 
 def get_model_route_repo() -> AsyncpgModelRouteRepository:
     """Mengambil repository rute model yang aktif."""
-    if _model_route_repo is None:
+    repository = get_runtime_binding("model_route_repo", _model_route_repo)
+    if repository is None:
         raise RuntimeError("ModelRouteRepository not configured")
-    return _model_route_repo
+    return repository
 
 
 __all__ = [

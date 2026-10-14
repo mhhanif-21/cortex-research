@@ -2,11 +2,13 @@
 
 import os
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import httpx
 import pytest
 import pytest_asyncio
@@ -33,7 +35,10 @@ from tests import support_dashboard_counter as seed
 @pytest_asyncio.fixture
 async def pool() -> AsyncIterator[asyncpg.Pool]:
     """Menyediakan PostgreSQL termigrasi dengan paper terisolasi untuk setiap skenario."""
-    database = await asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=2)
+    database = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], min_size=1, max_size=2,
+        server_settings=TEST_DATABASE_SERVER_SETTINGS,
+    )
     try:
         await database.execute("TRUNCATE papers CASCADE")
         yield database
@@ -42,14 +47,16 @@ async def pool() -> AsyncIterator[asyncpg.Pool]:
         await database.close()
 
 
-async def save_paper(pool: asyncpg.Pool, tenant: str, user: str, status: str) -> None:
+async def save_paper(pool: asyncpg.Pool, tenant: str, user: str, status: str) -> str:
     """Menyimpan paper nyata pada adapter persisten dengan tanggal historis."""
+    paper_id = str(uuid4())
     await AsyncpgPaperRepository(pool).save_canonical_paper(
-        paper_id=str(uuid4()), tenant_id=tenant, user_id=user,
+        paper_id=paper_id, tenant_id=tenant, user_id=user,
         arxiv_id=f"2601.{uuid4().int}", source_revision="v1", title="Dashboard integration",
         authors=["Researcher"], abstract_en="Integration coverage",
         published_at=datetime(2020, 1, 1, tzinfo=timezone.utc), status=status,
     )
+    return paper_id
 
 
 @pytest.mark.asyncio
@@ -81,6 +88,54 @@ async def test_summary_empty_scope_returns_complete_zero_counts(pool) -> None:
     summary = await AsyncpgDashboardRepository(pool).get_summary(str(uuid4()), str(uuid4()))
     assert summary.total == 0
     assert summary.status_counts == DashboardStatusCounts()
+
+
+@pytest.mark.asyncio
+async def test_summary_counts_durable_reports_and_final_decision_actors(pool) -> None:
+    """Menghitung paper unik per aktor dan mempertahankan bukti laporan setelah format dihapus."""
+    tenant, user = str(uuid4()), str(uuid4())
+    generated, rejected, selected, skipped, unknown = [
+        await save_paper(pool, tenant, user, "discovered") for _ in range(5)
+    ]
+    await save_paper(pool, tenant, str(uuid4()), "discovered")
+    await pool.execute(
+        """UPDATE papers SET decision=$1, decision_actor=$2, decided_at=now()
+           WHERE id=$3""",
+        "rejected", "user", rejected,
+    )
+    await pool.execute(
+        """UPDATE papers SET decision=$1, decision_actor=$2, decided_at=now()
+           WHERE id=$3""",
+        "selected", "llm", selected,
+    )
+    await pool.execute(
+        """UPDATE papers SET decision=$1, decision_actor=$2, decided_at=now()
+           WHERE id=$3""",
+        "skipped", "llm", skipped,
+    )
+    await pool.execute(
+        """UPDATE papers SET decision=$1, decision_actor=$2, decided_at=now()
+           WHERE id=$3""",
+        "skipped", "unknown", unknown,
+    )
+    for _ in range(2):
+        await pool.execute(
+            """INSERT INTO reports(
+                   id,tenant_id,user_id,paper_id,pipeline_version,status,generated_at,deleted_at
+               ) VALUES($1,$2,$3,$4,$5,'report_ready',now(),now())""",
+            uuid4(), tenant, user, generated,
+            "html_single_paper_v2" if _ == 0 else "prose_summary_v1",
+        )
+
+    repository = AsyncpgDashboardRepository(pool)
+    summary = await repository.get_summary(tenant, user)
+    assert summary.research_metrics.model_dump() == {
+        "reports_generated": 1, "rejected_by_user": 1,
+        "selected_by_llm": 1, "skipped_by_llm": 1,
+    }
+    await pool.execute("DELETE FROM reports WHERE paper_id=$1", generated)
+    after_deletion = await repository.get_summary(tenant, user)
+    assert after_deletion.research_metrics.reports_generated == 1
 
 
 @pytest.mark.asyncio
@@ -135,6 +190,7 @@ async def test_summary_route_requires_authentication_and_active_membership(pool,
 async def test_production_binds_dashboard_with_durable_papers_capability(pool, monkeypatch) -> None:
     """Memastikan komposisi produksi mengikat dashboard hanya bersama kemampuan persisten paper."""
     monkeypatch.setenv("CORE_RUNTIME_MODE", "production")
+    monkeypatch.setenv("CORE_CORS_ALLOWED_ORIGINS", "https://core.test")
     monkeypatch.setenv("CORE_ENABLED_CAPABILITIES", "papers")
     monkeypatch.setenv("CORE_REPOSITORY_BINDING", "asyncpg-paper-daily")
     monkeypatch.setenv("CORE_PROVIDER_MODE", "disabled")
@@ -207,6 +263,42 @@ async def test_dashboard_counter_excludes_yesterday_and_changed_selection(pool) 
     await pool.execute(
         "UPDATE arxiv_daily_counts SET local_date=$3, category_codes=ARRAY['cs.AI']"
         " WHERE tenant_id=$1 AND user_id=$2", tenant, user, today,
+    )
+    assert (await repository.get_summary(str(tenant), str(user))).arxiv_today is None
+
+
+@pytest.mark.asyncio
+async def test_dashboard_counter_uses_verified_previous_day_cache_as_stale(pool) -> None:
+    """Menyajikan cache terverifikasi lintas tengah malam dan menolak scope kategori lama."""
+    tenant, user = seed.new_scope()
+    await seed.seed_scope(pool, tenant, user)
+    await seed.seed_settings(pool, tenant, user)
+    await seed.seed_daily_slots(pool, tenant, user, names=("Machine Learning",))
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(resolve_user_timezone("Asia/Jakarta")).date()
+    refresh_hour = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+    await pool.execute(
+        """INSERT INTO arxiv_daily_counts
+           (tenant_id,user_id,local_date,count,updated_at,timezone,category_codes,refresh_hour,
+            announcement_date,source_timezone,category_counts,data_status,last_success_at)
+           VALUES ($1,$2,$3,2,$4,'Asia/Jakarta',ARRAY['cs.LG'],$5,$6,
+                   'America/New_York',$7::jsonb,'fresh',$8)""",
+        tenant, user, today - timedelta(days=1), now, refresh_hour,
+        today - timedelta(days=1), json.dumps({"cs.LG": 2}), refresh_hour,
+    )
+    repository = AsyncpgDashboardRepository(pool)
+    cached = (await repository.get_summary(str(tenant), str(user))).arxiv_today
+    assert cached is not None
+    assert cached.local_date == today - timedelta(days=1)
+    assert cached.announcement_date == today - timedelta(days=1)
+    assert cached.total_unique == 2
+    assert cached.data_status == "stale"
+    assert [(item.category_code, item.count) for item in cached.categories] == [("cs.LG", 2)]
+
+    await pool.execute(
+        """UPDATE arxiv_daily_counts SET category_codes=ARRAY['cs.AI']
+           WHERE tenant_id=$1 AND user_id=$2""",
+        tenant, user,
     )
     assert (await repository.get_summary(str(tenant), str(user))).arxiv_today is None
 

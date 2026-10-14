@@ -2,6 +2,7 @@ from datetime import date
 from uuid import UUID, uuid4
 
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import json
 import os
 import pytest
@@ -18,7 +19,9 @@ from core_service.infrastructure.settings_runtime import AsyncpgSettingsReposito
 
 @pytest_asyncio.fixture
 async def pool():
-    database_pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    database_pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await database_pool.execute(
             "TRUNCATE audit_log, job_queue, topic_plan_items, topic_plans, topic_slots, categories, "

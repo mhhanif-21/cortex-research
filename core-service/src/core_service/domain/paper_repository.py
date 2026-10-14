@@ -5,6 +5,7 @@ from typing import Optional
 from datetime import date
 from contracts.api.v1.papers import PaperPage, DailyList
 from core_service.domain.paper import Paper
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 
 
 class PaperRepositoryNotConfiguredError(RuntimeError):
@@ -113,24 +114,30 @@ _paper_read_repo: Optional[AsyncPaperReadRepository] = None
 def get_paper_repo() -> PaperRepository:
     """Mengembalikan repository paper warisan atau gagal bila belum dikonfigurasi."""
 
-    if _repo is None:
+    repository = get_runtime_binding("legacy_paper_repo", _repo)
+    if repository is None:
         raise PaperRepositoryNotConfiguredError("Legacy paper repository is not configured")
-    return _repo
+    return repository
 
 def set_paper_repo(repo: Optional[PaperRepository]) -> None:
     """Inject the legacy repository explicitly for local/test-only capabilities."""
     global _repo
+    if set_runtime_binding("legacy_paper_repo", repo):
+        return
     _repo = repo
 
 
 def get_paper_read_repo() -> AsyncPaperReadRepository:
     """Return the explicitly bound durable paper/daily adapter."""
-    if _paper_read_repo is None:
+    repository = get_runtime_binding("paper_read_repo", _paper_read_repo)
+    if repository is None:
         raise PaperRepositoryNotConfiguredError("Paper/daily read repository is not configured")
-    return _paper_read_repo
+    return repository
 
 
 def set_paper_read_repo(repo: Optional[AsyncPaperReadRepository]) -> None:
     """Bind or clear the durable paper/daily adapter at the composition root."""
     global _paper_read_repo
+    if set_runtime_binding("paper_read_repo", repo):
+        return
     _paper_read_repo = repo

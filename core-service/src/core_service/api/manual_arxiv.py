@@ -12,6 +12,7 @@ from contracts.errors import ErrorCode
 from core_service.api.dependencies import get_request_context, require_active_tenant
 from core_service.infrastructure.manual_arxiv_runtime import ArxivNotFoundError, ManualArxivError, ManualArxivService, WithdrawnConfirmationRequired
 from core_service.middleware.errors import ApplicationError
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 
 router = APIRouter(prefix="/v1/papers", tags=["papers"])
 _service: ManualArxivService | None = None
@@ -21,15 +22,18 @@ def set_manual_arxiv_service(service: ManualArxivService | None) -> None:
     """Menetapkan layanan manual arXiv saat komposisi runtime atau pengujian."""
 
     global _service
+    if set_runtime_binding("manual_arxiv_service", service):
+        return
     _service = service
 
 
 def get_manual_arxiv_service() -> ManualArxivService:
     """Mengembalikan layanan manual arXiv dan gagal tertutup bila belum dikonfigurasi."""
 
-    if _service is None:
+    service = get_runtime_binding("manual_arxiv_service", _service)
+    if service is None:
         raise ApplicationError(code=ErrorCode.UNAVAILABLE, message="Manual Arxiv generation is not configured", status_code=503)
-    return _service
+    return service
 
 
 @router.post("/preview", response_model=ManualArxivPreviewResponse)

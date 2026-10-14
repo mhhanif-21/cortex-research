@@ -3,6 +3,7 @@ import os
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import pytest
 
 from core_service.infrastructure.custom_search_runtime import (
@@ -44,8 +45,8 @@ async def clean(pool):
     await pool.execute("""
         DO $$ DECLARE r record;
         BEGIN
-            FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version') LOOP
-                EXECUTE 'TRUNCATE TABLE public.'||quote_ident(r.tablename)||' CASCADE';
+            FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname='cortex' AND tablename <> 'alembic_version') LOOP
+                EXECUTE 'TRUNCATE TABLE cortex.'||quote_ident(r.tablename)||' CASCADE';
             END LOOP;
         END $$
     """)
@@ -53,7 +54,9 @@ async def clean(pool):
 
 @pytest.mark.asyncio
 async def test_custom_search_end_to_end():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await clean(pool)
         tenant_id = str(uuid4())
@@ -138,7 +141,9 @@ def _metadata(identifier: str, title: str) -> ArxivMetadata:
 
 @pytest.mark.asyncio
 async def test_custom_search_multi_category_merges_dedupes_and_orders_stably():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await clean(pool)
         tenant_id, user_id = str(uuid4()), str(uuid4())
@@ -177,7 +182,9 @@ async def test_custom_search_multi_category_merges_dedupes_and_orders_stably():
 
 @pytest.mark.asyncio
 async def test_custom_search_rejects_invalid_segment_in_multi_category():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await clean(pool)
         tenant_id, user_id = str(uuid4()), str(uuid4())
@@ -193,7 +200,9 @@ async def test_custom_search_rejects_invalid_segment_in_multi_category():
 
 @pytest.mark.asyncio
 async def test_custom_search_persists_empty_session_and_raises_no_results():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await clean(pool)
         tenant_id, user_id = str(uuid4()), str(uuid4())
@@ -226,7 +235,9 @@ async def test_custom_search_persists_empty_session_and_raises_no_results():
 
 @pytest.mark.asyncio
 async def test_custom_search_quota_rejects_whole_request_before_writes(monkeypatch):
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await clean(pool)
         monkeypatch.setenv("CUSTOM_SEARCH_REPORT_DAILY_QUOTA", "1")
@@ -268,7 +279,9 @@ async def test_custom_search_quota_rejects_whole_request_before_writes(monkeypat
 
 @pytest.mark.asyncio
 async def test_custom_search_marks_stale_sessions_expired():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await clean(pool)
         tenant_id, user_id = str(uuid4()), str(uuid4())

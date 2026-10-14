@@ -19,6 +19,7 @@ from core_service.infrastructure.onnx_model_artifact import (
     private_model_object_key,
 )
 from core_service.infrastructure.onnx_model_registry import AsyncpgModelArtifactRepository
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 
 
 class PersonalizationModelService:
@@ -95,15 +96,18 @@ def set_personalization_model_service(service: PersonalizationModelService | Non
     """Set the production service during Core composition or an isolated API test."""
 
     global _model_service
+    if set_runtime_binding("personalization_model_service", service):
+        return
     _model_service = service
 
 
 def get_personalization_model_service() -> PersonalizationModelService:
     """Fail closed instead of falling back to a memory registry."""
 
-    if _model_service is None:
+    service = get_runtime_binding("personalization_model_service", _model_service)
+    if service is None:
         raise RuntimeError("PersonalizationModelService not configured")
-    return _model_service
+    return service
 
 
 __all__ = [

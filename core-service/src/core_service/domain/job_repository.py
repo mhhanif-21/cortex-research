@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from typing import Optional
 
 from contracts.api.v1.jobs import Job
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 
 
 class JobRepositoryNotConfiguredError(RuntimeError):
@@ -24,13 +25,16 @@ _job_repo: Optional[JobRepository] = None
 def get_job_repo() -> JobRepository:
     """Mengembalikan repositori job yang sudah dibinding secara eksplisit."""
 
-    if _job_repo is None:
+    repository = get_runtime_binding("job_repo", _job_repo)
+    if repository is None:
         raise JobRepositoryNotConfiguredError("Job repository is not configured")
-    return _job_repo
+    return repository
 
 
 def set_job_repo(repo: Optional[JobRepository]) -> None:
     """Membinding atau membersihkan repositori job pada composition root."""
 
     global _job_repo
+    if set_runtime_binding("job_repo", repo):
+        return
     _job_repo = repo

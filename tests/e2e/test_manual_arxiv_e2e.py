@@ -43,9 +43,12 @@ async def test_url_input_generates_report(harness):
 
     async with harness.pool.acquire() as conn:
         status = await conn.fetchval("SELECT status::text FROM papers WHERE id=$1", paper_id)
+        decision = await conn.fetchrow("SELECT decision,decision_actor,decided_at FROM papers WHERE id=$1", paper_id)
         report = await conn.fetchval("SELECT count(*) FROM reports WHERE paper_id=$1", paper_id)
 
     assert status == "report_ready"
+    assert (decision["decision"], decision["decision_actor"]) == ("selected", "user")
+    assert decision["decided_at"] is not None
     assert report == 1
 
 
@@ -68,6 +71,13 @@ async def test_withdrawn_requires_confirmation(harness):
     )
     assert accepted.status_code == 202, accepted.text
     assert accepted.json()["outcome"] == "queued"
+    async with harness.pool.acquire() as conn:
+        decision = await conn.fetchrow(
+            "SELECT decision,decision_actor FROM papers WHERE tenant_id=$1 AND user_id=$2 AND arxiv_id='2601.00010'",
+            tenant_id,
+            user_id,
+        )
+    assert (decision["decision"], decision["decision_actor"]) == ("selected", "user")
 
 
 @pytest.mark.asyncio
@@ -131,9 +141,11 @@ async def test_quota_exceeded_defers_paper(harness):
 
     async with harness.pool.acquire() as conn:
         status = await conn.fetchval("SELECT status::text FROM papers WHERE id=$1", body["paper_id"])
+        decision = await conn.fetchrow("SELECT decision,decision_actor FROM papers WHERE id=$1", body["paper_id"])
         report_jobs = await conn.fetchval(
             "SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'"
         )
 
     assert status == "deferred"
+    assert (decision["decision"], decision["decision_actor"]) == ("selected", "user")
     assert report_jobs == 0

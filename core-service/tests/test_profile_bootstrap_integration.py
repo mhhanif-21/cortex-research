@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from uuid import UUID, uuid4
 
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import pytest
 import pytest_asyncio
 
@@ -27,7 +28,10 @@ from core_service.infrastructure.profile_bootstrap import (
 async def database_pool() -> AsyncIterator[asyncpg.Pool]:
     """Provide a migrated ephemeral PostgreSQL pool; no in-memory adapter is used."""
 
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=2)
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], min_size=1, max_size=2,
+        server_settings=TEST_DATABASE_SERVER_SETTINGS,
+    )
     try:
         await pool.execute(
             """

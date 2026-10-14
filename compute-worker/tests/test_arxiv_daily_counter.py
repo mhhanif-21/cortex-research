@@ -15,10 +15,20 @@ from compute_worker.domain.arxiv import ArxivMalformedDataError, ArxivUpstreamEr
 from compute_worker.domain.job import Job, JobOutcome
 from compute_worker.domain.router import JobContext
 from compute_worker.integration.arxiv_daily_count_adapter import ArxivDailyCountAdapter
+from compute_worker.integration.arxiv_daily_count_adapter import ArxivAnnouncementCounts
 from compute_worker.repository.job_enqueue import enqueue_job
 from compute_worker.service.arxiv_daily_counter import ArxivDailyCountJobHandler
 from compute_worker.service.schedule_reconciler import reconcile_active_schedules
 from tests.e2e import seed
+
+
+def announcement_batch(total: int, codes: tuple[str, ...]) -> ArxivAnnouncementCounts:
+    """Membentuk hasil RSS valid untuk cakupan adapter pengganti pada uji handler."""
+    return ArxivAnnouncementCounts(
+        announcement_date=date(2026, 10, 12), source_timezone="America/New_York", total_unique=total,
+        category_counts={code: (total if index == 0 else 0) for index, code in enumerate(codes)},
+        data_status="fresh" if total else "no_announcement", is_complete=True,
+    )
 
 
 def counter_job(tenant, user, now) -> Job:
@@ -85,12 +95,12 @@ async def test_hourly_persistence_is_concurrent_idempotent_and_refreshes(db_pool
     tenant, user = await active_scope(db_pool, names=("Machine Learning", "Artificial Intelligence"))
     current = [datetime(2026, 10, 12, 4, 25, tzinfo=timezone.utc)]
     adapter = AsyncMock()
-    adapter.count_today.return_value = 42
+    adapter.count_announcements.side_effect = lambda codes: announcement_batch(42, codes)
     service = handler(db_pool, adapter, current)
     jobs = [counter_job(tenant, user, current[0]) for _ in range(2)]
     results = await asyncio.gather(*(service.handle(job, job_context(current[0])) for job in jobs))
     assert results == [JobOutcome.SUCCEEDED, JobOutcome.SUCCEEDED]
-    assert adapter.count_today.await_count == 1
+    assert adapter.count_announcements.await_count == 1
     row = await db_pool.fetchrow("SELECT * FROM arxiv_daily_counts")
     assert row["count"] == 42 and row["local_date"] == date(2026, 10, 12)
     assert row["category_codes"] == ["cs.AI", "cs.LG"]
@@ -98,9 +108,9 @@ async def test_hourly_persistence_is_concurrent_idempotent_and_refreshes(db_pool
     assert await db_pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='arxiv_daily_count'") == 1
     assert await db_pool.fetchval("SELECT next_attempt_at FROM job_queue WHERE job_type='arxiv_daily_count'") == current[0].replace(minute=0) + timedelta(hours=1)
     current[0] += timedelta(hours=1)
-    adapter.count_today.return_value = 51
+    adapter.count_announcements.side_effect = lambda codes: announcement_batch(51, codes)
     await service.handle(jobs[0], job_context(current[0]))
-    assert adapter.count_today.await_count == 2
+    assert adapter.count_announcements.await_count == 2
     assert await db_pool.fetchval("SELECT count FROM arxiv_daily_counts") == 51
 
 
@@ -137,7 +147,7 @@ async def test_inactive_daily_stops_counter_and_removes_future_jobs(db_pool, ina
     adapter = AsyncMock()
     outcome = await handler(db_pool, adapter, current).handle(counter_job(tenant, user, current[0]), job_context(current[0]))
     assert outcome == JobOutcome.CANCELLED
-    adapter.count_today.assert_not_awaited()
+    adapter.count_announcements.assert_not_awaited()
     assert await db_pool.fetchval("SELECT count(*) FROM arxiv_daily_counts") == 0
     assert await db_pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='arxiv_daily_count'") == 0
 
@@ -148,16 +158,17 @@ async def test_failure_preserves_last_success_and_schedules_next_hour(db_pool):
     tenant, user = await active_scope(db_pool)
     current = [datetime(2026, 10, 12, 4, 25, tzinfo=timezone.utc)]
     adapter = AsyncMock()
-    adapter.count_today.return_value = 17
+    adapter.count_announcements.side_effect = lambda codes: announcement_batch(17, codes)
     service = handler(db_pool, adapter, current)
     job = counter_job(tenant, user, current[0])
     await service.handle(job, job_context(current[0]))
-    before = await db_pool.fetchrow("SELECT * FROM arxiv_daily_counts")
+    before = await db_pool.fetchrow("SELECT count,last_success_at FROM arxiv_daily_counts")
     current[0] += timedelta(hours=1)
-    adapter.count_today.side_effect = ArxivUpstreamError()
+    adapter.count_announcements.side_effect = ArxivUpstreamError()
     outcome = await service.handle(job, job_context(current[0]))
     assert outcome.outcome == JobOutcome.RETRYABLE
-    assert await db_pool.fetchrow("SELECT * FROM arxiv_daily_counts") == before
+    assert await db_pool.fetchrow("SELECT count,last_success_at FROM arxiv_daily_counts") == before
+    assert await db_pool.fetchval("SELECT data_status FROM arxiv_daily_counts") == "stale"
     assert await db_pool.fetchval("SELECT next_attempt_at FROM job_queue WHERE job_type='arxiv_daily_count'") == current[0].replace(minute=0) + timedelta(hours=1)
 
 
@@ -168,14 +179,20 @@ async def test_local_midnight_zero_count_and_tenant_isolation(db_pool):
     other_tenant, other_user = await active_scope(db_pool)
     current = [datetime(2026, 10, 12, 16, 55, tzinfo=timezone.utc)]
     adapter = AsyncMock()
-    adapter.count_today.return_value = 9
+    adapter.count_announcements.side_effect = lambda codes: announcement_batch(9, codes)
     service = handler(db_pool, adapter, current)
     await service.handle(counter_job(tenant, user, current[0]), job_context(current[0]))
     await service.handle(counter_job(other_tenant, other_user, current[0]), job_context(current[0]))
     current[0] = datetime(2026, 10, 12, 17, 5, tzinfo=timezone.utc)
-    adapter.count_today.return_value = 0
+    adapter.count_announcements.side_effect = lambda codes: announcement_batch(0, codes)
     await service.handle(counter_job(tenant, user, current[0]), job_context(current[0]))
     assert await db_pool.fetchval("SELECT count FROM arxiv_daily_counts WHERE tenant_id=$1 AND local_date=$2", tenant, date(2026, 10, 13)) == 0
+    row = await db_pool.fetchrow(
+        "SELECT announcement_date,data_status,last_success_at FROM arxiv_daily_counts WHERE tenant_id=$1 AND local_date=$2",
+        tenant, date(2026, 10, 13),
+    )
+    assert row["announcement_date"] == date(2026, 10, 12)
+    assert row["data_status"] == "no_announcement" and row["last_success_at"] is not None
     assert await db_pool.fetchval("SELECT count(*) FROM arxiv_daily_counts WHERE tenant_id=$1", other_tenant) == 1
 
 
@@ -198,7 +215,7 @@ async def test_lock_wait_crossing_midnight_reads_clock_after_acquisition(db_pool
     tenant, user = await active_scope(db_pool)
     current = [datetime(2026, 10, 12, 16, 59, tzinfo=timezone.utc)]
     adapter = AsyncMock()
-    adapter.count_today.return_value = 7
+    adapter.count_announcements.side_effect = lambda codes: announcement_batch(7, codes)
     service = handler(db_pool, adapter, current)
     async with db_pool.acquire() as connection:
         async with connection.transaction():
@@ -208,7 +225,7 @@ async def test_lock_wait_crossing_midnight_reads_clock_after_acquisition(db_pool
             assert not task.done()
             current[0] = datetime(2026, 10, 12, 17, 1, tzinfo=timezone.utc)
     assert await task == JobOutcome.SUCCEEDED
-    adapter.count_today.assert_awaited_once_with(("cs.LG",), date(2026, 10, 13), "Asia/Jakarta")
+    adapter.count_announcements.assert_awaited_once_with(("cs.LG",))
     assert await db_pool.fetchval("SELECT next_attempt_at FROM job_queue WHERE job_type='arxiv_daily_count'") == datetime(2026, 10, 12, 18, tzinfo=timezone.utc)
 
 
@@ -219,12 +236,12 @@ async def test_provider_crossing_hour_records_finish_hour_and_next_successor(db_
     current = [datetime(2026, 10, 12, 4, 59, tzinfo=timezone.utc)]
     adapter = AsyncMock()
 
-    async def count_today(*args):
+    async def count_announcements(codes):
         """Mengubah jam fixture saat respons HTTP arXiv diterima."""
         current[0] = datetime(2026, 10, 12, 5, 1, tzinfo=timezone.utc)
-        return 17
+        return announcement_batch(17, codes)
 
-    adapter.count_today.side_effect = count_today
+    adapter.count_announcements.side_effect = count_announcements
     await handler(db_pool, adapter, current).handle(counter_job(tenant, user, current[0]), job_context(current[0]))
     row = await db_pool.fetchrow("SELECT * FROM arxiv_daily_counts")
     assert row["updated_at"] == current[0]
@@ -240,11 +257,11 @@ async def test_category_mutation_serializes_and_keeps_immediate_config_refresh(d
     entered, release = asyncio.Event(), asyncio.Event()
     adapter = AsyncMock()
 
-    async def count_today(*args):
+    async def count_announcements(codes):
         """Menahan respons provider untuk menguji perubahan konfigurasi yang bersamaan."""
         entered.set()
         await release.wait()
-        return 19
+        return announcement_batch(19, codes)
 
     async def change_category():
         """Mengubah kode kategori di bawah lock scope yang sama dengan handler."""
@@ -254,7 +271,7 @@ async def test_category_mutation_serializes_and_keeps_immediate_config_refresh(d
                 await connection.execute("UPDATE categories SET description='system:dynamic:cs.NEW' WHERE tenant_id=$1 AND user_id=$2", tenant, user)
                 await sync_arxiv_count_schedule(connection, tenant, user, enqueue=enqueue_job, now_utc=current[0])
 
-    adapter.count_today.side_effect = count_today
+    adapter.count_announcements.side_effect = count_announcements
     service = handler(db_pool, adapter, current)
     running = asyncio.create_task(service.handle(counter_job(tenant, user, current[0]), job_context(current[0])))
     await entered.wait()
@@ -265,8 +282,7 @@ async def test_category_mutation_serializes_and_keeps_immediate_config_refresh(d
     assert await running == JobOutcome.SUCCEEDED
     await mutation
     assert await db_pool.fetchval("SELECT next_attempt_at FROM job_queue WHERE job_type='arxiv_daily_count' AND status='queued'") == current[0]
-    adapter.count_today.side_effect = None
-    adapter.count_today.return_value = 23
+    adapter.count_announcements.side_effect = lambda codes: announcement_batch(23, codes)
     await service.handle(counter_job(tenant, user, current[0]), job_context(current[0]))
     assert await db_pool.fetchval("SELECT category_codes FROM arxiv_daily_counts") == ["cs.NEW"]
     assert await db_pool.fetchval("SELECT count FROM arxiv_daily_counts") == 23
@@ -282,12 +298,12 @@ async def test_fractional_timezone_midnight_schedules_same_hour_new_day(db_pool)
         await connection.execute("UPDATE job_queue SET status='running' WHERE job_type='arxiv_daily_count'")
     adapter = AsyncMock()
 
-    async def count_today(*args):
+    async def count_announcements(codes):
         """Mensimulasikan respons provider yang diterima sesudah tengah malam Kathmandu."""
         current[0] = datetime(2026, 10, 12, 18, 16, tzinfo=timezone.utc)
-        return 11
+        return announcement_batch(11, codes)
 
-    adapter.count_today.side_effect = count_today
+    adapter.count_announcements.side_effect = count_announcements
     service = handler(db_pool, adapter, current)
     await service.handle(counter_job(tenant, user, current[0]), job_context(current[0]))
     queued = await db_pool.fetchrow("SELECT * FROM job_queue WHERE job_type='arxiv_daily_count' AND status='queued'")
@@ -319,9 +335,9 @@ async def test_same_user_two_tenants_schedule_and_count_independently(db_pool):
             await sync_arxiv_count_schedule(connection, scope, user, enqueue=enqueue_job, now_utc=current[0])
     assert await db_pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='arxiv_daily_count'") == 2
     adapter = AsyncMock()
-    adapter.count_today.return_value = 5
+    adapter.count_announcements.side_effect = lambda codes: announcement_batch(5, codes)
     service = handler(db_pool, adapter, current)
     for scope in (tenant, other_tenant):
         await service.handle(counter_job(scope, user, current[0]), job_context(current[0]))
     assert await db_pool.fetchval("SELECT count(*) FROM arxiv_daily_counts WHERE user_id=$1", user) == 2
-    assert adapter.count_today.await_count == 2
+    assert adapter.count_announcements.await_count == 2

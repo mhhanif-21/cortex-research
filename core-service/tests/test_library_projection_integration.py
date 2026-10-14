@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import pytest
 
 from core_service.domain.report_pipeline_repository import AsyncpgReportPipelineRepository
@@ -13,12 +14,14 @@ from core_service.domain.report_pipeline_repository import AsyncpgReportPipeline
 
 @pytest.mark.asyncio
 async def test_library_projection_returns_persisted_metadata_and_combined_filters():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await pool.execute(
             """DO $$ DECLARE row record; BEGIN
-            FOR row IN (SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version')
-            LOOP EXECUTE 'TRUNCATE TABLE public.' || quote_ident(row.tablename) || ' CASCADE'; END LOOP;
+            FOR row IN (SELECT tablename FROM pg_tables WHERE schemaname='cortex' AND tablename <> 'alembic_version')
+            LOOP EXECUTE 'TRUNCATE TABLE cortex.' || quote_ident(row.tablename) || ' CASCADE'; END LOOP;
             END $$"""
         )
         tenant, user, paper, report, job = (uuid4() for _ in range(5))
@@ -143,12 +146,14 @@ async def _seed_report(
 
 @pytest.mark.asyncio
 async def test_report_filters_match_production_sql_and_span_cursor_pages():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await pool.execute(
             """DO $$ DECLARE row record; BEGIN
-            FOR row IN (SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version')
-            LOOP EXECUTE 'TRUNCATE TABLE public.' || quote_ident(row.tablename) || ' CASCADE'; END LOOP;
+            FOR row IN (SELECT tablename FROM pg_tables WHERE schemaname='cortex' AND tablename <> 'alembic_version')
+            LOOP EXECUTE 'TRUNCATE TABLE cortex.' || quote_ident(row.tablename) || ' CASCADE'; END LOOP;
             END $$"""
         )
         tenant, user = uuid4(), uuid4()

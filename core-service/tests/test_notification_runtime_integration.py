@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import pytest
 
 from core_service.infrastructure.notification_runtime import AsyncpgNotificationRepository
@@ -38,7 +39,9 @@ async def _insert_notification(
 
 @pytest.mark.asyncio
 async def test_persisted_inbox_survives_push_boundary_and_is_tenant_scoped():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await pool.execute(
             "TRUNCATE notifications, inactivity_generation_items, inactivity_generation_runs, "
@@ -61,7 +64,9 @@ async def test_persisted_inbox_survives_push_boundary_and_is_tenant_scoped():
 
 @pytest.mark.asyncio
 async def test_inbox_routes_by_age_retains_history_and_lists_all_llm_titles():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await pool.execute(
             "TRUNCATE notifications, inactivity_generation_items, inactivity_generation_runs, "
@@ -146,5 +151,51 @@ async def test_inbox_routes_by_age_retains_history_and_lists_all_llm_titles():
 
         with pytest.raises(ValueError):
             await repo.list_page(str(tenant), str(user), None, 0)
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_unread_count_is_global_and_bulk_read_is_scoped_and_idempotent():
+    """Jumlah belum dibaca mencakup semua halaman dan penandaan massal tetap terisolasi."""
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
+    try:
+        await pool.execute(
+            "TRUNCATE notifications, inactivity_generation_items, inactivity_generation_runs, "
+            "job_queue, papers RESTART IDENTITY CASCADE"
+        )
+        tenant, user, other = uuid4(), uuid4(), uuid4()
+        repo = AsyncpgNotificationRepository(pool)
+        now = datetime.now(timezone.utc)
+        for index in range(31):
+            await _insert_notification(
+                pool, tenant, user, event_type="report_complete", deep_link=None,
+                created_at=now - timedelta(seconds=index), title=f"event {index}",
+            )
+        other_id = await _insert_notification(
+            pool, tenant, other, event_type="report_complete", deep_link=None,
+            created_at=now, title="other scope",
+        )
+
+        first_page = await repo.list_page(str(tenant), str(user), page_size=25)
+        outcome = await repo.mark_all_read(str(tenant), str(user))
+        repeated = await repo.mark_all_read(str(tenant), str(user))
+        await repo.persist_before_push(
+            str(tenant), str(user), event_type="report_complete", title="after cutoff",
+            body="new", deep_link=None, correlation_id=None,
+        )
+        remaining = await repo.list_page(str(tenant), str(user), page_size=1)
+        other_page = await repo.list_page(str(tenant), str(other), page_size=25)
+
+        assert len(first_page["items"]) == 25
+        assert first_page["unread_count"] == 31
+        assert outcome == {"marked_count": 31, "unread_count": 0}
+        assert repeated == {"marked_count": 0, "unread_count": 0}
+        assert remaining["unread_count"] == 1
+        assert remaining["items"][0]["read_at"] is None
+        assert other_page["unread_count"] == 1
+        assert other_page["items"][0]["id"] == str(other_id)
     finally:
         await pool.close()

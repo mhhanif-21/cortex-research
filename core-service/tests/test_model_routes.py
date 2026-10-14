@@ -6,6 +6,7 @@ import os
 from uuid import uuid4
 
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
@@ -115,7 +116,9 @@ def test_model_route_api_rejects_inactive_owner_membership() -> None:
 
 @pytest_asyncio.fixture
 async def pool():
-    database_pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    database_pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await database_pool.execute("TRUNCATE model_routes, llm_call_log, quota_usage_log CASCADE")
         yield database_pool
@@ -155,6 +158,7 @@ async def test_postgresql_routes_are_scoped_complete_and_compare_and_swap(pool) 
 
 def test_production_model_route_composition_requires_the_durable_binding(monkeypatch) -> None:
     monkeypatch.setenv("CORE_RUNTIME_MODE", "production")
+    monkeypatch.setenv("CORE_CORS_ALLOWED_ORIGINS", "https://core.test")
     monkeypatch.setenv("CORE_ENABLED_CAPABILITIES", "model-routes")
     monkeypatch.setenv("CORE_PROVIDER_MODE", "disabled")
     monkeypatch.setenv("CORE_REPOSITORY_BINDING", "inmemory-model-routes")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import sys
 from pathlib import Path
 
@@ -12,6 +13,12 @@ from core_service.infrastructure.supabase_runtime import (
     validate_core_runtime_configuration,
 )
 from contracts.api.v1.model_routes import ModelRoute
+
+
+@pytest.fixture(autouse=True)
+def _configure_test_cors_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Menyediakan origin eksplisit untuk semua komposisi production pada test."""
+    monkeypatch.setenv("CORE_CORS_ALLOWED_ORIGINS", "https://core.test")
 
 
 def test_production_rejects_fake_repository_binding(monkeypatch) -> None:
@@ -104,12 +111,40 @@ def test_undurable_capability_fails_startup_and_is_not_exposed(monkeypatch) -> N
 
 
 def test_core_composition_root_calls_the_fail_closed_guard() -> None:
+    """Memastikan startup memanggil guard tanpa bergantung pada bentuk argumennya."""
+
     root = Path(__file__).parents[1] / "src" / "core_service" / "app.py"
     runtime = Path(__file__).parents[1] / "src" / "core_service" / "infrastructure" / "supabase_runtime.py"
 
-    assert "configure_core_runtime_from_environment" in root.read_text(encoding="utf-8")
-    assert "validate_core_runtime_configuration()" in runtime.read_text(encoding="utf-8")
-    assert "from .api import health, paper_reads" in root.read_text(encoding="utf-8")
+    root_source = root.read_text(encoding="utf-8")
+    root_tree = ast.parse(root_source)
+    assert "configure_core_runtime_from_environment" in root_source
+    tree = ast.parse(runtime.read_text(encoding="utf-8"))
+    assert any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "validate_core_runtime_configuration"
+        for node in ast.walk(tree)
+    )
+    assert any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "api"
+        and node.level == 1
+        and any(alias.name == "health" for alias in node.names)
+        for node in ast.walk(root_tree)
+    )
+
+
+def test_production_requires_an_explicit_cors_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Startup production tetap gagal tertutup saat allowlist origin tidak tersedia."""
+    monkeypatch.setenv("CORE_RUNTIME_MODE", "production")
+    monkeypatch.setenv("CORE_ENABLED_CAPABILITIES", "papers")
+    monkeypatch.setenv("CORE_REPOSITORY_BINDING", "asyncpg-paper-daily")
+    monkeypatch.setenv("CORE_PROVIDER_MODE", "disabled")
+    monkeypatch.delenv("CORE_CORS_ALLOWED_ORIGINS", raising=False)
+
+    with pytest.raises(RuntimeError, match="CORE_CORS_ALLOWED_ORIGINS must be configured"):
+        __import__("core_service.app", fromlist=["create_app"]).create_app()
 
 
 def test_production_exposes_only_durable_paper_daily_routes(monkeypatch) -> None:

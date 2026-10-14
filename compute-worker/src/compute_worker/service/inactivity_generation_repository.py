@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 from uuid import UUID, uuid4
 
@@ -27,10 +27,10 @@ from compute_worker.service.inactivity_generation_support import (
     InactivityGenerationStateError,
     _json_mapping,
     _local_day_bounds,
-    _run_id_from_payload,
     _validated_decisions,
     _validated_quota,
 )
+from compute_worker.service.inactivity_generation_summary_persistence import persist_inactivity_summary
 
 
 class AsyncpgInactivityRepository:
@@ -39,6 +39,26 @@ class AsyncpgInactivityRepository:
     def __init__(self, pool: Any, stale_after: timedelta | None = None) -> None:
         self._pool = pool
         self._stale_after = stale_after if stale_after is not None else DEFAULT_RUN_STALE_AFTER
+
+    async def selection_deadline(self, job: Job, local_date: date) -> datetime | None:
+        """Membaca deadline persisten daftar yang akan diproses otomatis."""
+        return await self._pool.fetchval(
+            """SELECT COALESCE(expires_at, available_at + interval '24 hours')
+               FROM daily_lists WHERE tenant_id=$1 AND user_id=$2 AND local_date=$3""",
+            job.tenant_id, job.user_id, local_date,
+        )
+
+    async def defer_selection(self, job: Job, local_date: date, deadline: datetime) -> None:
+        """Menjadwalkan ulang job terlambat konfigurasi tanpa klaim run terminal."""
+        async with self._pool.acquire() as connection:
+            await enqueue_job(
+                connection, tenant_id=job.tenant_id, user_id=job.user_id,
+                job_type="inactivity_autonomous_generation",
+                business_key=job.business_key or f"inactivity_autonomous_generation:{local_date + timedelta(days=1)}",
+                idempotency_key=f"deadline:{local_date.isoformat()}",
+                payload_ref=job.payload_ref or f"postgres://inactivity_autonomous_generation/{local_date + timedelta(days=1)}",
+                next_attempt_at=deadline, correlation_id=job.correlation_id, conflict="reschedule",
+            )
 
     async def begin(self, job: Job, local_date: date) -> tuple[UUID, str, bool]:
         """Ambil-alih run yang belum final; run basi pemilik gagal boleh diambil instance lain."""
@@ -196,6 +216,7 @@ class AsyncpgInactivityRepository:
         """Menerbitkan hasil pemilihan inactivity ke pustaka pengguna."""
         decisions = _validated_decisions(candidates, output, minimum, maximum)
         selected = [item for item in decisions if item.selected]
+        decided_at = datetime.now(timezone.utc)
         async with self._pool.acquire() as connection:
             async with connection.transaction():
                 run = await connection.fetchrow(
@@ -212,6 +233,21 @@ class AsyncpgInactivityRepository:
                     return InactivityRunResult(local_date=local_date, selected_count=int(count or 0), already_completed=True)
                 if str(run["status"]) != RUNNING:
                     raise InactivityGenerationStateError("inactivity run has an unknown state")
+                daily_list = await connection.fetchrow(
+                    """SELECT id, expires_at, available_at, finalized_at, finalized_by
+                       FROM daily_lists WHERE tenant_id=$1 AND user_id=$2 AND local_date=$3
+                       FOR UPDATE""",
+                    job.tenant_id, job.user_id, local_date,
+                )
+                if daily_list is None:
+                    raise InactivityGenerationStateError("automatic selection requires a persisted daily list")
+                if daily_list["finalized_at"] is not None:
+                    raise InactivityGenerationStateError("daily list was finalized before automatic publication")
+                deadline = daily_list["expires_at"]
+                if deadline is None and daily_list["available_at"] is not None:
+                    deadline = daily_list["available_at"] + timedelta(hours=24)
+                if deadline is None or deadline > decided_at:
+                    raise InactivityGenerationStateError("daily list selection deadline has not expired")
                 default_pipeline_version = await resolve_default_pipeline_version(connection, job)
                 selected_rank = 0
                 for decision in decisions:
@@ -232,6 +268,20 @@ class AsyncpgInactivityRepository:
                            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)""",
                         uuid4(), run_id, job.tenant_id, job.user_id, decision.paper_id,
                         decision.selected, selected_rank if decision.selected else None, decision.rationale, report_job_id,
+                    )
+                    decision_value = "selected" if decision.selected else "skipped"
+                    await connection.execute(
+                        """UPDATE papers SET decision=$1, decision_actor='llm', decided_at=$2,
+                                  updated_at=$2, version=version+1
+                           WHERE id=$3 AND tenant_id=$4 AND user_id=$5""",
+                        decision_value, decided_at, decision.paper_id, job.tenant_id, job.user_id,
+                    )
+                    await connection.execute(
+                        """UPDATE daily_list_items SET decision=$1, decision_actor='llm', decided_at=$2,
+                                  triage_state=$1, updated_at=$2
+                           WHERE daily_list_id=$3 AND tenant_id=$4 AND user_id=$5 AND paper_id=$6""",
+                        decision_value, decided_at, daily_list["id"], job.tenant_id,
+                        job.user_id, decision.paper_id,
                     )
                     event_type = "inactivity_selected" if decision.selected else "inactivity_returned"
                     await connection.execute(
@@ -283,6 +333,11 @@ class AsyncpgInactivityRepository:
                         correlation_id=job.correlation_id,
                     )
                 await connection.execute(
+                    """UPDATE daily_lists SET finalized_at=$1, finalized_by='llm', updated_at=$1
+                       WHERE id=$2 AND tenant_id=$3 AND user_id=$4 AND finalized_at IS NULL""",
+                    decided_at, daily_list["id"], job.tenant_id, job.user_id,
+                )
+                await connection.execute(
                     """UPDATE inactivity_generation_runs SET status='selected',updated_at=now(),version=version+1
                        WHERE id=$1""", run_id,
                 )
@@ -290,58 +345,4 @@ class AsyncpgInactivityRepository:
 
     async def persist_summary(self, job: Job) -> bool | None:
         """Menyimpan ringkasan inactivity yang telah selesai diproses."""
-        run_id = _run_id_from_payload(job.payload_ref)
-        async with self._pool.acquire() as connection:
-            async with connection.transaction():
-                run = await connection.fetchrow(
-                    """SELECT status,local_date FROM inactivity_generation_runs
-                       WHERE id=$1 AND tenant_id=$2 AND user_id=$3 FOR UPDATE""",
-                    run_id, job.tenant_id, job.user_id,
-                )
-                if run is None:
-                    raise InactivityGenerationStateError("summary run is outside job scope")
-                if str(run["status"]) == "notified":
-                    return True
-                states = await connection.fetch(
-                    """SELECT queue.status, item.paper_id, p.title FROM inactivity_generation_items item
-                       JOIN job_queue queue ON queue.job_id=item.report_job_id
-                       JOIN papers p ON p.id=item.paper_id
-                       WHERE item.run_id=$1 AND item.selected=true
-                       ORDER BY item.selection_rank ASC""", run_id,
-                )
-                if not states:
-                    return True
-                if any(str(row["status"]) not in {"succeeded", "failed", "cancelled"} for row in states):
-                    return None
-                succeeded = [row for row in states if str(row["status"]) == "succeeded"]
-                if succeeded:
-                    first_paper = succeeded[0]
-                    report_row = await connection.fetchrow(
-                        """SELECT id FROM reports
-                           WHERE paper_id=$1 AND tenant_id=$2 AND user_id=$3 AND status='report_ready'
-                           ORDER BY created_at DESC LIMIT 1""",
-                        first_paper["paper_id"], job.tenant_id, job.user_id,
-                    )
-                    report_id = str(report_row["id"]) if report_row else None
-                    deep_link = f"/reports/{report_id}" if report_id else "/library?source=autonomous"
-
-                    raw_title = str(first_paper["title"] or "Paper").strip()
-                    paper_title = raw_title[:57] + "..." if len(raw_title) > 60 else raw_title
-
-                    if len(succeeded) == 1:
-                        title = f"Autonomous Summary: {paper_title}"
-                        body = f"Analysis report for '{paper_title}' is ready to read."
-                    else:
-                        title = f"{len(succeeded)} Autonomous Summaries Ready"
-                        body = f"Generated {len(succeeded)} reports starting with '{paper_title}'."
-
-                    await insert_notification(
-                        connection, tenant_id=job.tenant_id, user_id=job.user_id,
-                        event_type="autonomous_summary_ready", title=title,
-                        body=body, deep_link=deep_link, correlation_id=job.correlation_id,
-                    )
-                await connection.execute(
-                    """UPDATE inactivity_generation_runs SET status='notified',updated_at=now(),version=version+1
-                       WHERE id=$1""", run_id,
-                )
-                return True
+        return await persist_inactivity_summary(self._pool, job)

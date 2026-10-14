@@ -24,6 +24,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY compute-worker/src ./src
 COPY contracts ./contracts
+COPY persistence ./persistence
 RUN mkdir -p /app/private-artifacts
 
 FROM base AS test

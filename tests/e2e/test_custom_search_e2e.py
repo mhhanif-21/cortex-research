@@ -45,6 +45,15 @@ async def test_search_and_generate_produces_reports(harness):
     generate = await _generate(harness, user_id, body["session_id"], candidate_ids)
     assert generate.status_code == 200, generate.text
     assert generate.json()["generated_count"] == 2
+    replay = await _generate(harness, user_id, body["session_id"], candidate_ids)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["generated_papers"] == generate.json()["generated_papers"]
+    quota_units = await harness.pool.fetchval(
+        """SELECT COALESCE(sum(units),0) FROM quota_usage_log
+           WHERE tenant_id=$1 AND user_id=$2 AND capability='custom-search-report-generation'""",
+        tenant_id, user_id,
+    )
+    assert quota_units == 2
 
     async with harness.pool.acquire() as conn:
         await conn.execute(
@@ -89,9 +98,22 @@ async def test_unselected_candidate_is_skipped_and_excluded(harness):
         actions = await conn.fetch(
             "SELECT user_action FROM custom_search_candidates ORDER BY search_rank"
         )
+        decisions = await conn.fetch(
+            """SELECT candidate.decision,candidate.decision_actor,p.decision AS paper_decision,
+                      p.decision_actor AS paper_actor
+               FROM custom_search_candidates candidate
+               JOIN papers p ON p.tenant_id=candidate.tenant_id AND p.user_id=candidate.user_id
+                 AND p.arxiv_id=candidate.arxiv_id AND p.source_revision=candidate.source_revision
+               ORDER BY candidate.search_rank"""
+        )
 
     assert exclusions == 1
     assert {row["user_action"] for row in actions} == {"selected", "skipped"}
+    assert {(row["decision"], row["decision_actor"], row["paper_decision"], row["paper_actor"])
+            for row in decisions} == {
+        ("selected", "user", "selected", "user"),
+        ("rejected", "user", "rejected", "user"),
+    }
 
 
 @pytest.mark.asyncio

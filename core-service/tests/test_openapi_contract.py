@@ -1,4 +1,4 @@
-import os
+from pathlib import Path
 import yaml
 import pytest
 from core_service.app import create_app
@@ -7,10 +7,9 @@ app = create_app()
 
 @pytest.fixture(scope="module")
 def api_spec():
-    # Attempt to load the original YAML spec
-    spec_path = "/app/docs/design/03_api-data/api-openapi-contracts/core-v1.yaml"
-    if not os.path.exists(spec_path):
-        pytest.skip(f"Spec file not found at {spec_path}, unable to run full contract comparison.")
+    """Membaca kontrak kanonik dari root proyek tanpa bergantung pada mount Docker."""
+    spec_path = Path(__file__).resolve().parents[2] / "docs/design/03_api-data/api-openapi-contracts/core-v1.yaml"
+    assert spec_path.is_file(), "Canonical API specification is missing"
         
     with open(spec_path, "r") as f:
         return yaml.safe_load(f)
@@ -71,3 +70,17 @@ def test_error_envelope_mismatch(app_openapi):
     # In OpenAPI, FastAPI injects its own 422 shape, let's just make sure 401/404 use ErrorEnvelope if possible,
     # or just trust the application error handler tests from test_app.py
     pass
+
+
+def test_phase2_openapi_contains_published_fields_and_routes(api_spec):
+    """Memastikan kontrak Fase 2 mencantumkan seluruh field baru dan endpoint publik."""
+    from contracts.api.v1.dashboard import ArxivDailyCount, ResearchMetrics
+
+    schemas = api_spec["components"]["schemas"]
+    assert set(ResearchMetrics.model_fields) <= set(schemas["ResearchMetrics"]["properties"])
+    assert set(ArxivDailyCount.model_fields) <= set(schemas["ArxivDailyCount"]["properties"])
+    assert {"decision", "decision_actor", "decided_at", "report_status", "category_name"} <= set(schemas["Paper"]["properties"])
+    assert {"available_at", "expires_at", "finalized_at", "finalized_by", "can_select"} <= set(schemas["DailyList"]["properties"])
+    assert "get" in api_spec["paths"]["/v1/reports/facets"]
+    assert "post" in api_spec["paths"]["/v1/notifications/read-all"]
+    assert "unread_count" in schemas["NotificationPage"]["properties"]

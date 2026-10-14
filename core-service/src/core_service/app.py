@@ -1,8 +1,11 @@
 """Factory aplikasi FastAPI layanan inti dan komposisi router."""
 
 from contextlib import asynccontextmanager
+import os
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -14,20 +17,33 @@ from .middleware.errors import (
     validation_exception_handler,
     global_exception_handler,
 )
-from .api import health, paper_reads
+from .api import health
 from .infrastructure.supabase_runtime import (
     core_runtime_mode,
     configure_core_runtime_from_environment,
     enabled_core_capabilities,
-    reset_core_runtime,
 )
+from .infrastructure.runtime_bindings import (
+    capture_runtime_bindings,
+    legacy_runtime_bindings,
+)
+from .research_module import mount_research_module
 
 
 @asynccontextmanager
-async def _lifespan(_: FastAPI):
-    """Bind auth, membership, and report persistence to Supabase when configured."""
+async def _lifespan(app: FastAPI):
+    """Mengikat runtime khusus aplikasi dan menutup pool miliknya saat shutdown."""
 
-    pool = await configure_core_runtime_from_environment()
+    mode = app.state.core_runtime_mode
+    with capture_runtime_bindings() as bindings:
+        if mode != "production":
+            bindings.update(legacy_runtime_bindings())
+        pool = await configure_core_runtime_from_environment(
+            mode, app.state.enabled_core_capabilities
+        )
+    app.state.core_runtime_bindings = bindings
+    if pool is not None:
+        bindings["database_pool"] = pool
     if pool is not None:
         try:
             from .infrastructure.daily_schedule_coordinator import reconcile_all_active_schedules
@@ -40,11 +56,11 @@ async def _lifespan(_: FastAPI):
     finally:
         if pool is not None:
             await pool.close()
-            reset_core_runtime()
+        app.state.core_runtime_bindings = {}
 
 
 def create_app() -> FastAPI:
-    """Factory function to create the FastAPI application."""
+    """Membuat aplikasi FastAPI dengan mode dan capability yang dibekukan."""
     app = FastAPI(
         title="Core Service",
         description="Cortex Research Core Service API",
@@ -53,89 +69,66 @@ def create_app() -> FastAPI:
         redoc_url="/redoc",
         lifespan=_lifespan,
     )
+    runtime_mode = core_runtime_mode()
+    capabilities = enabled_core_capabilities()
+    app.state.core_runtime_mode = runtime_mode
+    app.state.enabled_core_capabilities = capabilities
+    if runtime_mode == "production":
+        app.state.core_runtime_bindings = {}
 
-    # Middleware registration
-    # Note: Middlewares are executed in reverse order of addition.
+    # Middleware dijalankan dalam urutan terbalik dari waktu pendaftaran.
     app.add_middleware(ContextMiddleware)
-    
-    # Exception handlers registration
+
+    # Handler exception dipasang agar seluruh error memakai envelope API.
     app.add_exception_handler(ApplicationError, application_error_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(Exception, global_exception_handler)
 
-    # Routers
     app.include_router(health.router, tags=["public"])
-    if core_runtime_mode() == "production":
-        # Production mounts only capabilities with an explicit durable binding.
-        # Incomplete legacy capability routers remain unavailable until their
-        # own task binds a PostgreSQL adapter and enables them explicitly.
-        if "papers" in enabled_core_capabilities():
-            app.include_router(paper_reads.router)
-            from .api import dashboard
-
-            app.include_router(dashboard.router)
-            from .api import daily_generation
-
-            app.include_router(daily_generation.router)
-        if "triage" in enabled_core_capabilities():
-            from .api import papers
-
-            app.include_router(papers.router)
-        if "settings" in enabled_core_capabilities():
-            from .api import settings
-
-            app.include_router(settings.router)
-        if "model-routes" in enabled_core_capabilities():
-            from .api import model_routes
-
-            app.include_router(model_routes.router)
-        if "personalization-models" in enabled_core_capabilities():
-            from .api import personalization_models
-
-            app.include_router(personalization_models.router)
-        if "manual-arxiv" in enabled_core_capabilities():
-            from .api import manual_arxiv
-            app.include_router(manual_arxiv.router)
-        if "custom-search" in enabled_core_capabilities():
-            from .api import custom_search
-            app.include_router(custom_search.router)
-        if "library" in enabled_core_capabilities():
-            from .api import reports, notifications, report_formats
-            app.include_router(reports.router)
-            app.include_router(notifications.router)
-            app.include_router(report_formats.router)
-    else:
-        from .api import (
-            settings,
-            papers,
-            sync,
-            jobs,
-            reports,
-            model_routes,
-            personalization_models,
-            custom_search,
-            manual_arxiv,
-            notifications,
-            daily_generation,
-            report_formats,
+    mount_research_module(app, runtime_mode, capabilities)
+    origins = _configured_cors_origins(runtime_mode)
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "X-Correlation-ID",
+                "X-Idempotency-Key",
+            ],
         )
 
-        app.include_router(settings.router)
-        app.include_router(paper_reads.router)
-        from .api import dashboard
-
-        app.include_router(dashboard.router)
-        app.include_router(papers.router)
-        app.include_router(daily_generation.router)
-        app.include_router(sync.router)
-        app.include_router(jobs.router)
-        app.include_router(reports.router)
-        app.include_router(report_formats.router)
-        app.include_router(model_routes.router)
-        app.include_router(personalization_models.router)
-        app.include_router(custom_search.router)
-        app.include_router(manual_arxiv.router)
-        app.include_router(notifications.router)
-
     return app
+
+
+def _configured_cors_origins(runtime_mode: str) -> list[str]:
+    """Memvalidasi allowlist origin CORS sebelum aplikasi menerima request."""
+    raw_origins = os.getenv("CORE_CORS_ALLOWED_ORIGINS", "")
+    origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+    if runtime_mode == "production" and not origins:
+        raise RuntimeError("CORE_CORS_ALLOWED_ORIGINS must be configured in production")
+    for origin in origins:
+        parsed = urlsplit(origin)
+        if (
+            "*" in origin
+            or any(character.isspace() for character in origin)
+            or "?" in origin
+            or "#" in origin
+            or parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or parsed.username
+            or parsed.password
+        ):
+            raise RuntimeError("CORE_CORS_ALLOWED_ORIGINS must contain valid HTTP(S) origins")
+        try:
+            parsed.port
+        except ValueError as exc:
+            raise RuntimeError("CORE_CORS_ALLOWED_ORIGINS contains an invalid port") from exc
+    return list(dict.fromkeys(origins))

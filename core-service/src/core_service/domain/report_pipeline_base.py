@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Protocol
@@ -10,29 +9,25 @@ from uuid import UUID
 
 from contracts.api.v1.report_pipeline import (
     ReportArtifactRead,
+    ReportFacets,
     ReportFormats,
     ReportGenerationSubmission,
     ReportPage,
     ReportPipelineStatus,
 )
+from contracts.retry_configuration import (
+    DEFAULT_MAX_ATTEMPTS_PER_DAY,
+    get_max_attempts_per_day as _get_shared_max_attempts_per_day,
+)
 
 
 V2_REPORT_JOB_TYPE = "report_generation_v2"
-DEFAULT_MAX_ATTEMPTS_PER_DAY = 3
 
 
 def get_max_attempts_per_day() -> int:
-    """Resolve the positive daily retry cap, falling back to the safe default."""
+    """Mengambil batas retry harian melalui konfigurasi bersama."""
 
-    raw = os.getenv("REPORT_MAX_ATTEMPTS_PER_DAY")
-    if raw is not None and raw.strip():
-        try:
-            val = int(raw.strip())
-            if val > 0:
-                return val
-        except ValueError:
-            pass
-    return DEFAULT_MAX_ATTEMPTS_PER_DAY
+    return _get_shared_max_attempts_per_day()
 
 
 class ReportPipelineNotFoundError(ValueError):
@@ -104,9 +99,37 @@ class ReportPipelineRepository(ABC):
         min_rating: int | None = None, category: str | None = None,
         relevance_tag: str | None = None, status: str | None = None,
         generated_from: datetime | None = None, generated_to: datetime | None = None,
+        pipeline_version: str | None = None,
     ) -> ReportPage:
         """Mendaftar laporan pengguna dengan filter dan paginasi."""
         pass
+
+    async def list_facets(self, *, tenant_id: str, user_id: str) -> ReportFacets:
+        """Menyusun pilihan pustaka dari seluruh halaman laporan terotorisasi."""
+        from contracts.report_formats import SUPPORTED_PIPELINE_VERSIONS, format_label
+        from contracts.api.v1.report_pipeline import ReportFacetFormat
+
+        categories: set[str] = set()
+        versions: set[str] = set()
+        cursor = None
+        while True:
+            page = await self.list_reports(
+                tenant_id=tenant_id, user_id=user_id, cursor=cursor, page_size=100
+            )
+            for item in page.items:
+                categories.update(item.categories)
+                if item.pipeline_version in SUPPORTED_PIPELINE_VERSIONS:
+                    versions.add(str(item.pipeline_version))
+            if page.next_cursor is None:
+                break
+            cursor = page.next_cursor
+        return ReportFacets(
+            categories=sorted(categories),
+            formats=[
+                ReportFacetFormat(pipeline_version=version, format_label=format_label(version))
+                for version in sorted(versions)
+            ],
+        )
 
     @abstractmethod
     async def delete_report(self, *, tenant_id: str, user_id: str, report_id: UUID) -> None:

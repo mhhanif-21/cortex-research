@@ -7,6 +7,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 
 NOTIFICATION_RETENTION_HOURS = 24
 DEFAULT_NOTIFICATION_PAGE_SIZE = 25
@@ -121,6 +122,10 @@ class AsyncpgNotificationRepository:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(query, *args)
             titles = await self._llm_selected_titles(conn, tenant, user, rows)
+            unread_count = await conn.fetchval(
+                "SELECT count(*) FROM notifications WHERE tenant_id=$1 AND user_id=$2 AND read_at IS NULL",
+                tenant, user,
+            )
 
         has_more = len(rows) > page_size
         selected = rows[:page_size]
@@ -130,7 +135,7 @@ class AsyncpgNotificationRepository:
         if has_more and selected:
             last = selected[-1]
             next_cursor = encode_notification_cursor(last["created_at"], last["id"])
-        return {"items": items, "next_cursor": next_cursor}
+        return {"items": items, "next_cursor": next_cursor, "unread_count": int(unread_count or 0)}
 
     async def _llm_selected_titles(
         self, conn: Any, tenant: UUID, user: UUID, rows: list[Any]
@@ -216,6 +221,28 @@ class AsyncpgNotificationRepository:
         if result == "UPDATE 0":
             raise LookupError("notification not found")
 
+    async def mark_all_read(self, tenant_id: str, user_id: str) -> dict[str, int]:
+        """Mark currently existing scoped unread events and preserve later arrivals."""
+        tenant, user = UUID(tenant_id), UUID(user_id)
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                cutoff = await conn.fetchval("SELECT statement_timestamp()")
+                marked = await conn.fetch(
+                    """
+                    UPDATE notifications
+                    SET read_at = $3, updated_at = $3, version = version + 1
+                    WHERE tenant_id = $1 AND user_id = $2
+                      AND read_at IS NULL AND created_at <= $3
+                    RETURNING id
+                    """,
+                    tenant, user, cutoff,
+                )
+                unread_count = await conn.fetchval(
+                    "SELECT count(*) FROM notifications WHERE tenant_id=$1 AND user_id=$2 AND read_at IS NULL",
+                    tenant, user,
+                )
+        return {"marked_count": len(marked), "unread_count": int(unread_count or 0)}
+
     async def persist_before_push(self, tenant_id: str, user_id: str, *, event_type: str, title: str, body: str, deep_link: str | None, correlation_id: UUID | None) -> UUID:
         """Commit inbox event first. No push failure can roll this back."""
         notification_id = uuid4()
@@ -264,8 +291,12 @@ class AsyncpgNotificationRepository:
 _repo: AsyncpgNotificationRepository | None = None
 def set_notification_repo(repo: AsyncpgNotificationRepository | None) -> None:
     """Menetapkan repository notifikasi yang aktif."""
-    global _repo; _repo = repo
+    global _repo
+    if set_runtime_binding("notification_repo", repo):
+        return
+    _repo = repo
 def get_notification_repo() -> AsyncpgNotificationRepository:
     """Mengambil repository notifikasi yang aktif."""
-    if _repo is None: raise RuntimeError("NotificationRepository not configured")
-    return _repo
+    repository = get_runtime_binding("notification_repo", _repo)
+    if repository is None: raise RuntimeError("NotificationRepository not configured")
+    return repository

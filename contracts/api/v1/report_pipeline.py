@@ -121,6 +121,20 @@ class ReportPage(_PublicApiContract):
     next_cursor: str | None = None
 
 
+class ReportFacetFormat(_PublicApiContract):
+    """Satu format yang benar-benar tersedia pada pustaka pemanggil."""
+
+    pipeline_version: PipelineVersion
+    format_label: str
+
+
+class ReportFacets(_PublicApiContract):
+    """Pilihan kategori dan format dari seluruh pustaka laporan pemanggil."""
+
+    categories: list[str]
+    formats: list[ReportFacetFormat]
+
+
 class ReportFormatItem(_PublicApiContract):
     """Format laporan tersimpan yang dapat dibuka oleh pemilik paper."""
 
@@ -145,6 +159,8 @@ __all__ = [
     "ReportGenerationSubmission",
     "ReportFormatItem",
     "ReportFormats",
+    "ReportFacetFormat",
+    "ReportFacets",
     "ReportListItem",
     "ReportPage",
     "ReportJobStatus",

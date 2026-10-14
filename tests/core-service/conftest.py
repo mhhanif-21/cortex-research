@@ -11,7 +11,9 @@ def run_migrations():
     """Ensures the isolated test DB is migrated exactly once per test session."""
     for i in range(30):
         try:
-            conn = psycopg2.connect(DB_URL)
+            conn = psycopg2.connect(
+                DB_URL, options="-c search_path=cortex,pg_catalog,public"
+            )
             conn.close()
             break
         except Exception:
@@ -23,20 +25,32 @@ def run_migrations():
     assert result.returncode == 0, f"Upgrade failed: {result.stderr}"
 
 @pytest.fixture(scope="function")
-def empty_db():
-    """Provides a cleanly truncated database for isolated tests."""
-    conn = psycopg2.connect(DB_URL)
-    conn.autocommit = True
-    cur = conn.cursor()
-    cur.execute("""
-        DO $$ DECLARE
-            r RECORD;
-        BEGIN
-            FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename != 'alembic_version') LOOP
-                EXECUTE 'TRUNCATE TABLE public.' || quote_ident(r.tablename) || ' CASCADE';
-            END LOOP;
-        END $$;
-    """)
-    cur.execute("TRUNCATE auth.users CASCADE;")
-    conn.close()
+def cleanup_application_schema():
+    """Membersihkan tabel aplikasi tanpa menyentuh tabel pada skema bersama."""
+    def cleanup():
+        """Mengosongkan tabel Cortex dan pengguna autentikasi uji."""
+        conn = psycopg2.connect(
+            DB_URL, options="-c search_path=cortex,pg_catalog,public"
+        )
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute("""
+            DO $$ DECLARE
+                r RECORD;
+            BEGIN
+                FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'cortex' AND tablename != 'alembic_version') LOOP
+                    EXECUTE format('TRUNCATE TABLE cortex.%I CASCADE', r.tablename);
+                END LOOP;
+            END $$;
+        """)
+        cur.execute("TRUNCATE auth.users CASCADE;")
+        conn.close()
+
+    return cleanup
+
+
+@pytest.fixture(scope="function")
+def empty_db(cleanup_application_schema):
+    """Menyediakan database bersih untuk pengujian terisolasi."""
+    cleanup_application_schema()
     yield

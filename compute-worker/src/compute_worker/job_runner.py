@@ -7,16 +7,16 @@ import logging
 import os
 import uuid
 
-import asyncpg
-
 from contracts.runtime_guard import (
     ProductionBindingConfigurationError,
     validate_production_binding,
 )
 from compute_worker.app import get_job_router
 from compute_worker.repository.job_repository import WorkerJobRepository
+from compute_worker.repository.database_pool import create_worker_pool
 from compute_worker.service.lease_manager import LeaseManager
 from compute_worker.service.schedule_reconciler import reconcile_active_schedules
+from compute_worker.service.structured_logging import StructuredJsonHandler
 
 LOGGER = logging.getLogger(__name__)
 DEFAULT_MAX_WAKE_JOBS = 5
@@ -118,7 +118,7 @@ async def run_once() -> int:
 
     max_jobs = read_max_wake_jobs()
     worker_id = os.getenv("WORKER_ID", "").strip() or f"worker-{uuid.uuid4()}"
-    pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
+    pool = await create_worker_pool(database_url)
 
     try:
         await reconcile_active_schedules(pool)
@@ -152,9 +152,13 @@ async def run_daemon(poll_interval: int = 15) -> None:
 
 
 def configure_logging() -> None:
-    """Menyiapkan logging worker dan meredam log URL httpx agar tidak bocor."""
+    """Menyiapkan logging JSON worker dan meredam log URL pustaka HTTP."""
 
-    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+    root_logger = logging.getLogger()
+    level_name = os.getenv("LOG_LEVEL", "INFO").strip().upper()
+    root_logger.setLevel(getattr(logging, level_name, logging.INFO))
+    if not any(isinstance(handler, StructuredJsonHandler) for handler in root_logger.handlers):
+        root_logger.addHandler(StructuredJsonHandler())
     for noisy in ("httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 

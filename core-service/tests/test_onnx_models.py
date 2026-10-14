@@ -9,6 +9,7 @@ import os
 from uuid import UUID, uuid4
 
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import httpx
 import onnx
 from onnx import TensorProto, helper
@@ -73,7 +74,9 @@ class _ApiService:
 async def db_pool():
     """Provide the migrated ephemeral PostgreSQL registry; never an in-memory repository."""
 
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS
+    )
     try:
         await pool.execute("TRUNCATE model_assignments, model_metrics, model_registry, audit_log CASCADE")
         yield pool
@@ -220,7 +223,7 @@ async def test_model_registry_rls_allows_only_the_owner_claim(db_pool) -> None:
         await conn.execute("INSERT INTO memberships(id,tenant_id,user_id,role,status) VALUES($1,$2,$3,'owner','active')", uuid4(), tenant_id, owner_id)
         await conn.execute("INSERT INTO memberships(id,tenant_id,user_id,role,status) VALUES($1,$2,$3,'guest','active')", uuid4(), tenant_id, other_user)
         await conn.execute("DO $$ BEGIN CREATE ROLE f134_t14_rls NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$")
-        await conn.execute("GRANT USAGE ON SCHEMA public, auth TO f134_t14_rls")
+        await conn.execute("GRANT USAGE ON SCHEMA cortex, auth TO f134_t14_rls")
         await conn.execute("GRANT SELECT ON model_registry TO f134_t14_rls")
         try:
             await conn.execute("SET ROLE f134_t14_rls")
@@ -258,6 +261,7 @@ async def test_private_storage_adapter_uses_private_bucket_and_never_logs_payloa
 
 def test_production_composition_requires_durable_model_binding_and_exposes_routes(monkeypatch) -> None:
     monkeypatch.setenv("CORE_RUNTIME_MODE", "production")
+    monkeypatch.setenv("CORE_CORS_ALLOWED_ORIGINS", "https://core.test")
     monkeypatch.setenv("CORE_ENABLED_CAPABILITIES", "personalization-models")
     monkeypatch.setenv("CORE_REPOSITORY_BINDING", "asyncpg-personalization-models-private-storage")
     monkeypatch.setenv("CORE_PROVIDER_MODE", "disabled")

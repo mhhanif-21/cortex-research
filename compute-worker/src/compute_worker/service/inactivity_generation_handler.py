@@ -48,6 +48,15 @@ class InactivityGenerationJobHandler(JobHandler):
                 return JobOutcome.SUCCEEDED if complete else JobOutcome.RETRYABLE
             if job.type != "inactivity_autonomous_generation":
                 return JobOutcome.FAILED
+            local_date = service.resolve_target_date(job)
+            deadline = await repository.selection_deadline(job, local_date)
+            if deadline is None:
+                await self._schedule_next_inactivity(job)
+                return JobOutcome.SUCCEEDED
+            if deadline > datetime.now(timezone.utc):
+                await repository.defer_selection(job, local_date, deadline)
+                await self._schedule_next_inactivity(job)
+                return JobOutcome.SUCCEEDED
             await router.prepare_job(job)
             try:
                 await service.generate(job)
@@ -76,7 +85,7 @@ class InactivityGenerationJobHandler(JobHandler):
             local_now = datetime.now(timezone.utc).astimezone(tz)
             tomorrow_date = local_now.date() + timedelta(days=1)
             tomorrow_fetch_dt = datetime.combine(tomorrow_date, fetch_time, tzinfo=tz)
-            tomorrow_inactivity_utc = (tomorrow_fetch_dt - timedelta(minutes=15)).astimezone(timezone.utc)
+            tomorrow_inactivity_utc = tomorrow_fetch_dt.astimezone(timezone.utc)
             await enqueue_job(
                 conn,
                 tenant_id=job.tenant_id,

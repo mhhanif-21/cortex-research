@@ -110,6 +110,12 @@ async def test_inactivity_selection_notification_exposes_all_llm_titles_via_inbo
         offer_date,
         ("2601.00001", "2601.00002", "2601.00003", "2601.00004"),
     )
+    await harness.pool.execute(
+        """UPDATE daily_lists SET available_at=now()-interval '25 hours',
+                  expires_at=now()-interval '1 hour'
+           WHERE tenant_id=$1 AND user_id=$2 AND local_date=$3""",
+        tenant_id, user_id, offer_date,
+    )
     harness.inactivity_selector.select_count = 4
 
     await _enqueue_inactivity(harness, tenant_id, user_id, offer_date)

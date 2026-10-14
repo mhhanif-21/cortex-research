@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=core:core core-service/src ./src
 COPY --chown=core:core contracts ./contracts
+COPY --chown=core:core persistence ./src/persistence
 COPY --chown=core:core core-service/alembic ./alembic
 COPY --chown=core:core core-service/alembic.ini ./
 

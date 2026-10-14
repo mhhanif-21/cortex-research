@@ -6,11 +6,13 @@ from typing import Optional
 from datetime import datetime
 from uuid import UUID
 from contracts.api.v1.report_pipeline import (
+    PipelineVersion,
     RatingRequest,
     ReportArtifactRead,
     ReportGenerateRequest,
     ReportGenerationSubmission,
     ReportPage,
+    ReportFacets,
     ReportPipelineStatus,
 )
 from contracts.auth import TenantScope
@@ -40,6 +42,7 @@ async def list_reports(
     status: Optional[str] = Query(None, max_length=50),
     generated_from: Optional[datetime] = None,
     generated_to: Optional[datetime] = None,
+    pipeline_version: Optional[PipelineVersion] = None,
     ctx: RequestContext = Depends(get_request_context),
     scope: TenantScope = Depends(require_active_tenant),
 ):
@@ -60,9 +63,21 @@ async def list_reports(
             status=status,
             generated_from=generated_from,
             generated_to=generated_to,
+            pipeline_version=pipeline_version,
         )
     except InvalidReportCursorError as exc:
         raise ApplicationError(status_code=422, code=ErrorCode.VALIDATION_ERROR, message=str(exc)) from exc
+
+
+@router.get("/facets", response_model=ReportFacets)
+async def list_report_facets(
+    ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
+):
+    """Mengembalikan kategori dan format yang tersedia di seluruh pustaka pemanggil."""
+    return await get_report_pipeline_repo().list_facets(
+        tenant_id=scope.tenant_id, user_id=ctx.principal.user_id
+    )
 
 
 @router.post("/generate", response_model=ReportGenerationSubmission, status_code=202)

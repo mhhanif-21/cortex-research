@@ -16,11 +16,15 @@ from core_service.domain.daily_list_generation import (
 )
 from core_service.domain.job_queue_enqueue import enqueue_job
 from core_service.domain.report_format_settings import resolve_pipeline_version
+from core_service.infrastructure.daily_list_decision_support import (
+    exclude_unselected,
+    persist_user_decisions,
+)
+from core_service.infrastructure.paper_decision_persistence import persist_proxy_decision
 
 
 DAILY_LIST_GENERATION_CAPABILITY = "daily-list-report-generation"
 REPORT_JOB_TYPE = "report_generation_v2"
-PROXY_JOB_TYPE = "triage.proxy_interest_score"
 UNSELECTED_EXCLUSION_REASON = "unselected_daily"
 ELIGIBLE_PAPER_STATUSES = (
     "offered",
@@ -64,7 +68,7 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                 )
                 daily_list = await conn.fetchrow(
                     """
-                    SELECT id FROM daily_lists
+                    SELECT id, available_at, expires_at, finalized_at FROM daily_lists
                     WHERE tenant_id=$1 AND user_id=$2 AND local_date=$3
                     FOR UPDATE
                     """,
@@ -93,8 +97,21 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                 unknown = [str(pid) for pid in paper_ids if pid not in by_paper]
                 if unknown:
                     raise DailyListUnknownPaperError("Paper is not part of the daily list: " + ", ".join(sorted(unknown)))
-                pipeline_version = await resolve_pipeline_version(conn, tenant, user, pipeline_version)
                 selected = set(paper_ids)
+                replay = await self._load_exact_replay(
+                    conn, tenant, user, list_id, idempotency_key, paper_ids, by_paper,
+                )
+                if replay is not None:
+                    return replay
+                deadline = daily_list["expires_at"]
+                if deadline is None:
+                    available_at = daily_list["available_at"]
+                    deadline = available_at + timedelta(hours=24) if available_at else None
+                if deadline is not None and deadline <= now:
+                    raise DailyListGenerationConflictError("Daily list selection has expired")
+                if daily_list["finalized_at"] is not None:
+                    raise DailyListGenerationConflictError("Daily list selection is already finalized")
+                pipeline_version = await resolve_pipeline_version(conn, tenant, user, pipeline_version)
                 generated: list[DailyListGeneratedPaper] = []
                 for index, paper_id in enumerate(paper_ids):
                     row = by_paper[paper_id]
@@ -150,53 +167,21 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                     )
                     if updated.endswith("0"):
                         raise DailyListGenerationConflictError("paper report generation is already in progress")
-                    decision = await conn.fetchrow(
-                        """
-                        INSERT INTO triage_decisions (
-                            id, tenant_id, user_id, paper_id, action,
-                            interest_score, score_source, client_mutation_id
-                        ) VALUES ($1,$2,$3,$4,'accept',NULL,'llm_proxy',$5)
-                        ON CONFLICT(user_id, client_mutation_id) DO NOTHING
-                        RETURNING id
-                        """,
-                        uuid4(),
-                        tenant,
-                        user,
-                        paper_id,
-                        per_paper_key,
+                    await persist_proxy_decision(
+                        conn,
+                        tenant_id=tenant,
+                        user_id=user,
+                        paper_id=paper_id,
+                        action="accept",
+                        mutation_id=per_paper_key,
+                        label_source="triage_manual",
+                        proxy_idempotency_key=per_paper_key,
+                        correlation_id=correlation_id,
+                        created_at=now,
                     )
-                    if decision is not None:
-                        decision_id = UUID(str(decision["id"]))
-                        await conn.execute(
-                            """
-                            INSERT INTO training_examples (
-                                id, tenant_id, user_id, paper_revision_id, interest_score,
-                                label_source, label_definition_version, created_at, updated_at
-                            ) VALUES ($1,$2,$3,$4,NULL,'triage_manual','f134-t05',$5,$5)
-                            """,
-                            uuid4(),
-                            tenant,
-                            user,
-                            str(paper_id),
-                            now,
-                        )
-                        await enqueue_job(
-                            conn,
-                            tenant_id=tenant,
-                            user_id=user,
-                            job_type=PROXY_JOB_TYPE,
-                            business_key=f"triage-score:{decision_id}",
-                            idempotency_key=per_paper_key,
-                            payload_ref=json.dumps(
-                                {"decision_id": str(decision_id), "score_range": [7, 10]}
-                            ),
-                            contract_version="1.0",
-                            correlation_id=correlation_id,
-                            conflict="nothing",
-                        )
                     job_id = uuid4()
                     next_attempt_at = now + timedelta(minutes=index * 3)
-                    await enqueue_job(
+                    persisted_job = await enqueue_job(
                         conn,
                         tenant_id=tenant,
                         user_id=user,
@@ -207,7 +192,10 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                         correlation_id=correlation_id,
                         job_id=job_id,
                         conflict="touch",
+                        returning="job_id",
                     )
+                    if persisted_job is not None:
+                        job_id = UUID(str(persisted_job["job_id"]))
                     await conn.execute(
                         """
                         INSERT INTO quota_usage_log (
@@ -245,77 +233,67 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                     generated.append(
                         DailyListGeneratedPaper(paper_id=str(paper_id), job_id=str(job_id), title=title)
                     )
+                await persist_user_decisions(conn, tenant, user, list_id, items, selected, now)
+                skipped = await exclude_unselected(conn, tenant, user, list_id, items, selected)
                 await conn.execute(
-                    """
-                    UPDATE daily_list_items SET triage_state='selected', updated_at=now()
-                    WHERE daily_list_id=$1 AND tenant_id=$2 AND user_id=$3 AND paper_id = ANY($4::uuid[])
-                    """,
-                    list_id,
-                    tenant,
-                    user,
-                    list(selected),
+                    """INSERT INTO audit_log(
+                           id, tenant_id, user_id, event_type, entity_type, entity_id,
+                           reason, metadata, correlation_id
+                       ) VALUES($1,$2,$3,'daily_list_manual_finalized','daily_list',$4,
+                                'daily_list_batch_generate',$5::jsonb,$6)""",
+                    uuid4(), tenant, user, str(list_id),
+                    json.dumps({
+                        "daily_list_id": str(list_id),
+                        "idempotency_key": idempotency_key,
+                        "pipeline_version": pipeline_version,
+                        "selected_paper_ids": sorted(str(paper_id) for paper_id in selected),
+                        "generated_count": len(generated),
+                        "skipped_count": skipped,
+                    }), correlation_id,
                 )
-                skipped = await self._exclude_unselected(conn, tenant, user, list_id, items, selected)
         return DailyListGenerateResponse(
             generated_count=len(generated),
             skipped_count=skipped,
             generated_papers=generated,
         )
 
-    async def _exclude_unselected(
-        self,
-        conn: Any,
-        tenant: UUID,
-        user: UUID,
-        list_id: UUID,
-        items: list[Any],
-        selected: set[UUID],
-    ) -> int:
-        """Menulis exclusion permanen untuk sisa paper yang tidak dipilih pengguna."""
-
-        skipped = 0
-        for row in items:
-            paper_id = UUID(str(row["paper_id"]))
-            if paper_id in selected or str(row["status"]) not in EXCLUDABLE_PAPER_STATUSES:
-                continue
-            has_decision = await conn.fetchval(
-                """
-                SELECT EXISTS(
-                    SELECT 1 FROM triage_decisions
-                    WHERE tenant_id=$1 AND user_id=$2 AND paper_id=$3
-                )
-                """,
-                tenant,
-                user,
-                paper_id,
+    async def _load_exact_replay(
+        self, conn: Any, tenant: UUID, user: UUID, list_id: UUID,
+        idempotency_key: str, paper_ids: list[UUID], by_paper: dict[UUID, Any],
+    ) -> DailyListGenerateResponse | None:
+        """Mengembalikan hasil sukses yang sama tanpa membuat job atau debit ulang."""
+        rows = await conn.fetch(
+            """SELECT metadata->>'selected_paper_ids' AS selected_paper_ids,
+                      metadata->>'pipeline_version' AS pipeline_version,
+                      metadata->>'skipped_count' AS skipped_count
+               FROM audit_log WHERE tenant_id=$1 AND user_id=$2
+                 AND event_type='daily_list_manual_finalized' AND entity_type='daily_list'
+                 AND entity_id=$3 AND metadata->>'idempotency_key'=$4""",
+            tenant, user, str(list_id), idempotency_key,
+        )
+        replay_ids = {UUID(str(value)) for value in json.loads(rows[0]["selected_paper_ids"])} if rows else set()
+        if not rows or replay_ids != set(paper_ids):
+            return None
+        pipeline_version = str(rows[0]["pipeline_version"] or "")
+        if not pipeline_version:
+            return None
+        generated = []
+        for paper_id in paper_ids:
+            row = by_paper[paper_id]
+            job = await conn.fetchrow(
+                """SELECT job_id FROM job_queue WHERE user_id=$1 AND job_type=$2
+                   AND business_key=$3 AND idempotency_key=$4""",
+                user, REPORT_JOB_TYPE, f"report:{pipeline_version}:{paper_id}", f"{idempotency_key}:{paper_id}",
             )
-            if has_decision:
-                continue
-            result = await conn.execute(
-                """
-                INSERT INTO exclusions (id, tenant_id, user_id, paper_id, reason)
-                VALUES ($1,$2,$3,$4,$5)
-                ON CONFLICT(user_id, paper_id) DO NOTHING
-                """,
-                uuid4(),
-                tenant,
-                user,
-                paper_id,
-                UNSELECTED_EXCLUSION_REASON,
-            )
-            if result.endswith("1"):
-                skipped += 1
-                await conn.execute(
-                    """
-                    UPDATE daily_list_items SET triage_state='skipped', updated_at=now()
-                    WHERE daily_list_id=$1 AND tenant_id=$2 AND user_id=$3 AND paper_id=$4
-                    """,
-                    list_id,
-                    tenant,
-                    user,
-                    paper_id,
-                )
-        return skipped
+            if job is None:
+                return None
+            generated.append(DailyListGeneratedPaper(
+                paper_id=str(paper_id), job_id=str(job["job_id"]), title=str(row["title"] or ""),
+            ))
+        return DailyListGenerateResponse(
+            generated_count=len(generated),
+            skipped_count=int(rows[0]["skipped_count"] or 0), generated_papers=generated,
+        )
 
 
 __all__ = [

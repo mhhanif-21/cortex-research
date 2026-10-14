@@ -87,12 +87,13 @@ async def _sync_schedule(
     tz_name, codes = scope
     hour = current.replace(minute=0, second=0, microsecond=0)
     latest = await connection.fetchrow(
-        "SELECT refresh_hour, timezone, category_codes FROM arxiv_daily_counts "
+        "SELECT refresh_hour, timezone, category_codes, data_status FROM arxiv_daily_counts "
         "WHERE tenant_id=$1 AND user_id=$2 AND local_date=$3",
         tenant_id, user_id, current.astimezone(resolve_user_timezone(tz_name)).date(),
     )
     fresh = latest is not None and latest["refresh_hour"] >= hour and (
         latest["timezone"] == tz_name and tuple(latest["category_codes"]) == codes
+        and latest["data_status"] in {"fresh", "no_announcement"}
     )
     zone = resolve_user_timezone(tz_name)
     scope_key = arxiv_scope_key(tz_name, codes)

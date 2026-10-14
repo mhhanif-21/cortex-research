@@ -9,6 +9,7 @@ from datetime import time
 from uuid import UUID, uuid4
 
 import asyncpg
+from core_service.infrastructure.database_settings import CORE_PRIVILEGED_DATABASE_SERVER_SETTINGS
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 LOGGER = logging.getLogger(__name__)
@@ -51,7 +52,12 @@ def load_env_database_url() -> str:
 async def seed_database(database_url: str) -> None:
     """Mengisi database dengan data seed awal yang idempoten."""
     LOGGER.info("Connecting to database...")
-    pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
+    pool = await asyncpg.create_pool(
+        database_url,
+        min_size=1,
+        max_size=2,
+        server_settings=CORE_PRIVILEGED_DATABASE_SERVER_SETTINGS,
+    )
     try:
         async with pool.acquire() as conn:
             # 1. Discover all known users from auth.users or memberships or user_settings

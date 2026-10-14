@@ -85,6 +85,15 @@ async def _prepare_papers(harness, arxiv_ids=("2601.00001", "2601.00002")):
     return tenant_id, user_id, pairs
 
 
+async def _expire_offer_window(harness, tenant_id: UUID, user_id: UUID, offer_date: date) -> None:
+    """Menyimpan deadline terlampaui pada daftar khusus skenario otonom."""
+    expired_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    await harness.pool.execute(
+        "UPDATE daily_lists SET available_at=$4,expires_at=$5 WHERE tenant_id=$1 AND user_id=$2 AND local_date=$3",
+        tenant_id, user_id, offer_date, expired_at - timedelta(hours=24), expired_at,
+    )
+
+
 @pytest.mark.asyncio
 async def test_reject_triage_creates_user_rejected_exclusion(harness):
     """Tolak manual menulis exclusion permanen beralasan user_rejected."""
@@ -201,6 +210,7 @@ async def test_unselected_llm_paper_remains_reofferable(harness):
 
     tenant_id, user_id, pairs = await _prepare_papers(harness)
     offer_date = _today()
+    await _expire_offer_window(harness, tenant_id, user_id, offer_date)
     harness.inactivity_selector.select_count = 1
     scheduled = (offer_date + timedelta(days=1)).isoformat()
 
@@ -238,7 +248,7 @@ async def test_unselected_llm_paper_remains_reofferable(harness):
 
     assert selected_count == 1
     assert remaining_status == "offered"
-    assert remaining_item_state == "offered"
+    assert remaining_item_state == "skipped"
     assert remaining_exclusions == 0
 
     repository = AsyncpgInactivityRepository(harness.pool)

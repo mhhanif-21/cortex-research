@@ -4,15 +4,17 @@ import subprocess
 import psycopg2
 import pytest
 import pytest_asyncio
-import asyncpg
+from support_database import create_test_pool
 
 DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@cortex-test-db:5432/cortex")
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="session", autouse=True)
 def run_migrations():
     for i in range(30):
         try:
-            conn = psycopg2.connect(DB_URL)
+            conn = psycopg2.connect(
+                DB_URL, options="-c search_path=cortex,pg_catalog,public,extensions"
+            )
             conn.close()
             break
         except Exception:
@@ -32,15 +34,17 @@ def run_migrations():
 
 @pytest.fixture(scope="function")
 def empty_db(run_migrations):
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(
+        DB_URL, options="-c search_path=cortex,pg_catalog,public,extensions"
+    )
     conn.autocommit = True
     cur = conn.cursor()
     cur.execute("""
         DO $$ DECLARE
             r RECORD;
         BEGIN
-            FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename != 'alembic_version') LOOP
-                EXECUTE 'TRUNCATE TABLE public.' || quote_ident(r.tablename) || ' CASCADE';
+            FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'cortex' AND tablename != 'alembic_version') LOOP
+                EXECUTE format('TRUNCATE TABLE cortex.%I CASCADE', r.tablename);
             END LOOP;
         END $$;
     """)
@@ -50,6 +54,6 @@ def empty_db(run_migrations):
 
 @pytest_asyncio.fixture(scope="function")
 async def db_pool(empty_db):
-    pool = await asyncpg.create_pool(DB_URL)
+    pool = await create_test_pool(DB_URL)
     yield pool
     await pool.close()

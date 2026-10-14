@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 from typing import Optional
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 import time
 import base64
 import json
@@ -201,13 +202,16 @@ _triage_service: Optional[TriageService] = None
 
 def get_triage_service() -> TriageService:
     """Mengambil layanan triage yang aktif."""
-    if _triage_service is None:
+    service = get_runtime_binding("triage_service", _triage_service)
+    if service is None:
         raise RuntimeError("TriageService is not configured")
-    return _triage_service
+    return service
 
 def set_triage_service(service: Optional[TriageService]):
     """Menetapkan layanan triage yang aktif."""
     global _triage_service
+    if set_runtime_binding("triage_service", service):
+        return
     _triage_service = service
 
 

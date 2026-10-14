@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,28 +15,17 @@ from core_service.infrastructure.custom_search_errors import (
     NoResultsError,
     UnknownCandidateError,
 )
+from core_service.infrastructure.custom_search_decision_support import (
+    CUSTOM_SEARCH_QUOTA_CAPABILITY,
+    DEFAULT_SESSION_TTL,
+    configured_custom_search_daily_quota as _configured_custom_search_daily_quota,
+    load_completed_replay,
+    persist_candidate_decision,
+    persist_session_finalization,
+)
+from core_service.infrastructure.paper_decision_persistence import persist_proxy_decision
 from core_service.domain.job_queue_enqueue import enqueue_job
 from core_service.domain.report_format_settings import resolve_pipeline_version
-
-
-DEFAULT_SESSION_TTL = timedelta(hours=24)
-CUSTOM_SEARCH_QUOTA_CAPABILITY = "custom-search-report-generation"
-DEFAULT_DAILY_QUOTA = 50
-
-
-def _configured_custom_search_daily_quota() -> int:
-    """Membaca batas laporan kustom harian dengan nilai default 50."""
-
-    raw = os.getenv("CUSTOM_SEARCH_REPORT_DAILY_QUOTA", "").strip()
-    if not raw:
-        return DEFAULT_DAILY_QUOTA
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise ValueError("CUSTOM_SEARCH_REPORT_DAILY_QUOTA must be an integer from 1 to 100") from exc
-    if not 1 <= value <= 100:
-        raise ValueError("CUSTOM_SEARCH_REPORT_DAILY_QUOTA must be an integer from 1 to 100")
-    return value
 
 
 class AsyncpgCustomSearchRepository:
@@ -209,13 +197,20 @@ class AsyncpgCustomSearchRepository:
                     str(tenant), str(user),
                 )
                 session = await conn.fetchrow("""
-                    SELECT status, created_at < now() - $4::interval AS expired
+                    SELECT status, finalized_at, created_at < now() - $4::interval AS expired
                     FROM custom_search_sessions
                     WHERE id = $1 AND tenant_id = $2 AND user_id = $3
                     FOR UPDATE
                 """, session_id, tenant, user, self._session_ttl)
                 if not session:
                     raise CustomSearchError("Sesi pencarian tidak ditemukan.")
+                if session["status"] == "completed":
+                    replay = await load_completed_replay(
+                        conn, tenant, user, session_id, selected_candidate_ids, idempotency_key,
+                    )
+                    if replay is not None:
+                        return replay
+                    raise CustomSearchError("Sesi pencarian sudah difinalisasi.")
                 if session["status"] == "expired" or session["expired"]:
                     await conn.execute("""
                         UPDATE custom_search_sessions
@@ -262,48 +257,38 @@ class AsyncpgCustomSearchRepository:
                     revision = c["source_revision"]
 
                     if candidate_id in selected_set:
-                        await conn.execute(
-                            "UPDATE custom_search_candidates SET user_action='selected' WHERE id=$1",
-                            candidate_id,
-                        )
                         paper_id = await self._ensure_paper(conn, tenant, user, c, "processing")
+                        await persist_candidate_decision(
+                            conn, candidate_id, paper_id, tenant, user, "selected", now,
+                        )
 
-                        decision_id = uuid4()
-                        inserted = await conn.execute("""
-                            INSERT INTO triage_decisions (
-                                id, tenant_id, user_id, paper_id, action,
-                                interest_score, score_source, client_mutation_id
-                            ) VALUES ($1,$2,$3,$4,'accept',NULL,'llm_proxy',$5)
-                            ON CONFLICT(user_id, client_mutation_id) DO NOTHING
-                        """, decision_id, tenant, user, paper_id, f"{idempotency_key}_{candidate_id}")
-                        if inserted.endswith("1"):
-                            await conn.execute("""
-                                INSERT INTO training_examples (
-                                    id, tenant_id, user_id, paper_revision_id, interest_score,
-                                    label_source, label_definition_version, created_at, updated_at
-                                ) VALUES ($1,$2,$3,$4,NULL,'custom_search','f134-t05',$5,$5)
-                            """, uuid4(), tenant, user, str(paper_id), now)
-                            await enqueue_job(
-                                conn, tenant_id=tenant, user_id=user,
-                                job_type="triage.proxy_interest_score",
-                                business_key=f"triage-score:{decision_id}",
-                                idempotency_key=idempotency_key,
-                                payload_ref=json.dumps({"decision_id": str(decision_id), "score_range": [7, 10]}),
-                                contract_version="1.0", correlation_id=correlation_id,
-                                conflict="nothing",
-                            )
+                        await persist_proxy_decision(
+                            conn,
+                            tenant_id=tenant,
+                            user_id=user,
+                            paper_id=paper_id,
+                            action="accept",
+                            mutation_id=f"{idempotency_key}_{candidate_id}",
+                            label_source="custom_search",
+                            proxy_idempotency_key=idempotency_key,
+                            correlation_id=correlation_id,
+                            created_at=now,
+                        )
 
                         # Job dijadwalkan bertahap 3 menit antar paper agar antrean stabil.
                         job_id = uuid4()
                         job_key = f"report:{pipeline_version}:{paper_id}"
                         ik = f"{idempotency_key}_{paper_id}"
                         next_attempt_at = now + timedelta(minutes=generated_count * 3)
-                        await enqueue_job(
+                        persisted_job = await enqueue_job(
                             conn, tenant_id=tenant, user_id=user,
                             job_type="report_generation_v2", business_key=job_key,
                             idempotency_key=ik, next_attempt_at=next_attempt_at,
                             correlation_id=correlation_id, job_id=job_id, conflict="touch",
+                            returning="job_id",
                         )
+                        if persisted_job is not None:
+                            job_id = UUID(str(persisted_job["job_id"]))
 
                         await conn.execute("""
                             INSERT INTO quota_usage_log (
@@ -328,11 +313,10 @@ class AsyncpgCustomSearchRepository:
                             "title": c["title"],
                         })
                     else:
-                        await conn.execute(
-                            "UPDATE custom_search_candidates SET user_action='skipped' WHERE id=$1",
-                            candidate_id,
-                        )
                         paper_id = await self._ensure_paper(conn, tenant, user, c, "discovered")
+                        await persist_candidate_decision(
+                            conn, candidate_id, paper_id, tenant, user, "rejected", now,
+                        )
 
                         await conn.execute("""
                             INSERT INTO exclusions (id, tenant_id, user_id, paper_id, reason)
@@ -343,8 +327,13 @@ class AsyncpgCustomSearchRepository:
 
                 await conn.execute("""
                     UPDATE custom_search_sessions
-                    SET status='completed', updated_at=now(), version=version+1
-                    WHERE id=$1
-                """, session_id)
+                    SET status='completed', finalized_at=$2, finalized_by='user',
+                        updated_at=$2, version=version+1
+                    WHERE id=$1 AND tenant_id=$3 AND user_id=$4 AND status='active'
+                """, session_id, now, tenant, user)
+                await persist_session_finalization(
+                    conn, tenant, user, session_id, selected_candidate_ids,
+                    idempotency_key, correlation_id,
+                )
 
         return generated_count, skipped_count, generated_papers

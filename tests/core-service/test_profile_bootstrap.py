@@ -24,7 +24,7 @@ from core_service.infrastructure.settings_runtime import AsyncpgSettingsReposito
 async def test_profile_bootstrap_is_idempotent_and_reconciles_ranked_topics(empty_db):
     del empty_db
     user_id = uuid4()
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], server_settings={"search_path": "cortex,pg_catalog,public"})
     try:
         async with pool.acquire() as conn:
             await conn.execute(
@@ -85,7 +85,7 @@ async def test_profile_bootstrap_is_idempotent_and_reconciles_ranked_topics(empt
 async def test_asyncpg_settings_repository_supports_defaults_update_and_conflict(empty_db):
     del empty_db
     tenant_id, user_id = uuid4(), uuid4()
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], server_settings={"search_path": "cortex,pg_catalog,public"})
     try:
         repository = AsyncpgSettingsRepository(pool)
         defaults = await repository.get_settings(str(tenant_id), str(user_id))
@@ -128,7 +128,7 @@ async def test_asyncpg_settings_repository_supports_defaults_update_and_conflict
 async def test_asyncpg_settings_repository_persists_report_format_default(empty_db):
     del empty_db
     tenant_id, user_id = uuid4(), uuid4()
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], server_settings={"search_path": "cortex,pg_catalog,public"})
     try:
         repository = AsyncpgSettingsRepository(pool)
         await repository.get_settings(str(tenant_id), str(user_id))

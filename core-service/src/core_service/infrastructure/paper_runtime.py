@@ -69,6 +69,11 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
             published_at=published_at,
             status=str(row["status"]).upper(),
             triage_state=triage_state,
+            decision=row["decision"] if "decision" in row else "undecided",
+            decision_actor=row["decision_actor"] if "decision_actor" in row else "unknown",
+            decided_at=row["decided_at"] if "decided_at" in row else None,
+            category_name=row["category_name"] if "category_name" in row else None,
+            report_status=str(row["status"]).lower() if str(row["status"]).lower() in {"processing", "report_ready", "report_failed", "deferred"} else None,
             version=int(row["version"]),
             updated_at=row["updated_at"] if "updated_at" in row else None,
             active_job_id=str(row["active_job_id"]) if "active_job_id" in row and row["active_job_id"] is not None else None,
@@ -103,6 +108,7 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
             f"""
             SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en,
                    p.abstract_id, p.translation_status, p.published_at, p.status, p.version, p.updated_at,
+                   p.decision, p.decision_actor, p.decided_at,
                    (
                        SELECT j.job_id::text
                        FROM job_queue j
@@ -153,6 +159,7 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
             """
             SELECT id, arxiv_id, source_revision, title, authors, abstract_en, abstract_id,
                    translation_status, published_at, status, version, updated_at,
+                   decision, decision_actor, decided_at,
                    (
                        SELECT j.job_id::text
                        FROM job_queue j
@@ -194,7 +201,7 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
         """Mengambil daftar paper harian pengguna pada tanggal tertentu."""
         daily = await self._pool.fetchrow(
             """
-            SELECT id, local_date, status
+            SELECT id, local_date, status, available_at, expires_at, finalized_at, finalized_by
             FROM daily_lists
             WHERE tenant_id = $1 AND user_id = $2 AND local_date = $3
             """,
@@ -207,6 +214,8 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
             SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en,
                    p.abstract_id, p.translation_status, p.published_at, p.status, p.version, p.updated_at,
                    item.triage_state AS triage_state,
+                   item.decision, item.decision_actor, item.decided_at,
+                   category.name AS category_name,
                    (
                        SELECT j.job_id::text
                        FROM job_queue j
@@ -239,6 +248,10 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
                    ) AS next_attempt_at
             FROM daily_list_items item
             JOIN papers p ON p.id = item.paper_id
+            LEFT JOIN topic_slots slot ON slot.id=item.topic_slot_id
+              AND slot.tenant_id=item.tenant_id AND slot.user_id=item.user_id
+            LEFT JOIN categories category ON category.id=slot.category_id
+              AND category.tenant_id=item.tenant_id AND category.user_id=item.user_id
             WHERE item.daily_list_id = $1 AND item.tenant_id = $2 AND item.user_id = $3
               AND p.tenant_id = $2 AND p.user_id = $3
             ORDER BY item.rank NULLS LAST, item.id
@@ -248,6 +261,10 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
         return DailyList(
             id=str(daily["id"]), local_date=daily["local_date"], status=str(daily["status"] or "generated").upper(),
             items=[self._paper(row, triage_state=row["triage_state"]) for row in rows],
+            available_at=daily["available_at"], expires_at=daily["expires_at"],
+            finalized_at=daily["finalized_at"], finalized_by=daily["finalized_by"],
+            can_select=daily["finalized_at"] is None and daily["expires_at"] is not None
+            and datetime.now(timezone.utc) < daily["expires_at"] and daily["status"] == "active",
         )
 
     async def get_pending_papers(self, tenant_id: str, user_id: str, cursor: str | None, page_size: int) -> PaperPage:

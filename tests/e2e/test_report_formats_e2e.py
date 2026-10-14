@@ -96,6 +96,19 @@ async def test_paper_can_hold_multiple_formats_sequentially(harness):
         )
     assert [row["pipeline_version"] for row in versions] == ["aspect_matrix_v1", "prose_summary_v1"]
 
+    headers = harness.auth_headers(user_id)
+    facets = await harness.core.get("/v1/reports/facets", headers=headers)
+    filtered = await harness.core.get(
+        "/v1/reports?pipeline_version=prose_summary_v1", headers=headers
+    )
+    assert facets.status_code == 200, facets.text
+    assert {item["pipeline_version"] for item in facets.json()["formats"]} == {
+        "prose_summary_v1", "aspect_matrix_v1"
+    }
+    assert filtered.status_code == 200, filtered.text
+    assert len(filtered.json()["items"]) == 1
+    assert filtered.json()["items"][0]["pipeline_version"] == "prose_summary_v1"
+
 
 @pytest.mark.asyncio
 async def test_format_list_returns_only_committed_formats_for_owned_paper(harness):

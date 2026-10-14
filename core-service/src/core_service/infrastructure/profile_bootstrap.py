@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import asyncpg
+from core_service.infrastructure.database_settings import CORE_PRIVILEGED_DATABASE_SERVER_SETTINGS
 
 from core_service.infrastructure.profile_seed import (
     _ensure_categories,
@@ -88,7 +89,12 @@ async def _run_from_cli(args: argparse.Namespace) -> None:
     authorized_owner_user_id = _required_uuid(
         os.getenv("OWNER_BOOTSTRAP_USER_ID", ""), "OWNER_BOOTSTRAP_USER_ID"
     )
-    pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2)
+    pool = await asyncpg.create_pool(
+        database_url,
+        min_size=1,
+        max_size=2,
+        server_settings=CORE_PRIVILEGED_DATABASE_SERVER_SETTINGS,
+    )
     try:
         result = await bootstrap_owner_profile(
             pool,

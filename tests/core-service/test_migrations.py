@@ -8,12 +8,12 @@ DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@cortex-t
 
 
 def test_required_tables_exist():
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = conn.cursor()
     cur.execute("""
         SELECT table_name 
         FROM information_schema.tables 
-        WHERE table_schema = 'public'
+        WHERE table_schema = 'cortex'
     """)
     tables = {row[0] for row in cur.fetchall()}
     
@@ -35,15 +35,15 @@ def test_required_tables_exist():
     missing = expected_tables - tables
     assert not missing, f"Missing required tables: {missing}"
     
-    # Check for Alembic table
+    # Pastikan riwayat migrasi berada pada namespace aplikasi.
     assert "alembic_version" in tables
 
 
 def test_v2_report_artifacts_have_rls_and_scope_index():
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = conn.cursor()
     cur.execute(
-        "SELECT relrowsecurity FROM pg_class WHERE oid = 'report_pipeline_artifacts'::regclass"
+        "SELECT relrowsecurity FROM pg_class WHERE oid = 'cortex.report_pipeline_artifacts'::regclass"
     )
     assert cur.fetchone()[0] is True
 
@@ -51,7 +51,7 @@ def test_v2_report_artifacts_have_rls_and_scope_index():
         """
         SELECT indexdef
         FROM pg_indexes
-        WHERE schemaname = 'public' AND tablename = 'report_pipeline_artifacts'
+        WHERE schemaname = 'cortex' AND tablename = 'report_pipeline_artifacts'
         """
     )
     index_definitions = " ".join(row[0] for row in cur.fetchall())
@@ -61,7 +61,7 @@ def test_v2_report_artifacts_have_rls_and_scope_index():
 
 
 def test_report_artifacts_support_generic_format_payload():
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = conn.cursor()
     cur.execute(
         """
@@ -84,7 +84,7 @@ def test_report_artifacts_support_generic_format_payload():
 
 
 def test_score_constraints_enforced():
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = conn.cursor()
     
     cur.execute("""
@@ -98,7 +98,7 @@ def test_score_constraints_enforced():
     assert has_score_check, "Score check constraint missing on ratings table"
 
 def test_unique_constraints_enforced():
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = conn.cursor()
     cur.execute("""
         SELECT conname
@@ -110,7 +110,7 @@ def test_unique_constraints_enforced():
     assert len(constraints) > 0, "Unique constraint missing on memberships"
 
 def test_required_enums_exist():
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     cur = conn.cursor()
     cur.execute("""
         SELECT typname 
@@ -128,7 +128,7 @@ def test_required_enums_exist():
     assert not missing, f"Missing required enums: {missing}"
 
 def test_invalid_insert_fails():
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(DB_URL, options="-c search_path=cortex,pg_catalog,public")
     conn.autocommit = True
     cur = conn.cursor()
     

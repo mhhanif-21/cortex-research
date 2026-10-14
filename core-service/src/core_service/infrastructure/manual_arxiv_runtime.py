@@ -27,6 +27,7 @@ from core_service.domain.job_queue_enqueue import enqueue_job
 from core_service.domain.report_format_settings import resolve_pipeline_version
 from core_service.infrastructure import translator as translator_module
 from core_service.infrastructure.manual_arxiv_versions import _live_version_history
+from core_service.infrastructure.paper_decision_persistence import persist_proxy_decision
 
 
 class ManualArxivExcludedError(ManualArxivError):
@@ -164,8 +165,18 @@ class AsyncpgManualArxivRepository:
                 used = await conn.fetchval("SELECT COALESCE(sum(units),0) FROM quota_usage_log WHERE tenant_id=$1 AND user_id=$2 AND provider='gemini' AND period_start=CURRENT_DATE", tenant, user)
                 deferred = int(used or 0) >= self._daily_limit
                 status, action = ("deferred", "defer") if deferred else ("processing", "accept")
-                await conn.execute("UPDATE papers SET status=$1::paper_status,updated_at=now(),version=version+1 WHERE id=$2 AND tenant_id=$3 AND user_id=$4", status, paper_id, tenant, user)
-                await self._record_decision_and_proxy_score(conn, tenant, user, paper_id, action, idempotency_key, correlation_id)
+                await conn.execute("UPDATE papers SET status=$1::paper_status,decision='selected',decision_actor='user',decided_at=now(),updated_at=now(),version=version+1 WHERE id=$2 AND tenant_id=$3 AND user_id=$4", status, paper_id, tenant, user)
+                await persist_proxy_decision(
+                    conn,
+                    tenant_id=tenant,
+                    user_id=user,
+                    paper_id=paper_id,
+                    action=action,
+                    mutation_id=idempotency_key,
+                    label_source="manual_arxiv",
+                    proxy_idempotency_key=idempotency_key,
+                    correlation_id=correlation_id,
+                )
                 await conn.execute("""INSERT INTO audit_log(id,tenant_id,user_id,event_type,entity_type,entity_id,reason,metadata,correlation_id) VALUES($1,$2,$3,'manual_arxiv_submitted','paper',$4,$5,$6::jsonb,$7)""", uuid4(), tenant, user, str(paper_id), action, json.dumps({"arxiv_id": metadata.identifier, "revision": metadata.revision}), correlation_id)
                 if deferred:
                     return ManualArxivResult(outcome="deferred", paper_id=paper_id, resolved_revision=metadata.revision, status="deferred")
@@ -183,27 +194,6 @@ class AsyncpgManualArxivRepository:
                 )
                 await conn.execute("INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units,correlation_id) VALUES($1,$2,$3,'manual-report-generation','gemini',CURRENT_DATE,1,$4)", uuid4(), tenant, user, correlation_id)
                 return ManualArxivResult(outcome="queued", paper_id=paper_id, job_id=row["job_id"], resolved_revision=metadata.revision, status="queued")
-
-    async def _record_decision_and_proxy_score(self, conn: Any, tenant: UUID, user: UUID, paper_id: UUID, action: str, idempotency_key: str, correlation_id: UUID) -> None:
-        """Mencatat keputusan manual, contoh latih, dan job skor proxy secara idempoten."""
-
-        decision_id = uuid4()
-        inserted = await conn.execute("""INSERT INTO triage_decisions(id,tenant_id,user_id,paper_id,action,interest_score,score_source,client_mutation_id) VALUES($1,$2,$3,$4,$5,NULL,'llm_proxy',$6) ON CONFLICT(user_id,client_mutation_id) DO NOTHING""", decision_id, tenant, user, paper_id, action, idempotency_key)
-        if not inserted.endswith("1"):
-            return
-        await conn.execute("""INSERT INTO training_examples(id,tenant_id,user_id,paper_revision_id,interest_score,label_source,label_definition_version,created_at,updated_at) VALUES($1,$2,$3,$4,NULL,'manual_arxiv','f134-t05',now(),now())""", uuid4(), tenant, user, str(paper_id))
-        await enqueue_job(
-            conn,
-            tenant_id=tenant,
-            user_id=user,
-            job_type="triage.proxy_interest_score",
-            business_key=f"triage-score:{decision_id}",
-            idempotency_key=idempotency_key,
-            payload_ref=json.dumps({"decision_id": str(decision_id), "score_range": [7, 10]}),
-            contract_version="1.0",
-            correlation_id=correlation_id,
-            conflict="nothing",
-        )
 
     async def _prepare_translation(self, abstract_en: str, precheck: Any, translator_version: str) -> _PresentationTranslation | None:
         """Menyiapkan terjemahan inline di luar transaksi, atau None bila cache valid."""

@@ -183,12 +183,6 @@ class DailyDiscoveryPublicationMixin:
                 ][:MAX_DAILY_OFFERS]
 
                 daily_list_id = uuid4()
-                await connection.execute(
-                    """INSERT INTO daily_lists(id,tenant_id,user_id,local_date,status)
-                       VALUES($1,$2,$3,$4,$5)""",
-                    daily_list_id, job.tenant_id, job.user_id, local_date,
-                    "active" if selected else "empty_success",
-                )
                 translated_map: dict[str, tuple[str | None, str]] = {}
                 try:
                     from compute_worker.domain.translation import TranslationBatchItem
@@ -228,6 +222,14 @@ class DailyDiscoveryPublicationMixin:
                         daily_list_id, exc,
                     )
 
+                available_at = datetime.now(timezone.utc)
+                expires_at = available_at + timedelta(hours=24)
+                await connection.execute(
+                    """INSERT INTO daily_lists(id,tenant_id,user_id,local_date,status,available_at,expires_at)
+                       VALUES($1,$2,$3,$4,$5,$6,$7)""",
+                    daily_list_id, job.tenant_id, job.user_id, local_date,
+                    "active" if selected else "empty_success", available_at, expires_at,
+                )
                 item_rows: list[tuple] = []
                 audit_rows: list[tuple] = []
                 for rank, candidate in enumerate(selected, start=1):
@@ -317,7 +319,7 @@ class DailyDiscoveryPublicationMixin:
                     correlation_id=job.correlation_id,
                     conflict="reschedule",
                 )
-                inactivity_utc = tomorrow_fetch_utc - timedelta(minutes=15)
+                inactivity_utc = expires_at
                 await enqueue_job(
                     connection,
                     tenant_id=job.tenant_id,

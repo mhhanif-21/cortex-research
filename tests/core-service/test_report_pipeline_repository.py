@@ -20,7 +20,7 @@ from core_service.domain.report_pipeline_repository import (
 async def test_v2_submission_is_version_scoped_idempotent_and_pollable(empty_db):
     del empty_db
     tenant_id, user_id, paper_id, correlation_id = (uuid4() for _ in range(4))
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], server_settings={"search_path": "cortex,pg_catalog,public"})
     try:
         async with pool.acquire() as conn:
             now = datetime.now(timezone.utc)
@@ -83,7 +83,7 @@ async def test_v2_submission_is_version_scoped_idempotent_and_pollable(empty_db)
 async def test_format_submission_is_allowed_after_a_committed_report(empty_db):
     del empty_db
     tenant_id, user_id, paper_id, correlation_id = (uuid4() for _ in range(4))
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], server_settings={"search_path": "cortex,pg_catalog,public"})
     try:
         async with pool.acquire() as conn:
             now = datetime.now(timezone.utc)
@@ -121,7 +121,7 @@ async def test_format_submission_is_allowed_after_a_committed_report(empty_db):
 async def test_submission_without_version_uses_settings_default(empty_db):
     del empty_db
     tenant_id, user_id, paper_id, correlation_id = (uuid4() for _ in range(4))
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], server_settings={"search_path": "cortex,pg_catalog,public"})
     try:
         async with pool.acquire() as conn:
             now = datetime.now(timezone.utc)
@@ -170,7 +170,7 @@ async def test_submission_without_version_uses_settings_default(empty_db):
 async def test_format_report_read_returns_label_without_rendered_html(empty_db):
     del empty_db
     tenant_id, user_id, paper_id = (uuid4() for _ in range(3))
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], server_settings={"search_path": "cortex,pg_catalog,public"})
     try:
         report_id = uuid4()
         job_id = uuid4()
@@ -237,7 +237,7 @@ async def test_format_report_read_returns_label_without_rendered_html(empty_db):
 async def test_v2_report_list_is_keyset_paginated_and_scope_filtered(empty_db):
     del empty_db
     tenant_id, user_id, other_user, paper_id = (uuid4() for _ in range(4))
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], server_settings={"search_path": "cortex,pg_catalog,public"})
     try:
         async with pool.acquire() as conn:
             for index, owner_id in enumerate((user_id, user_id, other_user)):

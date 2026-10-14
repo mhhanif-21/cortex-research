@@ -8,6 +8,8 @@ from uuid import UUID
 
 from contracts.api.v1.report_pipeline import (
     ReportArtifactRead,
+    ReportFacets,
+    ReportFacetFormat,
     ReportFormatItem,
     ReportFormats,
     ReportListItem,
@@ -175,6 +177,7 @@ class ReportAsyncpgReadMixin:
         category: str | None = None, relevance_tag: str | None = None, status: str | None = None,
         generated_from: datetime | None = None,
         generated_to: datetime | None = None,
+        pipeline_version: str | None = None,
     ) -> ReportPage:
         """Mendaftar laporan pengguna dengan filter dan paginasi."""
         cursor_value = decode_report_cursor(cursor)
@@ -230,6 +233,8 @@ class ReportAsyncpgReadMixin:
             query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='category' AND ct.tag_code=${len(args)+1})\n"; args.append(category)
         if relevance_tag:
             query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='relevance' AND ct.tag_code=${len(args)+1})\n"; args.append(relevance_tag)
+        if pipeline_version:
+            query += f" AND r.pipeline_version=${len(args)+1}\n"; args.append(pipeline_version)
         if min_rating is not None:
             query += f" AND EXISTS (SELECT 1 FROM ratings rt WHERE rt.report_id=r.id AND rt.user_id=$2 AND rt.score >= ${len(args)+1})\n"; args.append(min_rating)
         if generated_from is not None:
@@ -272,3 +277,43 @@ class ReportAsyncpgReadMixin:
             last = selected[-1]
             next_cursor = encode_report_cursor(last["generated_at"], last["id"])
         return ReportPage(items=items, next_cursor=next_cursor)
+
+    async def list_facets(self, *, tenant_id: str, user_id: str) -> ReportFacets:
+        """Mendaftar seluruh kategori dan format nyata dalam pustaka pemanggil."""
+        tenant_uuid, user_uuid = UUID(tenant_id), UUID(user_id)
+        async with self._pool.acquire() as conn:
+            categories = await conn.fetch(
+                """
+                SELECT DISTINCT ct.tag_code
+                FROM report_contribution_tags ct
+                JOIN reports r ON r.id = ct.report_id
+                  AND r.tenant_id = ct.tenant_id AND r.user_id = ct.user_id
+                WHERE ct.tenant_id = $1 AND ct.user_id = $2
+                  AND ct.dimension = 'category'
+                  AND r.deleted_at IS NULL AND r.status = 'report_ready'
+                  AND r.pipeline_version = ANY($3::text[])
+                ORDER BY ct.tag_code
+                """,
+                tenant_uuid, user_uuid, list(SUPPORTED_PIPELINE_VERSIONS),
+            )
+            versions = await conn.fetch(
+                """
+                SELECT DISTINCT pipeline_version
+                FROM reports
+                WHERE tenant_id = $1 AND user_id = $2 AND deleted_at IS NULL
+                  AND status = 'report_ready'
+                  AND pipeline_version = ANY($3::text[])
+                ORDER BY pipeline_version
+                """,
+                tenant_uuid, user_uuid, list(SUPPORTED_PIPELINE_VERSIONS),
+            )
+        return ReportFacets(
+            categories=[str(row["tag_code"]) for row in categories],
+            formats=[
+                ReportFacetFormat(
+                    pipeline_version=str(row["pipeline_version"]),
+                    format_label=format_label(str(row["pipeline_version"])),
+                )
+                for row in versions
+            ],
+        )

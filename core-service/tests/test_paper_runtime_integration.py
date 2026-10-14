@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
 import asyncpg
+from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
 import pytest
 import pytest_asyncio
 
@@ -23,7 +24,10 @@ from core_service.infrastructure.supabase_runtime import (
 @pytest_asyncio.fixture
 async def database_pool() -> AsyncIterator[asyncpg.Pool]:
     """Use a migrated PostgreSQL instance; no in-memory persistence is involved."""
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=4)
+    pool = await asyncpg.create_pool(
+        os.environ["DATABASE_URL"], min_size=1, max_size=4,
+        server_settings=TEST_DATABASE_SERVER_SETTINGS,
+    )
     try:
         await pool.execute(
             "TRUNCATE TABLE exclusions, daily_list_items, daily_lists, papers RESTART IDENTITY CASCADE"

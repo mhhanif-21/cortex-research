@@ -29,6 +29,7 @@ import fakes  # noqa: E402
 from compute_worker.app import app as worker_app  # noqa: E402
 from compute_worker.app import get_db_pool as worker_get_db_pool  # noqa: E402
 from compute_worker.app import get_job_router as worker_get_job_router  # noqa: E402
+from compute_worker.repository.database_pool import create_worker_pool  # noqa: E402
 from compute_worker.domain.router import JobRouter  # noqa: E402
 from compute_worker.integration.v2_normalized_paper_loader import (  # noqa: E402
     AsyncpgV2NormalizedPaperLoader,
@@ -77,7 +78,9 @@ _CORE_CAPABILITIES = (
 
 
 def _truncate() -> None:
-    conn = psycopg2.connect(DB_URL)
+    conn = psycopg2.connect(
+        DB_URL, options="-c search_path=cortex,pg_catalog,public"
+    )
     conn.autocommit = True
     cur = conn.cursor()
     cur.execute(
@@ -85,8 +88,8 @@ def _truncate() -> None:
         DO $$ DECLARE
             r RECORD;
         BEGIN
-            FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename != 'alembic_version') LOOP
-                EXECUTE 'TRUNCATE TABLE public.' || quote_ident(r.tablename) || ' CASCADE';
+            FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'cortex' AND tablename != 'alembic_version') LOOP
+                EXECUTE format('TRUNCATE TABLE cortex.%I CASCADE', r.tablename);
             END LOOP;
         END $$;
         """
@@ -101,7 +104,9 @@ def run_migrations():
 
     for _ in range(30):
         try:
-            psycopg2.connect(DB_URL).close()
+            psycopg2.connect(
+                DB_URL, options="-c search_path=cortex,pg_catalog,public"
+            ).close()
             break
         except Exception:
             time.sleep(1)
@@ -214,6 +219,8 @@ class Harness:
     def __init__(
         self,
         pool,
+        api_pool,
+        worker_pool,
         core_client: AsyncClient,
         worker_client: AsyncClient,
         stage_transport: fakes.FakeStageTransport,
@@ -222,6 +229,8 @@ class Harness:
         router: JobRouter,
     ) -> None:
         self.pool = pool
+        self.api_pool = api_pool
+        self.worker_pool = worker_pool
         self.core = core_client
         self.worker = worker_client
         self.stage_transport = stage_transport
@@ -263,11 +272,11 @@ class Harness:
     def set_arxiv_adapter(self, adapter: fakes.FakeArxivMetadataAdapter) -> None:
         set_manual_arxiv_service(
             ManualArxivService(
-                AsyncpgManualArxivRepository(self.pool, int(MANUAL_QUOTA)), adapter
+                AsyncpgManualArxivRepository(self.api_pool, int(MANUAL_QUOTA)), adapter
             )
         )
         set_custom_search_service(
-            CustomSearchService(AsyncpgCustomSearchRepository(self.pool), adapter)
+            CustomSearchService(AsyncpgCustomSearchRepository(self.api_pool), adapter)
         )
 
 
@@ -278,26 +287,31 @@ async def harness(run_migrations, monkeypatch):
     _truncate()
     _set_core_env(monkeypatch)
     _set_worker_env(monkeypatch)
-    pool = await configure_core_runtime_from_environment()
-    assert pool is not None, "core runtime pool must be created in test mode"
+    pool = await asyncpg.create_pool(
+        DB_URL,
+        server_settings={"search_path": "cortex,pg_catalog,public"},
+    )
+    api_pool = await configure_core_runtime_from_environment()
+    assert api_pool is not None, "core runtime pool must be created in test mode"
+    worker_pool = await create_worker_pool(DB_URL)
 
     adapter = fakes.FakeArxivMetadataAdapter()
     set_manual_arxiv_service(
-        ManualArxivService(AsyncpgManualArxivRepository(pool, int(MANUAL_QUOTA)), adapter)
+        ManualArxivService(AsyncpgManualArxivRepository(api_pool, int(MANUAL_QUOTA)), adapter)
     )
     set_custom_search_service(
-        CustomSearchService(AsyncpgCustomSearchRepository(pool), adapter)
+        CustomSearchService(AsyncpgCustomSearchRepository(api_pool), adapter)
     )
 
     stage_transport = fakes.FakeStageTransport()
     discovery_adapter = fakes.FakeArxivDiscoveryAdapter()
     inactivity_selector = fakes.FakeInactivitySelector()
     router = _build_worker_router(
-        pool, stage_transport, discovery_adapter, inactivity_selector
+        worker_pool, stage_transport, discovery_adapter, inactivity_selector
     )
 
     async def _pool_override():
-        return pool
+        return worker_pool
 
     worker_app.dependency_overrides[worker_get_db_pool] = _pool_override
     worker_app.dependency_overrides[worker_get_job_router] = lambda: router
@@ -311,6 +325,8 @@ async def harness(run_migrations, monkeypatch):
     try:
         yield Harness(
             pool,
+            api_pool,
+            worker_pool,
             core_client,
             worker_client,
             stage_transport,
@@ -324,3 +340,5 @@ async def harness(run_migrations, monkeypatch):
         worker_app.dependency_overrides.clear()
         reset_core_runtime()
         await pool.close()
+        await api_pool.close()
+        await worker_pool.close()

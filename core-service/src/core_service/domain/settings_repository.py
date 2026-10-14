@@ -3,6 +3,7 @@
 from typing import Optional
 from abc import ABC, abstractmethod
 from contracts.api.v1 import UserSettings, UserSettingsPatch
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 
 class ConflictError(Exception):
     """Kesalahan konflik versi pada penyimpanan pengaturan."""
@@ -26,10 +27,13 @@ _settings_repo: Optional[SettingsRepository] = None
 def set_settings_repo(repo: Optional[SettingsRepository]) -> None:
     """Menetapkan repository pengaturan yang aktif."""
     global _settings_repo
+    if set_runtime_binding("settings_repo", repo):
+        return
     _settings_repo = repo
 
 def get_settings_repo() -> SettingsRepository:
     """Mengambil repository pengaturan yang aktif."""
-    if not _settings_repo:
+    repository = get_runtime_binding("settings_repo", _settings_repo)
+    if not repository:
         raise RuntimeError("SettingsRepository not configured")
-    return _settings_repo
+    return repository

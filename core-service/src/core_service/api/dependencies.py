@@ -10,6 +10,11 @@ from contracts.context import RequestContext
 from contracts.auth import MembershipStatus, Principal, Role, TenantScope
 from contracts.errors import ErrorCode
 from core_service.middleware.errors import ApplicationError
+from core_service.infrastructure.runtime_bindings import (
+    get_runtime_binding,
+    runtime_binding_configured,
+    set_runtime_binding,
+)
 
 import jwt
 
@@ -118,9 +123,13 @@ _membership_repo: Optional[MembershipRepository] = None
 def set_auth_deps(
     verifier: Optional[TokenVerifier], repo: Optional[MembershipRepository]
 ) -> None:
-    """Mengikat verifier token dan repository keanggotaan ke dependency global."""
+    """Mengikat verifier dan membership ke runtime aplikasi atau DI lokal."""
 
     global _token_verifier, _membership_repo
+    captured = set_runtime_binding("token_verifier", verifier)
+    set_runtime_binding("membership_repo", repo)
+    if captured:
+        return
     _token_verifier = verifier
     _membership_repo = repo
 
@@ -128,7 +137,9 @@ def set_auth_deps(
 def auth_deps_configured() -> bool:
     """Return whether authentication has been explicitly bound by the runtime."""
 
-    return _token_verifier is not None and _membership_repo is not None
+    return runtime_binding_configured("token_verifier", _token_verifier) and runtime_binding_configured(
+        "membership_repo", _membership_repo
+    )
 
 async def get_request_context(
     request: Request,
@@ -155,9 +166,10 @@ async def get_request_context(
     token = token_parts[1].strip()
     
     try:
-        if not _token_verifier:
+        token_verifier = get_runtime_binding("token_verifier", _token_verifier)
+        if not token_verifier:
             raise RuntimeError("TokenVerifier not configured")
-        user_id = _token_verifier.verify(token)
+        user_id = token_verifier.verify(token)
     except InvalidTokenError:
         raise ApplicationError(
             status_code=401,
@@ -165,10 +177,11 @@ async def get_request_context(
             message="Invalid token"
         )
         
-    if not _membership_repo:
+    membership_repo = get_runtime_binding("membership_repo", _membership_repo)
+    if not membership_repo:
         raise RuntimeError("MembershipRepository not configured")
         
-    principal = _membership_repo.get_principal(user_id)
+    principal = membership_repo.get_principal(user_id)
     if inspect.isawaitable(principal):
         principal = await principal
     

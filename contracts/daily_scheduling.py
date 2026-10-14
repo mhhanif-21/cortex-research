@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 DEFAULT_TIMEZONE = "Asia/Jakarta"
 DEFAULT_FETCH_TIME = time(6, 0)
 DEFAULT_REMINDER_TIME = time(20, 0)
-INACTIVITY_LEAD_MINUTES = 15
+INACTIVITY_EXPIRY_HOURS = 24
 
 
 def resolve_user_timezone(tz_name: str | None) -> ZoneInfo:
@@ -44,16 +44,16 @@ def calculate_next_schedule_times(
     current_local = current_utc.astimezone(tz)
     today_local_date = current_local.date()
 
-    # 1. inactivity_autonomous_generation: dijalankan 15 menit sebelum fetch_time.
+    # Inactivity mengambil alih daftar sebelumnya tepat saat masa pemilihan berakhir.
     fetch_dt_today = datetime.combine(today_local_date, fetch_time, tzinfo=tz)
-    inactivity_dt_today = fetch_dt_today - timedelta(minutes=INACTIVITY_LEAD_MINUTES)
-    if inactivity_dt_today <= current_local:
-        inactivity_target_date = today_local_date + timedelta(days=1)
-        fetch_dt_target = datetime.combine(inactivity_target_date, fetch_time, tzinfo=tz)
-        inactivity_target_dt = fetch_dt_target - timedelta(minutes=INACTIVITY_LEAD_MINUTES)
+    if fetch_dt_today <= current_local:
+        fetch_target_date = today_local_date + timedelta(days=1)
+        fetch_dt_target = datetime.combine(fetch_target_date, fetch_time, tzinfo=tz)
     else:
-        inactivity_target_date = today_local_date
-        inactivity_target_dt = inactivity_dt_today
+        fetch_target_date = today_local_date
+        fetch_dt_target = fetch_dt_today
+    inactivity_target_date = fetch_target_date
+    inactivity_target_dt = fetch_dt_target
 
     # 2. daily_fetch: dijalankan tepat pada fetch_time.
     if fetch_dt_today <= current_local:
@@ -92,7 +92,7 @@ __all__ = [
     "DEFAULT_FETCH_TIME",
     "DEFAULT_REMINDER_TIME",
     "DEFAULT_TIMEZONE",
-    "INACTIVITY_LEAD_MINUTES",
+    "INACTIVITY_EXPIRY_HOURS",
     "calculate_next_schedule_times",
     "resolve_user_timezone",
 ]

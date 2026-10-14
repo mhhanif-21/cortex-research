@@ -30,6 +30,7 @@ from core_service.infrastructure.daily_list_generation_runtime import AsyncpgDai
 from core_service.domain.triage_service import PersistentTriageService, set_triage_service
 from core_service.infrastructure.paper_runtime import AsyncpgPaperRepository
 from core_service.infrastructure.dashboard_runtime import AsyncpgDashboardRepository, set_dashboard_repo
+from core_service.infrastructure.database_settings import CORE_DATABASE_SERVER_SETTINGS
 from core_service.infrastructure.triage_runtime import AsyncpgTriageRepository
 from core_service.infrastructure.settings_runtime import AsyncpgSettingsRepository
 from core_service.infrastructure.configuration_runtime import (
@@ -119,7 +120,10 @@ def enabled_core_capabilities() -> frozenset[str]:
     return frozenset(part.strip().lower() for part in raw.split(",") if part.strip())
 
 
-def validate_core_runtime_configuration() -> None:
+def validate_core_runtime_configuration(
+    runtime_mode: str | None = None,
+    capabilities: frozenset[str] | None = None,
+) -> None:
     """Reject non-production Core adapter selection before startup opens resources.
 
     ``CORE_REPOSITORY_BINDING`` is an adapter identifier, never a connection
@@ -127,7 +131,7 @@ def validate_core_runtime_configuration() -> None:
     Supabase/PostgreSQL adapters behind this fail-closed boundary.
     """
 
-    mode = _runtime_mode()
+    mode = runtime_mode or _runtime_mode()
     try:
         validate_production_binding(
             runtime_mode=mode,
@@ -144,7 +148,7 @@ def validate_core_runtime_configuration() -> None:
     if mode != "production":
         return
 
-    capabilities = enabled_core_capabilities()
+    capabilities = capabilities if capabilities is not None else enabled_core_capabilities()
     if not capabilities:
         raise RuntimeConfigurationError("CORE_ENABLED_CAPABILITIES must explicitly enable durable capabilities")
     unknown = capabilities.difference(_DURABLE_CAPABILITY_BINDINGS)
@@ -172,7 +176,10 @@ def validate_core_runtime_configuration() -> None:
         raise RuntimeConfigurationError("CORE_PROVIDER_MODE must be disabled when no provider capability is enabled")
 
 
-async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
+async def configure_core_runtime_from_environment(
+    runtime_mode: str | None = None,
+    capabilities: frozenset[str] | None = None,
+) -> asyncpg.Pool | None:
     """Bind Core auth and report persistence when DATABASE_URL is configured.
 
     A test that injects auth dependencies owns its in-process composition and
@@ -181,8 +188,9 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
     token expiry.
     """
 
-    mode = _runtime_mode()
-    validate_core_runtime_configuration()
+    mode = runtime_mode or _runtime_mode()
+    capabilities = capabilities if capabilities is not None else enabled_core_capabilities()
+    validate_core_runtime_configuration(mode, capabilities)
     if auth_deps_configured():
         return None
 
@@ -219,24 +227,29 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
         in {"1", "true", "yes"},
     )
 
-    pool = await asyncpg.create_pool(database_url, min_size=1, max_size=3)
-    if "papers" in enabled_core_capabilities():
+    pool = await asyncpg.create_pool(
+        database_url,
+        min_size=1,
+        max_size=3,
+        server_settings=CORE_DATABASE_SERVER_SETTINGS,
+    )
+    if "papers" in capabilities:
         set_paper_read_repo(AsyncpgPaperRepository(pool))
         set_dashboard_repo(AsyncpgDashboardRepository(pool))
         set_daily_list_generation_repo(AsyncpgDailyListGenerationRepository(pool))
-    if "triage" in enabled_core_capabilities():
+    if "triage" in capabilities:
         triage_repository = AsyncpgTriageRepository(pool, _required_setting("UNDO_SECRET_KEY"))
         set_triage_service(PersistentTriageService(triage_repository, uuid4))
-    if "library" in enabled_core_capabilities():
+    if "library" in capabilities:
         asset_gateway = SupabasePrivateAssetGateway.from_environment() if mode == "production" else None
         set_report_pipeline_repo(AsyncpgReportPipelineRepository(pool, asset_gateway=asset_gateway))
         set_notification_repo(AsyncpgNotificationRepository(pool))
-    if "settings" in enabled_core_capabilities():
+    if "settings" in capabilities:
         set_settings_repo(AsyncpgSettingsRepository(pool))
         set_configuration_repo(AsyncpgConfigurationRepository(pool))
-    if "model-routes" in enabled_core_capabilities():
+    if "model-routes" in capabilities:
         set_model_route_repo(AsyncpgModelRouteRepository(pool))
-    if "personalization-models" in enabled_core_capabilities():
+    if "personalization-models" in capabilities:
         from core_service.infrastructure.onnx_model_runtime import (
             AsyncpgModelArtifactRepository,
             PersonalizationModelService,
@@ -249,7 +262,7 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
         set_personalization_model_service(
             PersonalizationModelService(AsyncpgModelArtifactRepository(pool), SupabasePrivateModelStorage.from_environment())
         )
-    if "manual-arxiv" in enabled_core_capabilities():
+    if "manual-arxiv" in capabilities:
         raw_limit = os.getenv("MANUAL_REPORT_DAILY_QUOTA", "").strip()
         if not raw_limit:
             raise RuntimeConfigurationError("MANUAL_REPORT_DAILY_QUOTA is required for manual-arxiv")
@@ -259,7 +272,7 @@ async def configure_core_runtime_from_environment() -> asyncpg.Pool | None:
         except ValueError as exc:
             raise RuntimeConfigurationError("MANUAL_REPORT_DAILY_QUOTA must be an integer from 1 to 100") from exc
         set_manual_arxiv_service(ManualArxivService(repository, ArxivLiveMetadataAdapter()))
-    if "custom-search" in enabled_core_capabilities():
+    if "custom-search" in capabilities:
         from core_service.infrastructure.custom_search_runtime import AsyncpgCustomSearchRepository, CustomSearchService
         from core_service.api.custom_search import set_custom_search_service
         set_custom_search_service(

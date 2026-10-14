@@ -39,10 +39,10 @@ def test_calculate_next_schedule_times_before_fetch_time():
         now_utc=now_utc,
     )
 
-    # inactivity: 05:45 WIB today (2026-09-14)
+    # Inactivity mengambil alih daftar kemarin saat tenggat 06:00 WIB.
     inact_dt, inact_date = schedules["inactivity_autonomous_generation"]
     assert inact_date == date(2026, 9, 14)
-    expected_inact_utc = datetime(2026, 9, 13, 22, 45, 0, tzinfo=timezone.utc)
+    expected_inact_utc = datetime(2026, 9, 13, 23, 0, 0, tzinfo=timezone.utc)
     assert inact_dt == expected_inact_utc
 
     # daily_fetch: 06:00 WIB today (2026-09-14)
@@ -75,7 +75,7 @@ def test_calculate_next_schedule_times_after_fetch_time_before_reminder():
     # Inactivity and fetch for today have passed -> target tomorrow (2026-09-15)
     inact_dt, inact_date = schedules["inactivity_autonomous_generation"]
     assert inact_date == date(2026, 9, 15)
-    expected_inact_utc = datetime(2026, 9, 14, 22, 45, 0, tzinfo=timezone.utc)
+    expected_inact_utc = datetime(2026, 9, 14, 23, 0, 0, tzinfo=timezone.utc)
     assert inact_dt == expected_inact_utc
 
     fetch_dt, fetch_date = schedules["daily_fetch"]
@@ -198,7 +198,8 @@ async def test_sync_user_schedules_triggers_catchup_for_expired_daily_list():
     catchup_insert = conn.executed_inserts[-1]
     # args enqueue kanonik: [job_id, tenant, user, job_type, business_key, idempotency,
     #                        payload_ref, contract_version, priority, next_attempt_at, correlation]
-    assert catchup_insert[4] == f"inactivity_autonomous_generation:{yesterday.isoformat()}"
-    assert catchup_insert[6] == f"postgres://inactivity_autonomous_generation/{yesterday.isoformat()}"
+    scheduled = yesterday + timedelta(days=1)
+    assert catchup_insert[4] == f"inactivity_autonomous_generation:{scheduled.isoformat()}"
+    assert catchup_insert[6] == f"postgres://inactivity_autonomous_generation/{scheduled.isoformat()}"
     assert catchup_insert[9] == now_utc  # next_attempt_at is immediate!
 

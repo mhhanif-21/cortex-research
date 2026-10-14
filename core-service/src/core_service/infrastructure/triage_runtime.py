@@ -150,6 +150,8 @@ class AsyncpgTriageRepository:
                         quota_deferred = True
                 score, source = self._score(request, training_help)
                 status = {"accept": "accepted", "reject": "rejected", "defer": "deferred"}[action]
+                decision = {"accept": "selected", "reject": "rejected", "defer": "undecided"}[action]
+                decision_actor = "unknown" if action == "defer" else "user"
                 item = await conn.fetchrow(
                     "SELECT id FROM daily_list_items WHERE paper_id=$1 AND tenant_id=$2 AND user_id=$3 ORDER BY created_at DESC LIMIT 1",
                     paper, tenant, user,
@@ -158,15 +160,15 @@ class AsyncpgTriageRepository:
                 decision_id = uuid4()
                 version = int(current["version"]) + 1
                 await conn.execute(
-                    "UPDATE papers SET status=$1::paper_status, version=$2, updated_at=$3 WHERE id=$4 AND tenant_id=$5 AND user_id=$6",
-                    status, version, now, paper, tenant, user,
+                    "UPDATE papers SET status=$1::paper_status, decision=$2, decision_actor=$3, decided_at=$4, version=$5, updated_at=$4 WHERE id=$6 AND tenant_id=$7 AND user_id=$8",
+                    status, decision, decision_actor, now, version, paper, tenant, user,
                 )
                 if daily_list_item_id is not None:
                     # Sinkronkan status item harian agar pengingat dan seleksi otonom
                     # tidak lagi menghitung paper yang sudah ditriase.
                     await conn.execute(
-                        "UPDATE daily_list_items SET triage_state=$1, updated_at=$2, version=version+1 WHERE id=$3 AND tenant_id=$4 AND user_id=$5",
-                        status, now, daily_list_item_id, tenant, user,
+                        "UPDATE daily_list_items SET triage_state=$1, decision=$2, decision_actor=$3, decided_at=$4, updated_at=$4, version=version+1 WHERE id=$5 AND tenant_id=$6 AND user_id=$7",
+                        status, decision, decision_actor, now, daily_list_item_id, tenant, user,
                     )
                 await conn.execute(
                     """INSERT INTO triage_decisions (id, tenant_id, user_id, paper_id, daily_list_item_id, action, interest_score, score_source, client_mutation_id, created_at, updated_at, version)
@@ -240,12 +242,12 @@ class AsyncpgTriageRepository:
                 decision = await conn.fetchrow("SELECT action, daily_list_item_id FROM triage_decisions WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND paper_id=$4 FOR UPDATE", decision_id, tenant, user, paper)
                 if decision is None:
                     raise TriageUndoError("triage decision not found")
-                updated = await conn.execute("UPDATE papers SET status='pending_triage', version=version+1, updated_at=$1 WHERE id=$2 AND tenant_id=$3 AND user_id=$4 AND status IN ('accepted','deferred','rejected')", now, paper, tenant, user)
+                updated = await conn.execute("UPDATE papers SET status='pending_triage', decision='undecided', decision_actor='unknown', decided_at=NULL, version=version+1, updated_at=$1 WHERE id=$2 AND tenant_id=$3 AND user_id=$4 AND status IN ('accepted','deferred','rejected')", now, paper, tenant, user)
                 if updated.endswith("0"):
                     raise TriageConflictError("paper cannot be undone")
                 if decision["daily_list_item_id"] is not None:
                     # Kembalikan item harian ke keadaan ditawarkan setelah undo.
-                    await conn.execute("UPDATE daily_list_items SET triage_state='offered', updated_at=$1, version=version+1 WHERE id=$2 AND tenant_id=$3 AND user_id=$4", now, decision["daily_list_item_id"], tenant, user)
+                    await conn.execute("UPDATE daily_list_items SET triage_state='offered', decision='undecided', decision_actor='unknown', decided_at=NULL, updated_at=$1, version=version+1 WHERE id=$2 AND tenant_id=$3 AND user_id=$4", now, decision["daily_list_item_id"], tenant, user)
                 if str(decision["action"]) == "reject":
                     await conn.execute("DELETE FROM exclusions WHERE tenant_id=$1 AND user_id=$2 AND paper_id=$3", tenant, user, paper)
                 await conn.execute("INSERT INTO audit_log (id,tenant_id,user_id,event_type,entity_type,entity_id,correlation_id,created_at,updated_at) VALUES ($1,$2,$3,'triage_undone','paper',$4,$5,$6,$6)", uuid4(), tenant, user, str(paper), correlation_id, now)

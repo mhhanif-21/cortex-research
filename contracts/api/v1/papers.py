@@ -22,10 +22,16 @@ class Paper(BaseModel):
     active_job_id: Optional[str] = None
     report_id: Optional[str] = None
     next_attempt_at: Optional[datetime] = None
+    decision: Literal["undecided", "selected", "rejected", "skipped"] = "undecided"
+    decision_actor: Literal["user", "llm", "unknown"] = "unknown"
+    decided_at: Optional[datetime] = None
+    report_status: Optional[str] = None
+    category_name: Optional[str] = None
 
 class PaperPage(BaseModel):
     """Halaman hasil paginasi daftar paper beserta kursor berikutnya."""
     items: List[Paper]
+
     next_cursor: Optional[str] = None
 
 class DailyList(BaseModel):
@@ -34,6 +40,11 @@ class DailyList(BaseModel):
     local_date: date
     status: str
     items: List[Paper]
+    available_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
+    finalized_at: Optional[datetime] = None
+    finalized_by: Optional[Literal["user", "llm"]] = None
+    can_select: bool = False
 
 class TriageRequest(BaseModel):
     """Permintaan triage paper beserta aksi dan skor minatnya."""

@@ -13,6 +13,35 @@ from .base import ApiContractModel, CONTRACT_VERSION
 from .report_pipeline import PipelineVersion
 
 
+def _validate_submission_reference(value: str) -> str:
+    """Memvalidasi referensi submission dengan format identifier atau URL ketat."""
+
+    normalized = value.strip()
+    is_identifier = re.fullmatch(r"\d{4}\.\d{4,5}(?:v\d+)?", normalized) is not None
+    is_url = re.fullmatch(
+        r"https://arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?",
+        normalized,
+    ) is not None
+    if not normalized or not (is_identifier or is_url):
+        raise ValueError("arxiv_input must be an Arxiv identifier or https://arxiv.org URL")
+    return normalized
+
+
+def _validate_manual_reference(value: str) -> str:
+    """Membersihkan dan memvalidasi referensi untuk request dan preview manual."""
+
+    normalized = value.strip()
+    if "?" in normalized:
+        normalized = normalized.split("?", 1)[0]
+    if "#" in normalized:
+        normalized = normalized.split("#", 1)[0]
+    normalized = normalized.rstrip("/")
+    match = re.search(r"(\d{4}\.\d{4,5})(?:v(\d+))?", normalized)
+    if not normalized or match is None:
+        raise ValueError("arxiv_input must be an Arxiv identifier or https://arxiv.org URL")
+    return normalized
+
+
 class ManualArxivSubmission(ApiContractModel):
     """Command pengajuan Arxiv manual sebelum resolusi metadata dan antrean."""
 
@@ -27,15 +56,7 @@ class ManualArxivSubmission(ApiContractModel):
     @classmethod
     def require_arxiv_identifier_or_url(cls, value: str) -> str:
         """Memvalidasi dan membersihkan identifier atau url arxiv pada pengajuan."""
-        normalized = value.strip()
-        is_identifier = re.fullmatch(r"\d{4}\.\d{4,5}(?:v\d+)?", normalized) is not None
-        is_url = re.fullmatch(
-            r"https://arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?",
-            normalized,
-        ) is not None
-        if not normalized or not (is_identifier or is_url):
-            raise ValueError("arxiv_input must be an Arxiv identifier or https://arxiv.org URL")
-        return normalized
+        return _validate_submission_reference(value)
 
 
 class ManualArxivRequest(ApiContractModel):
@@ -50,16 +71,7 @@ class ManualArxivRequest(ApiContractModel):
     @classmethod
     def require_arxiv_identifier_or_url(cls, value: str) -> str:
         """Memvalidasi dan membersihkan identifier atau url arxiv pada permintaan."""
-        normalized = value.strip()
-        if "?" in normalized:
-            normalized = normalized.split("?", 1)[0]
-        if "#" in normalized:
-            normalized = normalized.split("#", 1)[0]
-        normalized = normalized.rstrip("/")
-        match = re.search(r"(\d{4}\.\d{4,5})(?:v(\d+))?", normalized)
-        if not normalized or match is None:
-            raise ValueError("arxiv_input must be an Arxiv identifier or https://arxiv.org URL")
-        return normalized
+        return _validate_manual_reference(value)
 
 
 class ManualArxivPreviewRequest(ApiContractModel):
@@ -73,16 +85,7 @@ class ManualArxivPreviewRequest(ApiContractModel):
     @classmethod
     def require_arxiv_identifier_or_url(cls, value: str) -> str:
         """Memvalidasi dan membersihkan identifier atau url arxiv pada pratinjau."""
-        normalized = value.strip()
-        if "?" in normalized:
-            normalized = normalized.split("?", 1)[0]
-        if "#" in normalized:
-            normalized = normalized.split("#", 1)[0]
-        normalized = normalized.rstrip("/")
-        match = re.search(r"(\d{4}\.\d{4,5})(?:v(\d+))?", normalized)
-        if not normalized or match is None:
-            raise ValueError("arxiv_input must be an Arxiv identifier or https://arxiv.org URL")
-        return normalized
+        return _validate_manual_reference(value)
 
 
 class ManualArxivVersionOption(ApiContractModel):

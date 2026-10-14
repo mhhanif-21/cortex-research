@@ -7,7 +7,7 @@ kanonik. Perhitungan jadwal berasal dari contracts.daily_scheduling.
 
 from __future__ import annotations
 
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -64,7 +64,6 @@ async def sync_user_schedules(
 
     tz = resolve_user_timezone(tz_name)
     current_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    today_local_date = current_utc.astimezone(tz).date()
 
     enqueued_job_ids: list[UUID] = []
     correlation_id = uuid4()
@@ -103,14 +102,22 @@ async def sync_user_schedules(
         if persisted is not None:
             enqueued_job_ids.append(UUID(str(persisted["job_id"])))
 
-    # Catch-up langsung untuk daily list lama yang belum diproses (>= 24 jam).
+    # Catch-up hanya berjalan setelah deadline persisted daftar benar-benar tercapai.
     expired_row = await conn.fetchrow(
         """
-        SELECT dl.local_date
+        SELECT dl.local_date,
+               COALESCE(
+                   dl.expires_at,
+                   ((dl.local_date + $3::time) AT TIME ZONE $4) + interval '24 hours'
+               ) AS expires_at
         FROM daily_lists dl
         WHERE dl.tenant_id = $1 AND dl.user_id = $2
-          AND dl.local_date < $3
           AND dl.status IN ('active', 'offered')
+          AND COALESCE(
+              dl.expires_at,
+              ((dl.local_date + $3::time) AT TIME ZONE $4) + interval '24 hours'
+          ) <= $5
+          AND dl.finalized_at IS NULL
           AND NOT EXISTS (
               SELECT 1 FROM inactivity_generation_runs igr
               WHERE igr.tenant_id = dl.tenant_id
@@ -118,23 +125,26 @@ async def sync_user_schedules(
                 AND igr.local_date = dl.local_date
                 AND igr.status IN ('selected', 'skipped', 'empty', 'notified')
           )
-        ORDER BY dl.local_date DESC
+        ORDER BY expires_at DESC
         LIMIT 1
         """,
         tenant_id,
         user_id,
-        today_local_date,
+        fetch_time,
+        tz.key,
+        current_utc,
     )
     if expired_row is not None:
         expired_date = expired_row["local_date"]
-        catchup_business_key = f"inactivity_autonomous_generation:{expired_date.isoformat()}"
+        scheduled_date = expired_date + timedelta(days=1)
+        catchup_business_key = f"inactivity_autonomous_generation:{scheduled_date.isoformat()}"
         catchup_persisted = await enqueue_job(
             conn,
             tenant_id=tenant_id,
             user_id=user_id,
             job_type="inactivity_autonomous_generation",
             business_key=catchup_business_key,
-            payload_ref=f"postgres://inactivity_autonomous_generation/{expired_date.isoformat()}",
+            payload_ref=f"postgres://inactivity_autonomous_generation/{scheduled_date.isoformat()}",
             next_attempt_at=current_utc,
             correlation_id=correlation_id,
             priority=10,

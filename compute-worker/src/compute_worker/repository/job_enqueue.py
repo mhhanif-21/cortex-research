@@ -1,18 +1,14 @@
-"""Repository kanonik penulisan baris job_queue untuk seluruh jalur compute-worker."""
+"""Menyediakan wrapper kompatibel compute-worker untuk penulisan antrean job."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
+
+from persistence.job_queue_enqueue import enqueue_job as enqueue_shared_job
 
 ConflictMode = Literal["nothing", "reschedule"]
-
-_INSERT_COLUMNS = """
-    job_id, tenant_id, user_id, job_type, business_key, idempotency_key,
-    payload_ref, contract_version, status, priority, next_attempt_at,
-    correlation_id, created_at, updated_at, version
-"""
 
 
 async def enqueue_job(
@@ -32,50 +28,25 @@ async def enqueue_job(
     conflict: ConflictMode = "nothing",
     update_priority: bool = False,
 ) -> None:
-    """Menulis satu job queued idempoten pada executor asyncpg apa pun.
+    """Menulis job melalui primitif bersama tanpa mengubah API worker."""
 
-    Args:
-        conflict: `nothing` membiarkan baris lama; `reschedule` memperbarui
-            next_attempt_at selama job masih berstatus queued.
-    """
-
-    if conflict == "nothing":
-        conflict_clause = "DO NOTHING"
-    elif conflict == "reschedule":
-        priority_clause = ", priority = EXCLUDED.priority" if update_priority else ""
-        conflict_clause = (
-            "DO UPDATE SET"
-            " next_attempt_at = EXCLUDED.next_attempt_at,"
-            f" updated_at = now(){priority_clause},"
-            " version = job_queue.version + 1"
-            " WHERE job_queue.status = 'queued'"
-        )
-    else:
-        raise ValueError(f"mode konflik tidak dikenal: {conflict}")
-
-    sql = (
-        f"INSERT INTO job_queue ({_INSERT_COLUMNS})"
-        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued', $9, $10, $11,"
-        " now(), now(), 1)"
-        f" ON CONFLICT (user_id, job_type, business_key, idempotency_key) {conflict_clause}"
-    )
-    await executor.execute(
-        sql,
-        job_id or uuid4(),
-        tenant_id,
-        user_id,
-        job_type,
-        business_key,
-        idempotency_key,
-        payload_ref,
-        contract_version,
-        priority,
-        next_attempt_at,
-        correlation_id,
+    await enqueue_shared_job(
+        executor,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        job_type=job_type,
+        business_key=business_key,
+        correlation_id=correlation_id,
+        job_id=job_id,
+        idempotency_key=idempotency_key,
+        payload_ref=payload_ref,
+        contract_version=contract_version,
+        priority=priority,
+        next_attempt_at=next_attempt_at,
+        conflict=conflict,
+        update_priority=update_priority,
+        returning="none",
     )
 
 
-__all__ = [
-    "ConflictMode",
-    "enqueue_job",
-]
+__all__ = ["ConflictMode", "enqueue_job"]

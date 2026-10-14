@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 from typing import Optional
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 
 
 class QuotaServiceNotConfiguredError(RuntimeError):
@@ -22,13 +23,16 @@ _quota_service: Optional[QuotaService] = None
 def get_quota_service() -> QuotaService:
     """Mengembalikan layanan kuota yang sudah dibinding secara eksplisit."""
 
-    if _quota_service is None:
+    service = get_runtime_binding("quota_service", _quota_service)
+    if service is None:
         raise QuotaServiceNotConfiguredError("Quota service is not configured")
-    return _quota_service
+    return service
 
 
 def set_quota_service(service: Optional[QuotaService]) -> None:
     """Membinding atau membersihkan layanan kuota pada composition root."""
 
     global _quota_service
+    if set_runtime_binding("quota_service", service):
+        return
     _quota_service = service

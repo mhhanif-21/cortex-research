@@ -30,6 +30,17 @@ async def list_notifications(
     except InvalidNotificationCursorError as exc:
         raise ApplicationError(status_code=422, code=ErrorCode.VALIDATION_ERROR, message=str(exc)) from exc
 
+
+@router.post("/read-all")
+async def mark_all_read(
+    ctx: RequestContext = Depends(get_request_context),
+    scope: TenantScope = Depends(require_active_tenant),
+) -> dict[str, int]:
+    """Menandai notifikasi belum dibaca sampai batas waktu operasi untuk pengguna aktif."""
+    return await get_notification_repo().mark_all_read(
+        scope.tenant_id, ctx.principal.user_id
+    )
+
 @router.patch("/{notification_id}", status_code=204)
 async def mark_read(
     notification_id: UUID,

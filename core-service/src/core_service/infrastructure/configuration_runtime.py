@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from core_service.domain.identifier import parse_uuid
+from core_service.infrastructure.runtime_bindings import get_runtime_binding, set_runtime_binding
 from core_service.infrastructure.category_catalog_runtime import CategoryCatalogMixin
 
 
@@ -326,11 +327,14 @@ _configuration_repo: AsyncpgConfigurationRepository | None = None
 def set_configuration_repo(repo: AsyncpgConfigurationRepository | None) -> None:
     """Menetapkan repository konfigurasi yang aktif."""
     global _configuration_repo
+    if set_runtime_binding("configuration_repo", repo):
+        return
     _configuration_repo = repo
 
 
 def get_configuration_repo() -> AsyncpgConfigurationRepository:
     """Mengambil repository konfigurasi yang aktif."""
-    if _configuration_repo is None:
+    repository = get_runtime_binding("configuration_repo", _configuration_repo)
+    if repository is None:
         raise RuntimeError("ConfigurationRepository not configured")
-    return _configuration_repo
+    return repository

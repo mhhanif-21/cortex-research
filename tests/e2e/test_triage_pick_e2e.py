@@ -59,15 +59,19 @@ async def test_accept_generates_report_and_updates_daily_item(harness):
 
     async with harness.pool.acquire() as conn:
         paper_status = await conn.fetchval("SELECT status::text FROM papers WHERE id=$1", paper_id)
+        paper_decision = await conn.fetchrow("SELECT decision,decision_actor FROM papers WHERE id=$1", paper_id)
         report = await conn.fetchval("SELECT count(*) FROM reports WHERE paper_id=$1", paper_id)
         item_state = await conn.fetchval(
             "SELECT triage_state FROM daily_list_items WHERE id=$1", item_id
         )
+        item_decision = await conn.fetchrow("SELECT decision,decision_actor FROM daily_list_items WHERE id=$1", item_id)
         linked = await conn.fetchval(
             "SELECT daily_list_item_id FROM triage_decisions WHERE paper_id=$1", paper_id
         )
 
     assert paper_status == "report_ready"
+    assert (paper_decision["decision"], paper_decision["decision_actor"]) == ("selected", "user")
+    assert (item_decision["decision"], item_decision["decision_actor"]) == ("selected", "user")
     assert report == 1
     assert item_state == "accepted"
     assert linked == item_id
@@ -85,12 +89,16 @@ async def test_reject_creates_exclusion(harness):
 
     async with harness.pool.acquire() as conn:
         paper_status = await conn.fetchval("SELECT status::text FROM papers WHERE id=$1", paper_id)
+        paper_decision = await conn.fetchrow("SELECT decision,decision_actor FROM papers WHERE id=$1", paper_id)
         exclusions = await conn.fetchval("SELECT count(*) FROM exclusions WHERE paper_id=$1", paper_id)
         item_state = await conn.fetchval(
             "SELECT triage_state FROM daily_list_items WHERE id=$1", item_id
         )
+        item_decision = await conn.fetchrow("SELECT decision,decision_actor FROM daily_list_items WHERE id=$1", item_id)
 
     assert paper_status == "rejected"
+    assert (paper_decision["decision"], paper_decision["decision_actor"]) == ("rejected", "user")
+    assert (item_decision["decision"], item_decision["decision_actor"]) == ("rejected", "user")
     assert exclusions == 1
     assert item_state == "rejected"
 
@@ -107,11 +115,15 @@ async def test_defer_marks_item_and_paper(harness):
 
     async with harness.pool.acquire() as conn:
         paper_status = await conn.fetchval("SELECT status::text FROM papers WHERE id=$1", paper_id)
+        paper_decision = await conn.fetchrow("SELECT decision,decision_actor FROM papers WHERE id=$1", paper_id)
         item_state = await conn.fetchval(
             "SELECT triage_state FROM daily_list_items WHERE id=$1", item_id
         )
+        item_decision = await conn.fetchrow("SELECT decision,decision_actor FROM daily_list_items WHERE id=$1", item_id)
 
     assert paper_status == "deferred"
+    assert (paper_decision["decision"], paper_decision["decision_actor"]) == ("undecided", "unknown")
+    assert (item_decision["decision"], item_decision["decision_actor"]) == ("undecided", "unknown")
     assert item_state == "deferred"
 
 
@@ -134,11 +146,15 @@ async def test_undo_within_window_restores_item(harness):
 
     async with harness.pool.acquire() as conn:
         paper_status = await conn.fetchval("SELECT status::text FROM papers WHERE id=$1", paper_id)
+        paper_decision = await conn.fetchrow("SELECT decision,decision_actor,decided_at FROM papers WHERE id=$1", paper_id)
         item_state = await conn.fetchval(
             "SELECT triage_state FROM daily_list_items WHERE id=$1", item_id
         )
+        item_decision = await conn.fetchrow("SELECT decision,decision_actor,decided_at FROM daily_list_items WHERE id=$1", item_id)
 
     assert paper_status == "pending_triage"
+    assert (paper_decision["decision"], paper_decision["decision_actor"], paper_decision["decided_at"]) == ("undecided", "unknown", None)
+    assert (item_decision["decision"], item_decision["decision_actor"], item_decision["decided_at"]) == ("undecided", "unknown", None)
     assert item_state == "offered"
 
 

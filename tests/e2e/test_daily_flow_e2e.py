@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
-from unittest.mock import Mock
 
 import pytest
 
@@ -15,6 +14,30 @@ from compute_worker.repository.job_enqueue import enqueue_job
 from compute_worker.service.arxiv_daily_counter import ArxivDailyCountJobHandler
 
 JAKARTA = ZoneInfo("Asia/Jakarta")
+
+
+class _RSSFixtureTransport:
+    """Menyediakan sampel RSS resmi per kategori tanpa mengubah adapter produksi."""
+
+    def __init__(self) -> None:
+        """Menyiapkan penghitung permintaan untuk kedua kategori pilihan."""
+        self.requested_categories: list[str] = []
+
+    def request_bytes(self, url: str, *, max_bytes: int) -> bytes:
+        """Mengembalikan satu item new dengan kategori sesuai feed yang diminta."""
+        category = url.rstrip("/").rsplit("/", 1)[-1]
+        self.requested_categories.append(category)
+        payload = f"""<rss version="2.0" xmlns:arxiv="http://arxiv.org/schemas/atom"><channel>
+          <pubDate>Tue, 13 Oct 2026 00:00:00 -0400</pubDate><item>
+          <pubDate>Tue, 13 Oct 2026 00:00:00 -0400</pubDate>
+          <link>https://arxiv.org/abs/2601.01234v1</link>
+          <description>arXiv:2601.01234v1 Announce Type: new</description>
+          <guid isPermaLink="false">oai:arXiv.org:2601.01234v1</guid>
+          <category>{category}</category><arxiv:announce_type>new</arxiv:announce_type>
+          </item></channel></rss>""".encode()
+        if len(payload) > max_bytes:
+            raise AssertionError("RSS sample exceeds configured byte limit")
+        return payload
 
 
 def _today() -> str:
@@ -154,8 +177,7 @@ async def test_daily_hourly_counter_persists_and_dashboard_reads_scoped_total(ha
         "SELECT count(*) FROM job_queue WHERE job_type='arxiv_daily_count' AND tenant_id=$1 AND user_id=$2",
         tenant_id, user_id,
     ) == 1
-    transport = Mock(_api_url="https://export.arxiv.org/api/query")
-    transport._request_bytes.return_value = b'<feed xmlns:os="http://a9.com/-/spec/opensearch/1.1/"><os:totalResults>127</os:totalResults></feed>'
+    transport = _RSSFixtureTransport()
 
     async def pool_provider():
         """Mengikat pool harness pada handler worker yang benar-benar dieksekusi."""
@@ -163,18 +185,19 @@ async def test_daily_hourly_counter_persists_and_dashboard_reads_scoped_total(ha
 
     harness.router.register(
         "arxiv_daily_count", ArxivDailyCountJobHandler(
-            pool_provider, adapter=ArxivDailyCountAdapter(transport),
+            pool_provider, adapter=ArxivDailyCountAdapter(rss_transport=transport),
         ),
     )
     async with harness.pool.acquire() as connection:
         await sync_arxiv_count_schedule(connection, tenant_id, user_id, enqueue=enqueue_job)
         await sync_arxiv_count_schedule(connection, tenant_id, user_id, enqueue=enqueue_job)
     assert await harness.drain() == 1
-    assert transport._request_bytes.call_count == 1
+    assert sorted(transport.requested_categories) == ["cs.CL", "cs.LG"]
     response = await harness.core.get("/v1/dashboard/summary", headers=harness.auth_headers(user_id))
     assert response.status_code == 200, response.text
     count = response.json()["arxiv_today"]
-    assert count["count"] == 127 and count["local_date"] == _today()
+    assert count["count"] == 1 and count["local_date"] == _today()
+    assert count["announcement_date"] == "2026-10-13"
     assert count["timezone"] == "Asia/Jakarta" and count["active"] is True
     assert datetime.fromisoformat(count["updated_at"].replace("Z", "+00:00")).tzinfo is not None
     other_tenant, other_user = seed.new_scope()
@@ -184,5 +207,5 @@ async def test_daily_hourly_counter_persists_and_dashboard_reads_scoped_total(ha
     assert isolated.status_code == 200 and isolated.json()["arxiv_today"] is None
     await harness.pool.execute("UPDATE topic_slots SET is_active=false WHERE tenant_id=$1 AND user_id=$2", tenant_id, user_id)
     stopped = await harness.core.get("/v1/dashboard/summary", headers=harness.auth_headers(user_id))
-    assert stopped.json()["arxiv_today"]["count"] == 127
+    assert stopped.json()["arxiv_today"]["count"] == 1
     assert stopped.json()["arxiv_today"]["active"] is False

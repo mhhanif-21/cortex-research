@@ -22,7 +22,9 @@ def run_migrations():
 
     for _ in range(30):
         try:
-            connection = psycopg2.connect(DB_URL)
+            connection = psycopg2.connect(
+                DB_URL, options="-c search_path=cortex,pg_catalog,public"
+            )
             connection.close()
             break
         except Exception:

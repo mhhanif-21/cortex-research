@@ -156,6 +156,7 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
         keyword: str | None = None, contribution_type: str | None = None, min_rating: int | None = None,
         category: str | None = None, relevance_tag: str | None = None, status: str | None = None,
         generated_from: datetime | None = None, generated_to: datetime | None = None,
+        pipeline_version: str | None = None,
     ) -> ReportPage:
         cursor_value = decode_report_cursor(cursor)
         report_status = status or "report_ready"
@@ -174,6 +175,8 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
             for report in reports
             if str(metadata_of(report).get("status", "report_ready")) == report_status
         ]
+        if pipeline_version:
+            reports = [report for report in reports if report.pipeline_version == pipeline_version]
         if keyword:
             needle = keyword.strip().casefold()
             reports = [

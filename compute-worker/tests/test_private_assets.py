@@ -117,7 +117,11 @@ async def test_manifest_scope_restart_and_idempotent_deletion(db_pool) -> None:
             "INSERT INTO report_private_assets (id,report_id,tenant_id,user_id,visual_id,object_key,source_hash,content_hash,content_type,content_length,created_at) VALUES($1,$2,$3,$4,'pdf-figure-1',$5,$6,$7,'image/jpeg',4,$8)",
             asset_id, report_id, tenant_id, user_id, object_key, "sha256:" + "e" * 64, "sha256:" + "d" * 64, now,
         )
-        assert await conn.fetchval("SELECT relrowsecurity FROM pg_class WHERE relname='report_private_assets'")
+        assert await conn.fetchval(
+            "SELECT relation.relrowsecurity FROM pg_class relation "
+            "JOIN pg_namespace schema ON schema.oid = relation.relnamespace "
+            "WHERE schema.nspname = 'cortex' AND relation.relname = 'report_private_assets'"
+        )
 
     gateway = _Gateway()
     repository = AsyncpgReportPipelineRepository(db_pool, asset_gateway=gateway)

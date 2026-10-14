@@ -8,7 +8,6 @@ import os
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
-import asyncpg
 import pytest
 
 from compute_worker.app import get_job_router
@@ -23,6 +22,7 @@ from compute_worker.service.inactivity_generation import (
 )
 from compute_worker.service.inactivity_generation_handler import InactivityGenerationJobHandler
 from compute_worker.service.gemini_route_router import INACTIVITY_STAGE_ROUTE_KEYS
+from support_database import create_test_pool
 
 
 FIXED_NOW = datetime(2026, 9, 1, 1, tzinfo=timezone.utc)  # 08:00 Asia/Jakarta
@@ -82,8 +82,8 @@ def _job():
 async def _clean(pool):
     await pool.execute(
         """DO $$ DECLARE item record; BEGIN
-             FOR item IN (SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version') LOOP
-               EXECUTE 'TRUNCATE TABLE public.' || quote_ident(item.tablename) || ' CASCADE';
+             FOR item IN (SELECT tablename FROM pg_tables WHERE schemaname='cortex' AND tablename <> 'alembic_version') LOOP
+               EXECUTE 'TRUNCATE TABLE cortex.' || quote_ident(item.tablename) || ' CASCADE';
              END LOOP;
            END $$;"""
     )
@@ -132,7 +132,7 @@ async def _seed(pool, job: Job, *, candidates: int = 2, plan_config: dict | None
 
 @pytest.mark.asyncio
 async def test_zero_triage_is_idempotent_goal_only_and_notifies_once_after_terminal_reports():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()
@@ -166,7 +166,7 @@ async def test_zero_triage_is_idempotent_goal_only_and_notifies_once_after_termi
 
 @pytest.mark.asyncio
 async def test_autonomous_report_uses_user_default_format():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()
@@ -189,7 +189,7 @@ async def test_autonomous_report_uses_user_default_format():
 
 @pytest.mark.asyncio
 async def test_prior_day_triage_skips_only_that_paper_and_untouched_papers_are_evaluated():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()
@@ -217,7 +217,7 @@ async def test_prior_day_triage_skips_only_that_paper_and_untouched_papers_are_e
 
 @pytest.mark.asyncio
 async def test_plan_quota_and_rls_scope_are_enforced():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()
@@ -239,7 +239,7 @@ async def test_plan_quota_and_rls_scope_are_enforced():
                VALUES($1,$2,$3,$4,'empty')""", uuid4(), job.tenant_id, other_user, FIXED_NOW.date()
         )
         await pool.execute("DO $$ BEGIN CREATE ROLE f134_t10_rls NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$")
-        await pool.execute("GRANT USAGE ON SCHEMA public, auth TO f134_t10_rls")
+        await pool.execute("GRANT USAGE ON SCHEMA cortex, auth TO f134_t10_rls")
         await pool.execute("GRANT SELECT ON inactivity_generation_runs TO f134_t10_rls")
         async with pool.acquire() as connection:
             async with connection.transaction():
@@ -254,7 +254,7 @@ async def test_plan_quota_and_rls_scope_are_enforced():
 
 @pytest.mark.asyncio
 async def test_provider_quota_violation_publishes_no_jobs_or_audit():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()
@@ -272,7 +272,7 @@ async def test_provider_quota_violation_publishes_no_jobs_or_audit():
 
 @pytest.mark.asyncio
 async def test_overlong_rationale_abandons_run_without_jobs_or_notifications():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()
@@ -291,7 +291,7 @@ async def test_overlong_rationale_abandons_run_without_jobs_or_notifications():
 
 @pytest.mark.asyncio
 async def test_selector_over_hard_limit_is_rejected_and_run_is_abandoned():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()
@@ -309,7 +309,7 @@ async def test_selector_over_hard_limit_is_rejected_and_run_is_abandoned():
 
 @pytest.mark.asyncio
 async def test_stale_running_run_is_taken_over_but_fresh_run_is_not():
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"])
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
         await _clean(pool)
         job = _job()
