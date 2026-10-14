@@ -4,10 +4,6 @@
 
 FROM python:3.12.8-slim-bookworm AS base
 
-ARG VCS_REF=unknown
-
-LABEL org.opencontainers.image.revision="${VCS_REF}"
-
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src:/app \
@@ -41,6 +37,9 @@ USER worker
 CMD ["pytest", "-q", "smoke"]
 
 FROM base AS runtime
+
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.revision="${VCS_REF}"
 
 # Test fixtures are synthetic development inputs and are not part of the
 # deployable Worker image boundary.

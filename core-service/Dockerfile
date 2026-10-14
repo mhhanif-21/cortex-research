@@ -1,9 +1,5 @@
 FROM python:3.12-slim AS base
 
-ARG VCS_REF=unknown
-
-LABEL org.opencontainers.image.revision="${VCS_REF}"
-
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src
@@ -30,6 +26,9 @@ RUN mkdir -p /app/.pytest_cache && chown core:core /app/.pytest_cache
 USER core
 
 FROM base AS runtime
+
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.revision="${VCS_REF}"
 
 USER core
 

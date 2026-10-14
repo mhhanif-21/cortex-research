@@ -7,9 +7,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 if [ "$#" -eq 0 ]; then
-    exec python scripts/tools/release_cli.py --help
+    exec python3 scripts/tools/release_cli.py --help
 fi
 
 COMMAND="$1"
 shift
-exec python scripts/tools/release_cli.py "$COMMAND" "$@"
+exec python3 scripts/tools/release_cli.py "$COMMAND" "$@"

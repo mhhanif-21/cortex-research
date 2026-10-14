@@ -8,6 +8,7 @@ import sys
 from datetime import datetime, timezone
 
 from deployment_environment import DeploymentConfigurationError, ROOT, load_deployment_environment
+from release_build import build_push_pair
 from release_manifest import ReleaseError, environment_release_dir, load_manifest, new_manifest, release_path, save_manifest
 from release_orchestration import (
     _set_job_image,
@@ -23,9 +24,6 @@ from release_orchestration import (
     rollback_pair,
     run_migration,
 )
-
-
-REPOSITORIES = {"core": ("core-service", "core-service/Dockerfile"), "worker": ("compute-worker", "compute-worker/Dockerfile")}
 
 
 def _config(environment: str) -> dict[str, str]:
@@ -55,27 +53,20 @@ def _login_registry(config: dict[str, str]) -> str:
 def _build_push(config: dict[str, str], release_id: str, registry_server: str) -> dict[str, str]:
     """Membangun dan mendorong dua image ber-tag release lalu mengunci referensi digest."""
     commit = _run(["git", "rev-parse", "--short", "HEAD"], 30)
-    references: dict[str, str] = {}
-    digests: dict[str, str] = {}
-    for service, (repository, dockerfile) in REPOSITORIES.items():
-        tag = f"{registry_server}/{repository}:{release_id}"
-        _run(["docker", "build", "--rm", "--build-arg", f"VCS_REF={commit}", "--target", "runtime", "-t", tag, "-f", dockerfile, "."])
-        _run(["docker", "push", tag])
-        digest = image_digest(config, repository, release_id)
-        references[service] = f"{registry_server}/{repository}@{digest}"
-        digests[service] = digest
-    return {"registry_server": registry_server, "images": references, "digests": digests}
+    return build_push_pair(config, release_id, registry_server, commit, _run, image_digest)
 
 
 def release(config: dict[str, str], release_id: str) -> int:
     """Membangun, menyimpan, dan menerapkan pasangan release melalui satu pelaksana migrasi."""
     directory = environment_release_dir(config["environment"])
     with release_lock(config["environment"], directory):
+        print(f'[release] phase=prepare environment={config["environment"]} release={release_id}', flush=True)
         ensure_not_suspended(config)
         if release_path(release_id, directory).exists():
             raise ReleaseError("ID release sudah pernah digunakan; gunakan ID baru untuk mencegah migration berulang.")
         manifest = new_manifest(release_id, config)
         save_manifest(manifest)
+        print('[release] phase=registry-login', flush=True)
         server = _login_registry(config)
         manifest.update(_build_push(config, release_id, server))
         save_manifest(manifest)
@@ -83,7 +74,7 @@ def release(config: dict[str, str], release_id: str) -> int:
             release_pair(config, manifest)
         except ReleaseError:
             raise
-        print(f"[release] environment={config['environment']} release={release_id} state={manifest['state']}")
+        print(f"[release] environment={config['environment']} release={release_id} state={manifest['state']}", flush=True)
         return 0
 
 
