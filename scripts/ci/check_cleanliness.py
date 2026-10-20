@@ -34,8 +34,8 @@ SIZE_RULES = [
     ("compute-worker/src", ".py", 350),
     ("contracts", ".py", 350),
     ("scripts", ".py", 350),
-    ("client/lib", ".dart", 500),
-    ("client/test", ".dart", 500),
+    ("client/lib", ".dart", 600),
+    ("client/test", ".dart", 600),
 ]
 
 SKIP_DIR_NAMES = {

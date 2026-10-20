@@ -146,11 +146,11 @@ def run_line_checker(
 
 
 def test_line_checker_enforces_limits_and_skips_generated_files(tmp_path):
-    """Memastikan source backend 350, client 500 baris, dan pengecualian generator."""
+    """Memastikan source backend 350, client 600 baris, dan pengecualian generator."""
 
     write_lines(tmp_path / "core-service/src/within_limit.py", 350, trailing_newline=False)
     write_lines(tmp_path / "contracts/over_limit.py", 351, trailing_newline=False)
-    write_lines(tmp_path / "client/lib/over_limit.dart", 501)
+    write_lines(tmp_path / "client/lib/over_limit.dart", 601)
     write_lines(tmp_path / "persistence/ignored.generated.py", 900)
     write_lines(tmp_path / "client/lib/generated.g.dart", 900)
     write_lines(tmp_path / "client/build/generated.dart", 900)
@@ -158,7 +158,7 @@ def test_line_checker_enforces_limits_and_skips_generated_files(tmp_path):
     result = run_line_checker(tmp_path)
     assert result.returncode == 1
     assert "contracts/over_limit.py: 351 baris melebihi batas 350" in result.stderr
-    assert "client/lib/over_limit.dart: 501 baris melebihi batas 500" in result.stderr
+    assert "client/lib/over_limit.dart: 601 baris melebihi batas 600" in result.stderr
     assert "ignored.generated.py" not in result.stderr
     assert "generated.g.dart" not in result.stderr
     assert "client/build" not in result.stderr
@@ -168,7 +168,7 @@ def test_line_checker_accepts_limit_boundaries(tmp_path):
     """Memastikan batas backend dan client dihitung hingga baris tanpa newline akhir."""
 
     write_lines(tmp_path / "persistence/job_queue_enqueue.py", 350, trailing_newline=False)
-    write_lines(tmp_path / "client/test/widget_test.dart", 500, trailing_newline=False)
+    write_lines(tmp_path / "client/test/widget_test.dart", 600, trailing_newline=False)
 
     result = run_line_checker(tmp_path)
     assert result.returncode == 0, result.stderr

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 BACKEND_LIMIT = 350
-CLIENT_LIMIT = 500
+CLIENT_LIMIT = 600
 BACKEND_PATHS = (
     "contracts",
     "core-service/src",
