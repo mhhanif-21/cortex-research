@@ -289,7 +289,10 @@ void main() {
       expect(find.text('Relevance tag'), findsNothing);
       expect(find.text('Contribution type'), findsNothing);
       expect(find.text('Minimum rating'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('library-apply-filters')));
+      final applyButton = find.byKey(const ValueKey('library-apply-filters'));
+      await tester.ensureVisible(applyButton);
+      await tester.pumpAndSettle();
+      await tester.tap(applyButton);
       await tester.pumpAndSettle();
 
       await tester.enterText(

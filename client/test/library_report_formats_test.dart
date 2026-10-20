@@ -108,6 +108,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('library-menu-${scopedReport.id}')));
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(ValueKey('library-generate-${scopedReport.id}')),
     );

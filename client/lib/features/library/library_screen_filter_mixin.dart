@@ -1,99 +1,68 @@
-// Mengelola lembar filter kategori dan format laporan pada layar pustaka.
+// Mengelola lembar filter kategori, format, dan urutan pada layar pustaka.
 part of 'library_screen.dart';
 
 mixin _LibraryFilterStateMixin on State<LibraryScreen> {
   LibraryViewModel get viewModel;
 
-  /// Mengirim kombinasi dua filter pustaka ke repositori.
+  /// Menampilkan lembar filter gabungan dan mengirim hasilnya ke repositori.
   Future<void> _showFilterSheet(BuildContext context) async {
     final current = viewModel.state.filters;
+    final categories = viewModel.categories;
+    final formats = viewModel.formats;
+
     String? category = current.category;
     String? pipelineVersion = current.pipelineVersion;
-    final result = await showModalBottomSheet<LibraryFilters>(
-      context: context,
-      isScrollControlled: true,
+    var sort = current.sort;
+
+    final applied = await showAppSheet<LibraryFilters>(
+      context,
+      title: 'Filter reports',
       builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(context).viewInsets.bottom + 24,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Text(
-                    'Filter reports',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: 'Close filters',
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              _filterDropdown(
-                label: 'Category',
-                values: viewModel.categories,
-                selected: category,
-                onChanged: (value) => setSheetState(() => category = value),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String?>(
-                key: const ValueKey('library-report-format-filter'),
-                initialValue: pipelineVersion,
-                decoration: const InputDecoration(labelText: 'Report format'),
-                items: <DropdownMenuItem<String?>>[
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('All formats'),
-                  ),
-                  ...viewModel.formats.map(
-                    (format) => DropdownMenuItem<String?>(
-                      value: format.pipelineVersion,
-                      child: Text(format.label),
-                    ),
-                  ),
-                ],
-                onChanged: (value) =>
-                    setSheetState(() => pipelineVersion = value),
-              ),
-              const SizedBox(height: 20),
-              FilledButton(
-                key: const ValueKey('library-apply-filters'),
-                onPressed: () => Navigator.of(sheetContext).pop(
-                  LibraryFilters(
-                    keyword: current.keyword,
-                    category: category,
-                    pipelineVersion: pipelineVersion,
-                  ),
+        builder: (context, setSheetState) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _categoryField(categories, category, (value) {
+              setSheetState(() => category = value);
+            }),
+            const SizedBox(height: 12),
+            _formatField(formats, pipelineVersion, (value) {
+              setSheetState(() => pipelineVersion = value);
+            }),
+            const SizedBox(height: 12),
+            _sortField(sort, (value) {
+              setSheetState(() => sort = value);
+            }),
+            const SizedBox(height: 20),
+            AppPrimaryButton(
+              key: const ValueKey('library-apply-filters'),
+              label: 'Apply filters',
+              expand: true,
+              onPressed: () => Navigator.of(sheetContext).pop(
+                LibraryFilters(
+                  keyword: current.keyword,
+                  category: category,
+                  pipelineVersion: pipelineVersion,
+                  sort: sort,
                 ),
-                child: const Text('Apply filters'),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
-    if (result != null) viewModel.setFilters(result);
+    if (applied != null) await viewModel.setFilters(applied);
   }
 
-  /// Menampilkan satu opsi kategori dengan pilihan untuk seluruh pustaka.
-  Widget _filterDropdown({
-    required String label,
-    required List<String> values,
-    required String? selected,
-    required ValueChanged<String?> onChanged,
-  }) => DropdownButtonFormField<String?>(
+  /// Membangun pilihan kategori dari seluruh pustaka pengguna.
+  Widget _categoryField(
+    List<String> values,
+    String? selected,
+    ValueChanged<String?> onChanged,
+  ) => DropdownButtonFormField<String?>(
     key: const ValueKey('library-category-filter'),
     initialValue: selected,
-    decoration: InputDecoration(labelText: label),
+    decoration: const InputDecoration(labelText: 'Category'),
     items: <DropdownMenuItem<String?>>[
       const DropdownMenuItem<String?>(
         value: null,
@@ -104,5 +73,45 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
       ),
     ],
     onChanged: onChanged,
+  );
+
+  /// Membangun pilihan format laporan dari seluruh pustaka pengguna.
+  Widget _formatField(
+    List<LibraryFormatOption> values,
+    String? selected,
+    ValueChanged<String?> onChanged,
+  ) => DropdownButtonFormField<String?>(
+    key: const ValueKey('library-report-format-filter'),
+    initialValue: selected,
+    decoration: const InputDecoration(labelText: 'Report format'),
+    items: <DropdownMenuItem<String?>>[
+      const DropdownMenuItem<String?>(value: null, child: Text('All formats')),
+      ...values.map(
+        (format) => DropdownMenuItem<String?>(
+          value: format.pipelineVersion,
+          child: Text(format.label),
+        ),
+      ),
+    ],
+    onChanged: onChanged,
+  );
+
+  /// Membangun pilihan urutan laporan.
+  Widget _sortField(
+    LibrarySortOrder selected,
+    ValueChanged<LibrarySortOrder> onChanged,
+  ) => DropdownButtonFormField<LibrarySortOrder>(
+    key: const ValueKey('library-sort'),
+    initialValue: selected,
+    decoration: const InputDecoration(labelText: 'Sort by'),
+    items: LibrarySortOrder.values
+        .map(
+          (order) => DropdownMenuItem<LibrarySortOrder>(
+            value: order,
+            child: Text(order.label),
+          ),
+        )
+        .toList(growable: false),
+    onChanged: (value) => onChanged(value ?? LibrarySortOrder.newest),
   );
 }

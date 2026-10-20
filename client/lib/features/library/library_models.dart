@@ -44,25 +44,62 @@ class LibraryReport {
   }
 }
 
+/// Menetapkan urutan tampilan daftar laporan pustaka.
+enum LibrarySortOrder { newest, oldest, highestRated }
+
+/// Menyediakan label ringkas untuk setiap urutan laporan.
+extension LibrarySortOrderLabel on LibrarySortOrder {
+  /// Mengembalikan label urutan yang ditampilkan pada kontrol sort.
+  String get label => switch (this) {
+    LibrarySortOrder.newest => 'Newest first',
+    LibrarySortOrder.oldest => 'Oldest first',
+    LibrarySortOrder.highestRated => 'Highest rated',
+  };
+}
+
+/// Menggabungkan pencarian, kategori, format, dan urutan laporan.
 class LibraryFilters {
+  /// Membuat kombinasi filter dengan nilai bawaan tanpa filter aktif.
   const LibraryFilters({
     this.keyword = '',
     this.category,
     this.pipelineVersion,
+    this.sort = LibrarySortOrder.newest,
   });
 
   final String keyword;
   final String? category;
   final String? pipelineVersion;
+  final LibrarySortOrder sort;
 
   bool get isActive =>
-      keyword.trim().isNotEmpty || category != null || pipelineVersion != null;
+      keyword.trim().isNotEmpty ||
+      category != null ||
+      pipelineVersion != null ||
+      sort != LibrarySortOrder.newest;
 
   List<String> get activeLabels => <String>[
     if (keyword.trim().isNotEmpty) 'Keyword: ${keyword.trim()}',
     if (category != null) 'Category: $category',
     if (pipelineVersion != null) 'Report format: $pipelineVersion',
+    if (sort != LibrarySortOrder.newest) 'Sort: ${sort.label}',
   ];
+
+  /// Mengganti kata kunci tanpa mengubah filter lain.
+  LibraryFilters withKeyword(String keyword) => LibraryFilters(
+    keyword: keyword,
+    category: category,
+    pipelineVersion: pipelineVersion,
+    sort: sort,
+  );
+
+  /// Mengganti urutan tanpa mengubah filter lain.
+  LibraryFilters withSort(LibrarySortOrder sort) => LibraryFilters(
+    keyword: keyword,
+    category: category,
+    pipelineVersion: pipelineVersion,
+    sort: sort,
+  );
 }
 
 /// Menampung kategori dan format dari seluruh pustaka pengguna.

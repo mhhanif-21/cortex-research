@@ -1,4 +1,4 @@
-// Bagian state utama layar pustaka: siklus hidup, perakitan tampilan, dan label status.
+// Bagian state utama layar pustaka: siklus hidup, perakitan tampilan, dan aksi laporan.
 part of 'library_screen.dart';
 
 class _LibraryScreenState extends State<LibraryScreen>
@@ -37,57 +37,64 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (mounted) setState(() {});
   }
 
-  // Build
-
   @override
   Widget build(BuildContext context) {
     final state = viewModel.state;
     return Scaffold(
       appBar: PrimaryTopBar(
-        title: const Text('Library'),
+        title: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text('Library'),
+            Text(
+              _countLabel(state),
+              key: const ValueKey('library-count'),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: context.appThemeTokens.inkSoft,
+              ),
+            ),
+          ],
+        ),
         onNotificationsRequested: widget.onNotificationsRequested,
       ),
       body: RefreshIndicator(
         onRefresh: viewModel.refresh,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: <Widget>[
-            // Search box with Clear Button (x)
-            _SearchBox(
+            if (state.syncState == LibrarySyncState.offline) ...<Widget>[
+              const AppOfflineBanner(
+                message: 'No connection. Showing saved reports.',
+              ),
+              const SizedBox(height: 12),
+            ],
+            AppSearchField(
+              key: const ValueKey('library-search'),
               controller: _searchController,
+              hint: 'Search title, author or ID',
               onChanged: _onKeywordChanged,
             ),
             const SizedBox(height: 12),
-
             _buildFilterRow(context, state),
-
-            // Active filter chips wrap
-            if (state.filters.activeLabels.isNotEmpty) ...[
-              const SizedBox(height: 8),
+            if (state.filters.activeLabels.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 10),
               Wrap(
                 key: const ValueKey('library-active-filters'),
                 spacing: 6,
                 runSpacing: 6,
                 children: state.filters.activeLabels
                     .map(
-                      (label) => Chip(
-                        backgroundColor: Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainer,
-                        side: BorderSide(
-                          color: Theme.of(context).colorScheme.outline,
-                        ),
-                        label: Text(
-                          label,
-                          style: Theme.of(context).textTheme.labelMedium,
-                        ),
+                      (label) => AppChip(
+                        label: label,
+                        tone: AppChipTone.filter,
+                        selected: true,
                       ),
                     )
                     .toList(growable: false),
               ),
             ],
-
-            // Status label
             Semantics(
               liveRegion: true,
               label: _statusLabel(state),
@@ -100,8 +107,6 @@ class _LibraryScreenState extends State<LibraryScreen>
                 ),
               ),
             ),
-
-            // Content
             _buildContent(context, state),
           ],
         ),
@@ -110,94 +115,74 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Widget _buildFilterRow(BuildContext context, LibraryViewState state) {
-    return Row(
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
-        Expanded(
-          child: OutlinedButton.icon(
-            key: const ValueKey('library-filter-button'),
-            onPressed: () => _showFilterSheet(context),
-            icon: const Icon(Icons.filter_list, size: 16),
-            label: const Text('Filter'),
-          ),
+        AppChip(
+          key: const ValueKey('library-filter-button'),
+          label: 'Filter',
+          tone: AppChipTone.filter,
+          selected: state.filters.isActive,
+          onTap: () => _showFilterSheet(context),
         ),
-        if (state.filters.isActive) ...[
-          const SizedBox(width: 8),
-          TextButton(
+        AppChip(
+          key: const ValueKey('library-sort-button'),
+          label: state.filters.sort.label,
+          tone: AppChipTone.filter,
+          selected: state.filters.sort != LibrarySortOrder.newest,
+          onTap: () => _showFilterSheet(context),
+        ),
+        if (state.filters.isActive)
+          AppTextLink(
             key: const ValueKey('library-clear-filters'),
+            label: 'Clear all',
             onPressed: _clearAllFilters,
-            child: const Text('Clear all'),
           ),
-        ],
       ],
     );
   }
 
-  /// Menghapus pencarian dan kedua filter agar kolom dan hasil tetap sinkron.
+  /// Menghapus pencarian dan seluruh filter agar kolom dan hasil tetap sinkron.
   void _clearAllFilters() {
     _searchDebounce?.cancel();
     _searchController.clear();
     viewModel.clearFilters();
   }
 
-  // Content area
-
   Widget _buildContent(BuildContext context, LibraryViewState state) {
     if (state.syncState == LibrarySyncState.loading && state.reports.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32),
-        child: Center(
-          child: Column(
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(height: 16),
-              Text(
-                'Loading library...',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-          ),
-        ),
-      );
+      return const _LibrarySkeleton();
     }
     if (state.reports.isEmpty && state.syncState == LibrarySyncState.failure) {
-      return SizedBox(
-        height: 260,
-        child: StatusView(
+      return Padding(
+        padding: const EdgeInsets.only(top: 24),
+        child: AppErrorState(
           key: const ValueKey('library-error'),
-          label: 'Library could not be loaded',
           message: state.message.isEmpty
               ? 'Try again when a connection is available.'
               : state.message,
-          icon: Icons.cloud_off_outlined,
+          onRetry: viewModel.refresh,
         ),
       );
+    }
+    if (state.reports.isEmpty && state.filters.isActive) {
+      return _LibraryNoResults(onClearFilters: _clearAllFilters);
     }
     if (state.reports.isEmpty) {
-      return Container(
-        key: const ValueKey('library-empty'),
-        margin: const EdgeInsets.only(top: 8),
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          border: Border.all(color: Theme.of(context).colorScheme.outline),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Text(
-          'No reports match the current search or filters.',
-          style: Theme.of(context).textTheme.bodyMedium,
-        ),
-      );
+      return _LibraryEmpty(onExploreRequested: widget.onExploreRequested);
     }
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         ...state.reports.map(
-          (report) => _ReportCard(
+          (report) => _LibraryReportCard(
             key: ValueKey('library-card-${report.id}'),
             report: report,
             onOpen: () => _openFormats(report),
-            onGenerate: () => _openFormats(report),
             onRate: () => _showRatingDialog(context, report.id),
-            onDelete: () => viewModel.deleteReport(report.id),
+            onMenu: () => _showReportMenu(report),
           ),
         ),
         _buildLoadMore(state),
@@ -205,7 +190,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
-  /// Meminta nilai 1–10 lalu menyimpan penilaian melalui view model.
+  /// Meminta nilai 1-10 lalu menyimpan penilaian melalui view model.
   Future<void> _showRatingDialog(BuildContext context, String reportId) async {
     final reportIndex = viewModel.state.reports.indexWhere(
       (report) => report.id == reportId,
@@ -252,6 +237,44 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (rating != null) await viewModel.rateReport(reportId, rating);
   }
 
+  /// Menampilkan menu aksi laporan sesuai pola LibraryMenu.
+  Future<void> _showReportMenu(LibraryReport report) async {
+    await showAppSheet<void>(
+      context,
+      title: 'Report options',
+      builder: (sheetContext) => _LibraryMenuSheet(
+        report: report,
+        onRate: () {
+          Navigator.of(sheetContext).pop();
+          _showRatingDialog(context, report.id);
+        },
+        onGenerate: () {
+          Navigator.of(sheetContext).pop();
+          _openFormats(report);
+        },
+        onDelete: () {
+          Navigator.of(sheetContext).pop();
+          _confirmDelete(report);
+        },
+      ),
+    );
+  }
+
+  /// Meminta konfirmasi hapus; batal tidak pernah memanggil repositori.
+  Future<void> _confirmDelete(LibraryReport report) async {
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Delete report?',
+      message:
+          '"${report.title}" will be removed from your library. This cannot be undone.',
+      confirmLabel: 'Delete',
+      cancelLabel: 'Keep',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    await viewModel.deleteReport(report.id);
+  }
+
   /// Membuka pemilih format tersimpan untuk paper dari kartu pustaka.
   Future<void> _openFormats(LibraryReport report) async {
     final api = widget.reportFormatsApi;
@@ -292,12 +315,23 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (!state.hasMore) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: OutlinedButton(
+      child: AppPrimaryButton(
         key: const ValueKey('library-load-more'),
+        label: 'Load more',
+        tone: AppButtonTone.secondary,
+        expand: true,
         onPressed: viewModel.loadMore,
-        child: const Text('Load more'),
       ),
     );
+  }
+
+  String _countLabel(LibraryViewState state) {
+    if (state.syncState == LibrarySyncState.loading && state.reports.isEmpty) {
+      return 'Loading...';
+    }
+    return state.reports.length == 1
+        ? '1 report'
+        : '${state.reports.length} reports';
   }
 
   String _statusLabel(LibraryViewState state) {

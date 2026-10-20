@@ -1,379 +1,238 @@
-// Bagian komponen tampilan privat layar pustaka: kotak cari, kartu, pil, dan bintang.
+// Bagian komponen tampilan privat layar pustaka: kartu laporan, rating, dan menu.
 part of 'library_screen.dart';
 
-// Search box with Clear Button (x)
-
-class _SearchBox extends StatelessWidget {
-  const _SearchBox({required this.controller, required this.onChanged});
-
-  final TextEditingController controller;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
-        borderRadius: BorderRadius.circular(11),
-      ),
-      child: TextField(
-        key: const ValueKey('library-search'),
-        controller: controller,
-        onChanged: onChanged,
-        style: Theme.of(context).textTheme.bodyLarge,
-        decoration: InputDecoration(
-          hintText: 'Search reports...',
-          hintStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          prefixIcon: const Icon(Icons.search_rounded, size: 20),
-          suffixIcon: ValueListenableBuilder<TextEditingValue>(
-            valueListenable: controller,
-            builder: (context, value, child) {
-              if (value.text.isEmpty) return const SizedBox.shrink();
-              return IconButton(
-                icon: const Icon(Icons.clear, size: 18),
-                tooltip: 'Clear search',
-                onPressed: () {
-                  controller.clear();
-                  onChanged('');
-                },
-              );
-            },
-          ),
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          filled: false,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 13,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// Report card with 5-star rating & delete confirmation
-
-class _ReportCard extends StatelessWidget {
-  const _ReportCard({
+/// Kartu satu laporan dengan metadata kategori, format, rating, dan menu aksi.
+class _LibraryReportCard extends StatelessWidget {
+  const _LibraryReportCard({
     super.key,
     required this.report,
     required this.onOpen,
-    required this.onGenerate,
     required this.onRate,
-    required this.onDelete,
+    required this.onMenu,
   });
 
   final LibraryReport report;
   final VoidCallback onOpen;
-  final VoidCallback onGenerate;
   final VoidCallback onRate;
-  final VoidCallback onDelete;
-
-  String _humanizeCategory(String category) {
-    return switch (category.toLowerCase()) {
-      'machine-learning' || 'cs.lg' => 'Machine Learning',
-      'computer-vision' || 'cs.cv' => 'Computer Vision',
-      'nlp' || 'cs.cl' => 'NLP',
-      'ai' || 'cs.ai' || 'artificial-intelligence' => 'AI',
-      'information-retrieval' || 'cs.ir' => 'Information Retrieval',
-      'statistical-ml' || 'stat.ml' => 'Statistical ML',
-      _ =>
-        category
-            .replaceAll('-', ' ')
-            .split(' ')
-            .map(
-              (w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}',
-            )
-            .join(' '),
-    };
-  }
-
-  String _humanizeContribution(String contribution) {
-    return switch (contribution.toLowerCase()) {
-      'method' || 'metodologis' => 'Methodological',
-      'empirical' || 'empiris' => 'Empirical',
-      'theoretical' || 'teoretis' => 'Theoretical',
-      'application' || 'aplikasi' => 'Application',
-      'survey' || 'tinjauan' => 'Survey / Review',
-      _ => contribution,
-    };
-  }
-
-  Future<void> _confirmDelete(BuildContext context) async {
-    final colors = Theme.of(context).colorScheme;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: colors.outline),
-        ),
-        title: Text(
-          'Delete report?',
-          style: Theme.of(dialogContext).textTheme.titleLarge,
-        ),
-        content: Text(
-          '"${report.title}" will be removed from your library.',
-          style: Theme.of(dialogContext).textTheme.bodyMedium,
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: colors.error,
-              foregroundColor: colors.onError,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      onDelete();
-    }
-  }
+  final VoidCallback onMenu;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final (catBg, _) = AppColors.categoryColors(report.category);
-    final catName = _humanizeCategory(report.category);
-    final contribName = _humanizeContribution(report.contributionType);
-    final dateStr = formatDateYmd(report.publishedAtUtc);
+    final tokens = context.appThemeTokens;
+    final (categoryColor, _) = _categoryColors(tokens, report.category);
+    final formatLabel = report.pipelineVersion.isEmpty
+        ? ''
+        : reportFormatLabels[report.pipelineVersion] ?? report.pipelineVersion;
+    final dateLabel = formatDateYmd(report.publishedAtUtc);
 
-    return Semantics(
-      container: true,
-      label:
-          '${report.title}, category ${report.category}, '
-          'contribution ${report.contributionType}, '
-          'rating ${report.rating ?? 'not rated'}',
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        decoration: BoxDecoration(
-          color: colors.surface,
-          border: Border.all(color: colors.outline),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: Border.all(color: tokens.border),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          AppListRow(
+            key: ValueKey('library-open-${report.id}'),
+            title: report.title,
+            subtitle: report.authors.isEmpty ? null : report.authors,
+            trailing: AppIconButton(
+              key: ValueKey('library-menu-${report.id}'),
+              icon: Icons.more_horiz,
+              tooltip: 'Report options',
+              onPressed: onMenu,
+            ),
+            onTap: onOpen,
+            showHairline: false,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
-                // Colored swatch
-                Container(width: 6, decoration: BoxDecoration(color: catBg)),
-
-                // Card body
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        // Title
-                        Text(
-                          report.title,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 5),
-
-                        // Meta: authors · date
-                        Text(
-                          '${report.authors} · $dateStr',
-                          style: Theme.of(context).textTheme.bodySmall,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Badges & 5-star rating row
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: <Widget>[
-                            _Pill(
-                              label: contribName,
-                              bg: colors.primaryContainer,
-                              fg: colors.primary,
-                              hasBorder: false,
-                            ),
-                            _Pill(
-                              label: catName,
-                              bg: colors.surfaceContainer,
-                              fg: colors.onSurfaceVariant,
-                              hasBorder: true,
-                            ),
-                            if (report.pipelineVersion.isNotEmpty)
-                              _Pill(
-                                label:
-                                    reportFormatLabels[report
-                                        .pipelineVersion] ??
-                                    report.pipelineVersion,
-                                bg: colors.secondaryContainer,
-                                fg: colors.secondary,
-                                hasBorder: false,
-                              ),
-                            _StarRating(rating: report.rating),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        const Divider(height: 1),
-                        const SizedBox(height: 10),
-
-                        // Action row
-                        Wrap(
-                          spacing: 4,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: <Widget>[
-                            FilledButton.icon(
-                              key: ValueKey('library-open-${report.id}'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: colors.primary,
-                                foregroundColor: colors.onPrimary,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                textStyle: Theme.of(
-                                  context,
-                                ).textTheme.labelLarge,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(9),
-                                ),
-                              ),
-                              icon: const Icon(
-                                Icons.chrome_reader_mode_outlined,
-                                size: 15,
-                              ),
-                              onPressed: onOpen,
-                              label: const Text('Read report'),
-                            ),
-                            const SizedBox(width: 6),
-                            IconButton(
-                              key: ValueKey('library-generate-${report.id}'),
-                              tooltip: 'Generate another format',
-                              onPressed: onGenerate,
-                              icon: const Icon(Icons.add_circle_outline),
-                            ),
-                            TextButton.icon(
-                              key: ValueKey('library-rate-${report.id}'),
-                              icon: const Icon(
-                                Icons.star_outline_rounded,
-                                size: 15,
-                              ),
-                              onPressed: onRate,
-                              label: const Text('Rate'),
-                            ),
-                            IconButton(
-                              key: ValueKey('library-delete-${report.id}'),
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 18,
-                              ),
-                              tooltip: 'Delete',
-                              color: colors.onSurfaceVariant,
-                              onPressed: () => _confirmDelete(context),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                AppChip(
+                  label: _humanizeCategory(report.category),
+                  dotColor: categoryColor,
+                ),
+                Text(
+                  dateLabel,
+                  style: TextStyle(fontSize: 12, color: tokens.inkSoft),
+                ),
+                if (formatLabel.isNotEmpty)
+                  AppChip(
+                    label: formatLabel,
+                    tone: AppChipTone.format,
+                    selected: true,
                   ),
+                _RatingControl(
+                  key: ValueKey('library-rate-${report.id}'),
+                  rating: report.rating,
+                  onTap: onRate,
                 ),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
-// Pill badge
-
-class _Pill extends StatelessWidget {
-  const _Pill({
-    required this.label,
-    required this.bg,
-    required this.fg,
-    required this.hasBorder,
-  });
-
-  final String label;
-  final Color bg;
-  final Color fg;
-  final bool hasBorder;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-        border: hasBorder
-            ? Border.all(color: Theme.of(context).colorScheme.outline)
-            : null,
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          fontWeight: FontWeight.w500,
-          color: fg,
-        ),
-      ),
-    );
-  }
-}
-
-// 5-Star rating component
-
-class _StarRating extends StatelessWidget {
-  const _StarRating({required this.rating});
+/// Menampilkan bintang penilaian dan membuka dialog rating saat ditekan.
+class _RatingControl extends StatelessWidget {
+  const _RatingControl({super.key, required this.rating, required this.onTap});
 
   final int? rating;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    // Rating 1-10 mapped to 5 stars
-    final filledStars = rating != null ? (rating! / 2).round().clamp(0, 5) : 0;
+    final tokens = context.appThemeTokens;
+    final filledStars = rating == null ? 0 : (rating! / 2).round().clamp(0, 5);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ...List.generate(5, (index) {
+              final filled = index < filledStars;
+              return Icon(
+                filled ? Icons.star_rounded : Icons.star_outline_rounded,
+                size: 15,
+                color: filled ? tokens.copper : tokens.inkFaint,
+              );
+            }),
+            const SizedBox(width: 4),
+            Text(
+              rating == null ? 'Rate' : '$rating/10',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: rating == null ? tokens.steelText : tokens.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-    return Row(
+/// Menu aksi laporan sesuai pola LibraryMenu.
+class _LibraryMenuSheet extends StatelessWidget {
+  const _LibraryMenuSheet({
+    required this.report,
+    required this.onRate,
+    required this.onGenerate,
+    required this.onDelete,
+  });
+
+  final LibraryReport report;
+  final VoidCallback onRate;
+  final VoidCallback onGenerate;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.appThemeTokens;
+    return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        ...List.generate(5, (index) {
-          final isFilled = index < filledStars;
-          return Icon(
-            isFilled ? Icons.star_rounded : Icons.star_outline_rounded,
-            size: 15,
-            color: isFilled
-                ? colors.primary
-                : colors.onSurfaceVariant.withValues(alpha: 0.5),
-          );
-        }),
-        const SizedBox(width: 4),
         Text(
-          rating != null ? '$rating/10' : 'Not rated',
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-            color: rating != null ? colors.primary : colors.onSurfaceVariant,
+          report.title,
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _humanizeCategory(report.category),
+          style: TextStyle(fontSize: 12, color: tokens.inkSoft),
+        ),
+        const SizedBox(height: 12),
+        AppListRow(
+          key: ValueKey('library-menu-rate-${report.id}'),
+          title: 'Rate report',
+          leading: Icon(
+            Icons.star_outline_rounded,
+            size: 22,
+            color: tokens.inkSoft,
           ),
+          trailing: report.rating == null
+              ? null
+              : Text(
+                  '${report.rating} / 10',
+                  style: TextStyle(fontSize: 13, color: tokens.inkSoft),
+                ),
+          onTap: onRate,
+        ),
+        AppListRow(
+          key: ValueKey('library-generate-${report.id}'),
+          title: 'Generate another format',
+          leading: Icon(
+            Icons.grid_view_outlined,
+            size: 22,
+            color: tokens.inkSoft,
+          ),
+          onTap: onGenerate,
+        ),
+        AppListRow(
+          key: ValueKey('library-delete-${report.id}'),
+          title: 'Delete report',
+          leading: Icon(
+            Icons.delete_outline_rounded,
+            size: 22,
+            color: tokens.terracottaText,
+          ),
+          onTap: onDelete,
         ),
       ],
     );
   }
+}
+
+/// Memetakan kategori ke pasangan warna token agar tidak memakai warna mentah.
+(Color, Color) _categoryColors(AppThemeTokens tokens, String category) {
+  return switch (category.toLowerCase()) {
+    'cs.ai' ||
+    'ai' ||
+    'artificial-intelligence' => (tokens.catAI, tokens.catAIText),
+    'cs.lg' || 'machine-learning' => (tokens.catLG, tokens.catLGText),
+    'cs.cl' || 'nlp' => (tokens.catCL, tokens.catCLText),
+    'cs.cv' || 'computer-vision' => (tokens.catCV, tokens.catCVText),
+    'cs.ir' || 'information-retrieval' => (tokens.catIR, tokens.catIRText),
+    'stat.ml' || 'statistical-ml' => (tokens.catStatML, tokens.catStatMLText),
+    _ => (tokens.surface2, tokens.inkSoft),
+  };
+}
+
+/// Menyusun nama kategori yang dapat dibaca pengguna.
+String _humanizeCategory(String category) {
+  if (category.isEmpty) return 'Uncategorized';
+  return switch (category.toLowerCase()) {
+    'machine-learning' || 'cs.lg' => 'Machine Learning',
+    'computer-vision' || 'cs.cv' => 'Computer Vision',
+    'nlp' || 'cs.cl' => 'NLP',
+    'ai' || 'cs.ai' || 'artificial-intelligence' => 'AI',
+    'information-retrieval' || 'cs.ir' => 'Information Retrieval',
+    'statistical-ml' || 'stat.ml' => 'Statistical ML',
+    _ =>
+      category
+          .replaceAll('-', ' ')
+          .split(' ')
+          .map((word) {
+            if (word.isEmpty) return '';
+            return '${word[0].toUpperCase()}${word.substring(1)}';
+          })
+          .join(' '),
+  };
 }
