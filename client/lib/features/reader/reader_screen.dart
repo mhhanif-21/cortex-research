@@ -5,25 +5,35 @@ import '../../core/api/request_ids.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/navigation/app_routes.dart';
-import '../library/report_format_picker.dart';
+import '../export/export_pdf_flow.dart';
+import '../export/export_port.dart';
+import '../export/export_report_context.dart';
 import '../report_pipeline/report_pipeline_api.dart';
+import 'reader_highlight_port.dart';
 import 'reader_models.dart';
 import 'reader_preferences.dart';
+import 'reader_screen_formats.dart';
 import 'reader_view_model.dart';
 import 'safe_markdown.dart';
 
 part 'reader_screen_core_actions.dart';
 part 'reader_screen_chrome.dart';
+part 'reader_screen_menu.dart';
+part 'reader_screen_rating.dart';
+part 'reader_screen_states.dart';
 part 'reader_screen_nodes.dart';
 part 'reader_screen_math.dart';
 part 'reader_screen_figures.dart';
 part 'reader_screen_evidence.dart';
 part 'reader_screen_sheets.dart';
+part 'reader_screen_blocks.dart';
+part 'reader_screen_tables.dart';
 part 'reader_screen_helpers.dart';
 part 'reader_screen_widgets.dart';
 
@@ -46,6 +56,9 @@ class ReaderScreen extends StatefulWidget {
     this.reportFormatsApi,
     this.reportMetadataFactory,
     this.onGenerateFormatRequested,
+    this.exportPort,
+    this.onReportProblem,
+    this.highlightPort = const UnavailableReaderHighlightPort(),
   });
 
   final ReaderViewModel viewModel;
@@ -54,6 +67,15 @@ class ReaderScreen extends StatefulWidget {
   final ReportRequestMetadataFactory? reportMetadataFactory;
   final void Function(String paperId, String pipelineVersion)?
   onGenerateFormatRequested;
+
+  /// Port export PDF opsional; pill Export hanya tampil saat port tersedia.
+  final ExportPort? exportPort;
+
+  /// Callback Report a problem opsional; item menu nonaktif saat kosong.
+  final VoidCallback? onReportProblem;
+
+  /// Port highlight durable; default menyatakan belum tersedia.
+  final ReaderHighlightPort highlightPort;
 
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
@@ -69,6 +91,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   String? _lastParsedMarkdown;
   List<SafeMarkdownNode> _cachedNodes = const [];
+  final Map<int, GlobalKey> _headingKeys = <int, GlobalKey>{};
+  final Map<int, double> _headingOffsets = <int, double>{};
   bool _deleteConfirmPending = false;
 
   String? _toastMessage;
@@ -97,15 +121,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return (words / 200).ceil().clamp(1, 120);
   }
 
-  void _scrollToRating() {
-    if (!_scrollController.hasClients) return;
-    _scrollController.animateTo(
-      _scrollController.position.maxScrollExtent,
-      duration: const Duration(milliseconds: 600),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
   /// Membuka daftar format tersimpan dan jalur pembuatan format tambahan.
   Future<void> _openFormats(ReaderReport report) async {
     final api = widget.reportFormatsApi;
@@ -113,20 +128,27 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (api == null || metadataFactory == null || report.paperId.isEmpty) {
       return;
     }
+    final tokens = ReaderThemeTokens.forTheme(
+      ReaderPreferences.normalizeTheme(viewModel.state.theme),
+    );
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: ReportFormatPicker(
-          paperId: report.paperId,
-          api: api,
-          metadataFactory: metadataFactory,
-          onOpenReport: (format) => Navigator.of(
-            this.context,
-          ).pushNamed(AppRoutes.report(format.reportId)),
-          onGenerateFormat: (version) =>
-              widget.onGenerateFormatRequested?.call(report.paperId, version),
-        ),
+      backgroundColor: tokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => ReaderFormatsSheet(
+        paperId: report.paperId,
+        api: api,
+        metadataFactory: metadataFactory,
+        tokens: tokens,
+        currentVersion: report.pipelineVersion,
+        onOpenReport: (format) => Navigator.of(
+          this.context,
+        ).pushNamed(AppRoutes.report(format.reportId)),
+        onGenerateFormat: (version) =>
+            widget.onGenerateFormatRequested?.call(report.paperId, version),
       ),
     );
   }
@@ -151,6 +173,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
+    _captureHeadingOffsets();
     final max = _scrollController.position.maxScrollExtent;
     final offset = _scrollController.offset;
     if (max > 0) {
@@ -172,7 +195,27 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   void _onStateChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _captureHeadingOffsets();
+    });
+  }
+
+  /// Mengambil GlobalKey stabil per heading agar offset nyata dapat diukur.
+  GlobalKey _headingKeyFor(int index) =>
+      _headingKeys.putIfAbsent(index, () => GlobalKey());
+
+  /// Mencatat offset konten tiap heading yang sudah dibangun oleh SliverList.
+  void _captureHeadingOffsets() {
+    if (!_scrollController.hasClients) return;
+    final scrollOffset = _scrollController.offset;
+    for (final entry in _headingKeys.entries) {
+      final renderObject = entry.value.currentContext?.findRenderObject();
+      if (renderObject is! RenderBox || !renderObject.hasSize) continue;
+      final top = renderObject.localToGlobal(Offset.zero).dy;
+      _headingOffsets[entry.key] = scrollOffset + top;
+    }
   }
 
   @override
@@ -181,28 +224,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final tokens = _tokens(state.theme);
 
     if (state.syncState == ReaderSyncState.loading) {
-      return Theme(
-        data: _themeData(state.theme),
-        child: Scaffold(
-          backgroundColor: tokens.background,
-          body: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircularProgressIndicator(color: tokens.accent),
-                const SizedBox(height: 16),
-                Text(
-                  'Loading report…',
-                  style: GoogleFonts.ibmPlexMono(
-                    fontSize: 13,
-                    color: tokens.textSoft,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+      return _buildLoadingScreen(state, tokens);
+    }
+
+    if (state.syncState == ReaderSyncState.offline && state.report == null) {
+      return _buildOfflineScreen(state, tokens);
     }
 
     if (state.syncState == ReaderSyncState.notFound ||
@@ -270,25 +296,30 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   anchors: selectableRegionState.contextMenuAnchors,
                   children: [
                     TextButton.icon(
+                      key: const ValueKey('reader-selection-highlight'),
                       icon: Icon(
                         Icons.brush_rounded,
                         size: 15,
                         color: tokens.accent,
                       ),
                       label: Text(
-                        'Sorot',
+                        'Highlight',
                         style: TextStyle(
                           color: tokens.accent,
                           fontWeight: FontWeight.w600,
                           fontSize: 12.5,
                         ),
                       ),
-                      onPressed: () {
-                        selectableRegionState.hideToolbar();
-                        _showToast('Highlighted', icon: Icons.brush_rounded);
-                      },
+                      onPressed: () => unawaited(
+                        _highlightSelection(
+                          selectableRegionState,
+                          report,
+                          tokens,
+                        ),
+                      ),
                     ),
                     TextButton.icon(
+                      key: const ValueKey('reader-selection-copy'),
                       icon: Icon(
                         Icons.copy_rounded,
                         size: 15,
@@ -312,7 +343,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         }
                         selectableRegionState.hideToolbar();
                         _showToast(
-                          'Disalin ke clipboard',
+                          'Copied to clipboard',
                           icon: Icons.check_rounded,
                         );
                       },
@@ -329,7 +360,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 slivers: <Widget>[
                   const SliverToBoxAdapter(child: SizedBox(height: 84)),
                   SliverToBoxAdapter(
-                    child: _buildHeader(report, state, tokens),
+                    child: _buildHeader(report, state, tokens, readMinutes),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Column(
+                      children: _buildStateBanners(report, state, tokens),
+                    ),
                   ),
                   SliverList(
                     delegate: SliverChildBuilderDelegate(

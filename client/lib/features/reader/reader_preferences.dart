@@ -40,8 +40,11 @@ class ReaderPreferences {
     return value.clamp(0.85, 2.0).toDouble();
   }
 
-  static ReaderTheme normalizeTheme(ReaderTheme theme) =>
-      theme == ReaderTheme.dark ? ReaderTheme.dark : ReaderTheme.light;
+  /// Menormalkan tema baca: alias lama Malam menjadi Dark, sisanya tetap.
+  static ReaderTheme normalizeTheme(ReaderTheme theme) => switch (theme) {
+    ReaderTheme.malam => ReaderTheme.dark,
+    _ => theme,
+  };
 }
 
 abstract interface class ReaderPreferencesRepository {
@@ -109,6 +112,13 @@ class ReaderPreferencesStore extends ChangeNotifier {
 
   Future<void> setContentWidth(ReaderContentWidth contentWidth) async {
     _preferences = _preferences.copyWith(contentWidth: contentWidth);
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Mengembalikan seluruh preferensi reader ke nilai bawaan lalu menyimpan.
+  Future<void> reset() async {
+    _preferences = const ReaderPreferences();
     notifyListeners();
     await _persist();
   }

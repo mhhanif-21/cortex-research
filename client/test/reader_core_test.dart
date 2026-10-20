@@ -56,6 +56,8 @@ void main() {
           'reader_theme': 'dark',
           'reader_font_scale': 1.5,
           'reader_font_family': 'System',
+          'reader_line_height': 'comfortable',
+          'reader_content_width': 'standard',
         },
         'base_version': 7,
       });
@@ -131,7 +133,8 @@ void main() {
     final presentation = V2ReportPresentation.fromArtifact(artifact: artifact);
 
     expect(presentation.pipelineVersion, proseSummaryV1);
-    expect(presentation.authors, 'Prose Summary');
+    expect(presentation.authors, isEmpty);
+    expect(presentation.formatLabel, 'Prose Summary');
     expect(presentation.title, 'Ringkasan Prosa');
     expect(presentation.markdown, contains('Isi ringkasan.'));
     expect(presentation.figures, isEmpty);

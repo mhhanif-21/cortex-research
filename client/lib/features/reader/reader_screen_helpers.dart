@@ -78,19 +78,15 @@ extension _ReaderScreenHelpers on _ReaderScreenState {
     return base.resolve(assetPath.substring(1));
   }
 
-  String _humanizeTheme(ReaderTheme t) => switch (t) {
-    ReaderTheme.light => 'Light',
-    ReaderTheme.dark => 'Dark',
-    ReaderTheme.sepia => 'Sepia',
-    ReaderTheme.malam => 'Malam',
-  };
-
   void _showFullScreenImage(
     BuildContext context,
     Uri imageUri,
     Map<String, String>? headers,
-    String caption,
-  ) {
+    String caption, {
+    int index = 1,
+    int total = 1,
+    VoidCallback? openInPaper,
+  }) {
     final transformController = TransformationController();
     double currentScale = 1.0;
 
@@ -126,6 +122,21 @@ extension _ReaderScreenHelpers on _ReaderScreenState {
                     color: AppColors.onOverlay,
                   ),
                 ),
+                actions: <Widget>[
+                  TextButton(
+                    key: const ValueKey('reader-figure-viewer-open'),
+                    onPressed: openInPaper,
+                    child: Text(
+                      'Open in paper',
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 12.5,
+                        color: openInPaper == null
+                            ? AppColors.onOverlay.withAlpha(120)
+                            : AppColors.copper,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               body: Stack(
                 children: [
@@ -143,6 +154,26 @@ extension _ReaderScreenHelpers on _ReaderScreenState {
                         imageUri.toString(),
                         headers: headers,
                         fit: BoxFit.contain,
+                        errorBuilder: (context, error, stackTrace) => Text(
+                          'Figure image is not reachable right now.',
+                          key: const ValueKey('reader-figure-viewer-error'),
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 13,
+                            color: AppColors.onOverlay,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 12,
+                    right: 16,
+                    child: Text(
+                      'Figure $index of $total',
+                      key: const ValueKey('reader-figure-viewer-counter'),
+                      style: GoogleFonts.ibmPlexMono(
+                        fontSize: 11.5,
+                        color: AppColors.onOverlay,
                       ),
                     ),
                   ),

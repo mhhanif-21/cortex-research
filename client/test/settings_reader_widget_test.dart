@@ -50,7 +50,9 @@ void main() {
     preferences.dispose();
   });
 
-  testWidgets('daily schedule uses the Material time picker', (tester) async {
+  testWidgets('daily schedule opens the daily time picker sheet', (
+    tester,
+  ) async {
     final client = RecordingCoreApiClient(
       fetchResults: settingsReaderLoadResults(),
     );
@@ -74,7 +76,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('settings-daily-time-picker')));
     await tester.pumpAndSettle();
-    expect(find.byType(TimePickerDialog), findsOneWidget);
+    expect(find.byIcon(Icons.keyboard_outlined), findsOneWidget);
+    expect(find.text('OK'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-fetch-time')), findsNothing);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
@@ -188,7 +191,7 @@ void main() {
 
     final sizeControl = find.byKey(const ValueKey('settings-app-font-size'));
     await tester.ensureVisible(sizeControl);
-    await tester.tap(find.text('Large').last);
+    await tester.tap(find.text('L').last);
     await tester.pumpAndSettle();
     expect(appearance.preferences.fontSize, AppFontSize.large);
     expect(readerPreferences.preferences.theme, ReaderTheme.light);

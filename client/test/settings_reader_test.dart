@@ -103,6 +103,8 @@ void main() {
         'reader_theme': 'dark',
         'reader_font_family': 'Serif',
         'reader_font_scale': 1.4,
+        'reader_line_height': 'compact',
+        'reader_content_width': 'narrow',
       };
       final client = RecordingCoreApiClient(
         fetchResults: <String, ApiResult<Object?>>{
@@ -125,6 +127,8 @@ void main() {
       await store.setTheme(ReaderTheme.dark);
       await store.setFontFamily('Serif');
       await store.setFontScale(1.4);
+      await store.setLineHeight(ReaderLineHeight.compact);
+      await store.setContentWidth(ReaderContentWidth.narrow);
 
       final lastCommand = client.commands.last;
       expect(lastCommand.method, 'PATCH');
@@ -135,6 +139,8 @@ void main() {
           'reader_theme': 'dark',
           'reader_font_family': 'Serif',
           'reader_font_scale': 1.4,
+          'reader_line_height': 'compact',
+          'reader_content_width': 'narrow',
         },
         'base_version': 7,
       });
@@ -146,6 +152,8 @@ void main() {
       expect(store.preferences.theme, ReaderTheme.dark);
       expect(store.preferences.fontFamily, 'Serif');
       expect(store.preferences.fontScale, 1.4);
+      expect(store.preferences.lineHeight, ReaderLineHeight.compact);
+      expect(store.preferences.contentWidth, ReaderContentWidth.narrow);
       store.dispose();
     },
   );

@@ -11,6 +11,9 @@ enum SafeMarkdownNodeType {
   link,
   notice,
   visual,
+  definition,
+  callout,
+  equation,
 }
 
 class SafeMarkdownNode {
@@ -47,8 +50,13 @@ class SafeMarkdownParser {
   const SafeMarkdownParser._();
 
   static final RegExp _heading = RegExp(r'^(#{1,6})\s+(.+)$');
-  static final RegExp _bullet = RegExp(r'^\s*[-*]\s+(.+)$');
-  static final RegExp _numbered = RegExp(r'^\s*\d+[.)]\s+(.+)$');
+  static final RegExp _bullet = RegExp(r'^(\s*)[-*+\u2212]\s+(.+)$');
+  static final RegExp _numbered = RegExp(r'^(\s*)\d+[.)]\s+(.+)$');
+  static final RegExp _definition = RegExp(
+    r'^\*\*(.+?)\*\*\s*[:\u2014-]\s*(.+)$',
+  );
+  static final RegExp _calloutMarker = RegExp(r'^\[!(\w+)\]\s*(.*)$');
+  static final RegExp _equationTag = RegExp(r'\\tag\{(\d+)\}');
   static final RegExp _link = RegExp(r'^\[([^\]]+)\]\(([^)]+)\)$');
   static final RegExp _unsafeTag = RegExp(
     r'<\s*(script|style|iframe|object|embed|form|input|button)\b',
@@ -118,6 +126,82 @@ class SafeMarkdownParser {
         continue;
       }
 
+      final trimmed = line.trim();
+      if (trimmed.startsWith(r'$$')) {
+        final closed = trimmed.endsWith(r'$$') && trimmed.length > 4;
+        final body = closed
+            ? trimmed.substring(2, trimmed.length - 2)
+            : trimmed.substring(2);
+        final formulaLines = <String>[body];
+        if (!closed) {
+          while (index + 1 < lines.length &&
+              !lines[index + 1].trim().endsWith(r'$$')) {
+            index++;
+            formulaLines.add(lines[index]);
+          }
+          if (index + 1 < lines.length) {
+            index++;
+            formulaLines.add(lines[index].trim().replaceAll(r'$$', ''));
+          }
+        }
+        final formula = formulaLines.join(' ').trim();
+        final tag = _equationTag.firstMatch(formula);
+        nodes.add(
+          SafeMarkdownNode(
+            type: SafeMarkdownNodeType.equation,
+            text: tag == null ? formula : formula.replaceAll(tag.group(0)!, ''),
+            level: tag == null ? 0 : int.parse(tag.group(1)!),
+          ),
+        );
+        index++;
+        continue;
+      }
+      if (trimmed.startsWith('>')) {
+        final quoteLines = <String>[];
+        while (index < lines.length && lines[index].trim().startsWith('>')) {
+          quoteLines.add(
+            lines[index].trim().replaceFirst(RegExp(r'^>\s?'), ''),
+          );
+          index++;
+        }
+        final marker = _calloutMarker.firstMatch(quoteLines.first.trim());
+        if (marker != null) {
+          nodes.add(
+            SafeMarkdownNode(
+              type: SafeMarkdownNodeType.callout,
+              text: _stripHtml(marker.group(2)!.trim()),
+              rows: <List<String>>[
+                <String>[_stripHtml(quoteLines.skip(1).join(' ').trim())],
+              ],
+            ),
+          );
+        } else {
+          nodes.add(
+            SafeMarkdownNode(
+              type: SafeMarkdownNodeType.callout,
+              text: '',
+              rows: <List<String>>[
+                <String>[_stripHtml(quoteLines.join(' ').trim())],
+              ],
+            ),
+          );
+        }
+        continue;
+      }
+      final definition = _definition.firstMatch(trimmed);
+      if (definition != null) {
+        nodes.add(
+          SafeMarkdownNode(
+            type: SafeMarkdownNodeType.definition,
+            text: _stripHtml(definition.group(1)!),
+            rows: <List<String>>[
+              <String>[_stripHtml(definition.group(2)!)],
+            ],
+          ),
+        );
+        index++;
+        continue;
+      }
       final heading = _heading.firstMatch(line.trim());
       if (heading != null) {
         nodes.add(
@@ -149,7 +233,8 @@ class SafeMarkdownParser {
         nodes.add(
           SafeMarkdownNode(
             type: SafeMarkdownNodeType.bullet,
-            text: _stripHtml(bullet.group(1)!),
+            text: _stripHtml(bullet.group(2)!),
+            level: _markerLevel(line, bullet.group(1)!.length),
           ),
         );
         index++;
@@ -160,7 +245,8 @@ class SafeMarkdownParser {
         nodes.add(
           SafeMarkdownNode(
             type: SafeMarkdownNodeType.numbered,
-            text: _stripHtml(numbered.group(1)!),
+            text: _stripHtml(numbered.group(2)!),
+            level: (numbered.group(1)!.length / 2).floor(),
           ),
         );
         index++;
@@ -198,6 +284,15 @@ class SafeMarkdownParser {
       );
     }
     return List<SafeMarkdownNode>.unmodifiable(nodes);
+  }
+
+  /// Menghitung tingkat sarang list dari indentasi dan menandai pro dan kontra.
+  static int _markerLevel(String line, int indent) {
+    final marker = line.trimLeft().substring(0, 1);
+    final depth = indent ~/ 2;
+    if (marker == '+') return -1;
+    if (marker == '\u2212') return -2;
+    return depth;
   }
 
   static bool _isTableStart(List<String> lines, int index) {

@@ -21,11 +21,13 @@ extension _ReaderScreenCoreActions on _ReaderScreenState {
     return _cachedNodes;
   }
 
+  /// Menggulir ke heading memakai offset hasil pengukuran, lalu jatuh ke rasio.
   void _scrollToHeading(int headingIndex, int totalNodes) {
     if (!_scrollController.hasClients) return;
+    final measured = _headingOffsets[headingIndex];
     final max = _scrollController.position.maxScrollExtent;
     final targetOffset =
-        (headingIndex / (totalNodes == 0 ? 1 : totalNodes)) * max;
+        measured ?? (headingIndex / (totalNodes == 0 ? 1 : totalNodes)) * max;
     _scrollController.animateTo(
       targetOffset.clamp(0.0, max),
       duration: const Duration(milliseconds: 500),

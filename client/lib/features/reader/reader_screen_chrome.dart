@@ -69,6 +69,18 @@ extension _ReaderScreenChrome on _ReaderScreenState {
             ),
           ),
 
+          // More options sheet
+          IconButton(
+            key: const ValueKey('reader-more'),
+            tooltip: 'More options',
+            onPressed: () => _showReaderMenu(context, report, state, tokens),
+            icon: Icon(
+              Icons.more_horiz_rounded,
+              size: 20,
+              color: tokens.textSoft,
+            ),
+          ),
+
           // Delete action (two-tap)
           _deleteButton(state, tokens),
         ],
@@ -97,6 +109,9 @@ extension _ReaderScreenChrome on _ReaderScreenState {
     ReaderThemeTokens tokens,
     List<SafeMarkdownNode> nodes,
   ) {
+    final readMinutes = _estimateReadingTimeMinutes(
+      state.report?.markdown ?? '',
+    );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
@@ -120,7 +135,7 @@ extension _ReaderScreenChrome on _ReaderScreenState {
               icon: Icons.format_list_bulleted_rounded,
               label: 'Contents',
               color: tokens.textSoft,
-              onTap: () => _showTocSheet(context, nodes, tokens),
+              onTap: () => _showTocSheet(context, nodes, tokens, readMinutes),
             ),
           ),
           if (widget.reportFormatsApi != null)
@@ -157,9 +172,20 @@ extension _ReaderScreenChrome on _ReaderScreenState {
               icon: Icons.star_outline_rounded,
               label: 'Rate',
               color: tokens.textSoft,
-              onTap: _scrollToRating,
+              onTap: () => _showRateDialog(context, state.report!, tokens),
             ),
           ),
+
+          // 4. Export PDF hanya tersedia saat port export disediakan runtime.
+          if (widget.exportPort != null && state.report != null)
+            Expanded(
+              child: _PillAction(
+                icon: Icons.picture_as_pdf_outlined,
+                label: 'Export',
+                color: tokens.textSoft,
+                onTap: () => _showExportSheet(context, state),
+              ),
+            ),
         ],
       ),
     );
@@ -171,8 +197,16 @@ extension _ReaderScreenChrome on _ReaderScreenState {
     ReaderReport report,
     ReaderViewState state,
     ReaderThemeTokens tokens,
+    int readMinutes,
   ) {
     final catColors = AppColors.categoryColors(report.displayCategory);
+    final formatLabel = report.formatLabel.isEmpty
+        ? 'Report'
+        : report.formatLabel;
+    final subCategory = report.signal['subcategory'];
+    final categoryLine = subCategory is String && subCategory.isNotEmpty
+        ? '${report.displayCategory} · $subCategory'
+        : report.displayCategory;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         state.contentWidth.horizontalPadding,
@@ -183,9 +217,8 @@ extension _ReaderScreenChrome on _ReaderScreenState {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          // Kicker: Colored category dot + category / date
           Row(
-            children: [
+            children: <Widget>[
               Container(
                 width: 7,
                 height: 7,
@@ -197,7 +230,7 @@ extension _ReaderScreenChrome on _ReaderScreenState {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '${report.displayCategory.toUpperCase()} · arXiv:${report.displayArxivId}',
+                  formatLabel.toUpperCase(),
                   style: GoogleFonts.ibmPlexMono(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
@@ -206,19 +239,25 @@ extension _ReaderScreenChrome on _ReaderScreenState {
                   ),
                 ),
               ),
-              Text(
-                'Theme: ${_humanizeTheme(state.theme)}',
-                style: GoogleFonts.ibmPlexMono(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w500,
-                  color: tokens.textSoft,
-                ),
-              ),
             ],
           ),
+          const SizedBox(height: 6),
+          Text(
+            'arXiv:${report.displayArxivId} · $readMinutes min read',
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 11,
+              color: tokens.textSoft,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            categoryLine,
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 11,
+              color: tokens.textSoft,
+            ),
+          ),
           const SizedBox(height: 14),
-
-          // Title (.r-title)
           Semantics(
             header: true,
             child: Text(
@@ -235,24 +274,20 @@ extension _ReaderScreenChrome on _ReaderScreenState {
               ),
             ),
           ),
-          const SizedBox(height: 12),
-
-          // Authors byline (.r-byline)
-          Text(
-            report.authors,
-            style: GoogleFonts.ibmPlexSans(
-              fontSize: 13.5,
-              color: tokens.textSoft,
-              height: 1.4,
+          if (report.authors.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 12),
+            Text(
+              report.authors,
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 13.5,
+                color: tokens.textSoft,
+                height: 1.4,
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 18),
-
-          // Hairline divider (.r-rule)
           Divider(color: tokens.border, height: 1, thickness: 1),
           const SizedBox(height: 14),
-
-          // Status feedback
           if (state.message.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),

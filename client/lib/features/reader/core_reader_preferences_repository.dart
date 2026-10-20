@@ -47,6 +47,8 @@ class CoreReaderPreferencesRepository implements ReaderPreferencesRepository {
             'reader_theme': preferences.theme.name,
             'reader_font_scale': preferences.fontScale,
             'reader_font_family': preferences.fontFamily,
+            'reader_line_height': preferences.lineHeight.name,
+            'reader_content_width': preferences.contentWidth.name,
           },
           'base_version': _requiredInt(settings['version']),
         },
@@ -67,9 +69,12 @@ class CoreReaderPreferencesRepository implements ReaderPreferencesRepository {
 
   ReaderPreferences _preferencesFromSettings(Map<String, Object?> settings) {
     final personalization = _map(settings['personalization_config']);
-    final theme = personalization['reader_theme'] == 'dark'
-        ? ReaderTheme.dark
-        : ReaderTheme.light;
+    // Tema Sepia kini tersimpan apa adanya; alias Malam lama tetap ke Dark.
+    final theme = switch (personalization['reader_theme']) {
+      'dark' || 'malam' => ReaderTheme.dark,
+      'sepia' => ReaderTheme.sepia,
+      _ => ReaderTheme.light,
+    };
     final fontScale = personalization['reader_font_scale'] is num
         ? (personalization['reader_font_scale'] as num).toDouble()
         : 1.0;

@@ -173,6 +173,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.drag(
+      find.byKey(const ValueKey('reader-scroll')),
+      const Offset(0, -240),
+    );
+    await tester.pump();
     expect(find.byKey(const ValueKey('reader-table-5')), findsOneWidget);
     await tester.drag(
       find.byKey(const ValueKey('reader-scroll')),

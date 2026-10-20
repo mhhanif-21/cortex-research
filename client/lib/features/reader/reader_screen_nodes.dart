@@ -101,7 +101,7 @@ extension _ReaderScreenNodes on _ReaderScreenState {
                 ),
               Text(
                 node.text,
-                key: ValueKey('reader-heading-$index'),
+                key: _headingKeyFor(index),
                 style: _applyReaderFont(
                   GoogleFonts.sourceSerif4(
                     fontSize: hSize * state.fontScale,
@@ -142,55 +142,17 @@ extension _ReaderScreenNodes on _ReaderScreenState {
         );
 
       case SafeMarkdownNodeType.bullet:
-        return Padding(
-          padding: EdgeInsets.symmetric(vertical: 4, horizontal: pad),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 4, right: 12),
-                child: Text(
-                  '•',
-                  style: _applyReaderFont(
-                    GoogleFonts.sourceSerif4(
-                      fontSize: 16 * state.fontScale,
-                      color: tokens.accent,
-                      height: 1.6,
-                    ),
-                    state,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _buildMathRichText(node.text, textStyle, tokens: tokens),
-              ),
-            ],
-          ),
-        );
-
       case SafeMarkdownNodeType.numbered:
-        return Padding(
-          padding: EdgeInsets.symmetric(vertical: 4, horizontal: pad),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 3, right: 10),
-                child: Text(
-                  '${index + 1}.',
-                  style: GoogleFonts.ibmPlexMono(
-                    fontSize: 12 * state.fontScale,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.accent,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _buildMathRichText(node.text, textStyle, tokens: tokens),
-              ),
-            ],
-          ),
-        );
+        return _buildListRun(index, nodes, state, tokens);
+
+      case SafeMarkdownNodeType.definition:
+        return _buildDefinition(index, node, state, tokens);
+
+      case SafeMarkdownNodeType.callout:
+        return _buildCallout(index, node, state, tokens);
+
+      case SafeMarkdownNodeType.equation:
+        return _buildEquation(index, node, state, tokens);
 
       case SafeMarkdownNodeType.code:
         return Container(
@@ -213,59 +175,7 @@ extension _ReaderScreenNodes on _ReaderScreenState {
         );
 
       case SafeMarkdownNodeType.table:
-        return Padding(
-          padding: EdgeInsets.symmetric(vertical: 12, horizontal: pad),
-          child: SingleChildScrollView(
-            key: ValueKey('reader-table-$index'),
-            scrollDirection: Axis.horizontal,
-            physics: const ClampingScrollPhysics(),
-            child: Table(
-              defaultColumnWidth: const IntrinsicColumnWidth(),
-              border: TableBorder.all(
-                color: tokens.border,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              children: node.rows
-                  .asMap()
-                  .entries
-                  .map((entry) {
-                    final rowIndex = entry.key;
-                    final isHeader = rowIndex == 0;
-                    return TableRow(
-                      decoration: BoxDecoration(
-                        color: isHeader
-                            ? tokens.surface
-                            : (rowIndex.isEven
-                                  ? tokens.surface.withAlpha(70)
-                                  : null),
-                      ),
-                      children: entry.value
-                          .map(
-                            (cell) => Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              child: _buildMathRichText(
-                                cell,
-                                isHeader
-                                    ? GoogleFonts.ibmPlexMono(
-                                        fontSize: 12 * state.fontScale,
-                                        fontWeight: FontWeight.w600,
-                                        color: tokens.textSoft,
-                                      )
-                                    : textStyle,
-                                tokens: tokens,
-                              ),
-                            ),
-                          )
-                          .toList(growable: false),
-                    );
-                  })
-                  .toList(growable: false),
-            ),
-          ),
-        );
+        return _buildReaderTable(context, index, node, state, tokens);
 
       case SafeMarkdownNodeType.visual:
         final figure = _findFigure(report, node.text);

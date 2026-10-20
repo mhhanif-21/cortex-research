@@ -49,6 +49,7 @@ class ReaderReport {
     this.paperId = '',
     required this.title,
     required this.authors,
+    this.formatLabel = '',
     required this.markdown,
     required this.sourceUri,
     required this.pdfUri,
@@ -68,6 +69,7 @@ class ReaderReport {
   final String paperId;
   final String title;
   final String authors;
+  final String formatLabel;
   final String markdown;
   final String sourceUri;
   final String pdfUri;
@@ -88,6 +90,7 @@ class ReaderReport {
       paperId: paperId,
       title: title,
       authors: authors,
+      formatLabel: formatLabel,
       markdown: markdown,
       sourceUri: sourceUri,
       pdfUri: pdfUri,
@@ -172,7 +175,7 @@ abstract interface class ReaderRepository {
   Future<ReaderDeleteOutcome> deleteReport(String reportId);
 }
 
-enum ReaderRemoteLoadState { ready, notFound, failure }
+enum ReaderRemoteLoadState { ready, notFound, offline, failure }
 
 class ReaderRemoteLoadResult {
   const ReaderRemoteLoadResult({

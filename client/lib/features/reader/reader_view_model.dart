@@ -51,16 +51,20 @@ class ReaderViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Mengulang pemuatan report dari state offline atau gagal.
+  Future<void> retry() async {
+    state = state.copyWith(
+      syncState: ReaderSyncState.loading,
+      message: '',
+      clearReport: true,
+    );
+    notifyListeners();
+    await load();
+  }
+
   Future<void> load() async {
     if (state.syncState != ReaderSyncState.loading) return;
-    final cachedReport = await repository.loadCached(reportId);
-    if (cachedReport != null) {
-      state = state.copyWith(
-        report: cachedReport,
-        syncState: ReaderSyncState.ready,
-        message: 'Report loaded from local cache.',
-      );
-    } else if (repository case RemoteReaderRepository remoteRepository) {
+    if (repository case RemoteReaderRepository remoteRepository) {
       final remote = await remoteRepository.loadRemote(reportId);
       if (remote.state == ReaderRemoteLoadState.ready &&
           remote.report != null) {
@@ -69,20 +73,42 @@ class ReaderViewModel extends ChangeNotifier {
           syncState: ReaderSyncState.ready,
           message: remote.message,
         );
+        notifyListeners();
+        return;
+      }
+      // Jaringan gagal: pakai salinan perangkat bila ada agar bacaan tetap jalan.
+      final cachedReport = await repository.loadCached(reportId);
+      if (cachedReport != null) {
+        state = state.copyWith(
+          report: cachedReport,
+          syncState: ReaderSyncState.offline,
+          message: 'Report loaded from local cache while offline.',
+        );
       } else {
         state = state.copyWith(
-          syncState: remote.state == ReaderRemoteLoadState.notFound
-              ? ReaderSyncState.notFound
-              : ReaderSyncState.failure,
+          syncState: switch (remote.state) {
+            ReaderRemoteLoadState.notFound => ReaderSyncState.notFound,
+            ReaderRemoteLoadState.offline => ReaderSyncState.offline,
+            _ => ReaderSyncState.failure,
+          },
           message: remote.message,
+          clearReport: remote.state == ReaderRemoteLoadState.offline,
         );
       }
-    } else {
-      state = state.copyWith(
-        syncState: ReaderSyncState.notFound,
-        message: 'Report is not available in this workspace.',
-      );
+      notifyListeners();
+      return;
     }
+    final cachedReport = await repository.loadCached(reportId);
+    state = cachedReport != null
+        ? state.copyWith(
+            report: cachedReport,
+            syncState: ReaderSyncState.ready,
+            message: 'Report loaded from local cache.',
+          )
+        : state.copyWith(
+            syncState: ReaderSyncState.notFound,
+            message: 'Report is not available in this workspace.',
+          );
     notifyListeners();
   }
 
@@ -127,6 +153,23 @@ class ReaderViewModel extends ChangeNotifier {
     if (preferencesStore != null) {
       unawaited(preferencesStore!.setContentWidth(contentWidth));
     }
+    notifyListeners();
+  }
+
+  /// Mengembalikan preferensi tampilan ke default dan menyimpannya.
+  Future<void> resetPreferences() async {
+    final store = preferencesStore;
+    if (store != null) {
+      await store.reset();
+      return;
+    }
+    state = state.copyWith(
+      theme: ReaderTheme.light,
+      fontScale: 1.0,
+      fontFamily: 'System',
+      lineHeight: ReaderLineHeight.comfortable,
+      contentWidth: ReaderContentWidth.standard,
+    );
     notifyListeners();
   }
 

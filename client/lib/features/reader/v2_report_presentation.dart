@@ -22,7 +22,9 @@ class V2ReportPresentation {
       id: artifact.reportId,
       paperId: artifact.paperId,
       title: title,
-      authors:
+      // Penulis belum ada di kontrak report; jangan memakai label format.
+      authors: '',
+      formatLabel:
           artifact.formatLabel ??
           reportFormatLabels[artifact.pipelineVersion] ??
           artifact.pipelineVersion,

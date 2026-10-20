@@ -30,15 +30,28 @@ void main() {
     },
   );
 
-  test('legacy reader themes normalize safely to light or dark', () async {
+  test('reader keeps sepia and normalises the legacy malam alias', () async {
     final store = ReaderPreferencesStore(
       repository: FakeReaderPreferencesRepository(),
       initial: const ReaderPreferences(theme: ReaderTheme.sepia),
     );
 
-    expect(store.preferences.theme, ReaderTheme.light);
+    expect(store.preferences.theme, ReaderTheme.sepia);
     await store.setTheme(ReaderTheme.malam);
-    expect(store.preferences.theme, ReaderTheme.light);
+    expect(store.preferences.theme, ReaderTheme.dark);
+    await store.setTheme(ReaderTheme.sepia);
+    expect(store.preferences.theme, ReaderTheme.sepia);
+
+    final repository = FakeReaderPreferencesRepository();
+    final persisted = ReaderPreferencesStore(repository: repository);
+    await persisted.setTheme(ReaderTheme.sepia);
+    await persisted.setLineHeight(ReaderLineHeight.spacious);
+    await persisted.setContentWidth(ReaderContentWidth.wide);
+    final restored = ReaderPreferencesStore(repository: repository);
+    await restored.restore();
+    expect(restored.preferences.theme, ReaderTheme.sepia);
+    expect(restored.preferences.lineHeight, ReaderLineHeight.spacious);
+    expect(restored.preferences.contentWidth, ReaderContentWidth.wide);
   });
 
   test(
@@ -83,7 +96,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Theme: Dark'), findsOneWidget);
     expect(find.text(report.title), findsWidgets);
     expect(tester.takeException(), isNull);
     viewModel.dispose();
@@ -112,10 +124,53 @@ void main() {
     expect(find.byKey(const ValueKey('reader-theme')), findsOneWidget);
     expect(find.text('Light'), findsOneWidget);
     expect(find.text('Dark'), findsOneWidget);
-    expect(find.text('Sepia'), findsNothing);
+    expect(find.text('Sepia'), findsOneWidget);
     expect(find.byKey(const ValueKey('reader-font-family')), findsOneWidget);
     expect(find.byKey(const ValueKey('reader-font-decrease')), findsOneWidget);
     expect(find.byKey(const ValueKey('reader-font-increase')), findsOneWidget);
+    viewModel.dispose();
+  });
+
+  testWidgets('appearance sheet persists spacing, width, and reset defaults', (
+    tester,
+  ) async {
+    final report = ReaderFixtures.reports().first;
+    final repository = FakeReaderPreferencesRepository();
+    final store = ReaderPreferencesStore(repository: repository);
+    final viewModel = ReaderViewModel(
+      repository: FakeReaderRepository(reports: <ReaderReport>[report]),
+      reportId: report.id,
+      preferencesStore: store,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: ReaderScreen(viewModel: viewModel)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Relaxed'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wide'));
+    await tester.pumpAndSettle();
+    expect(store.preferences.lineHeight, ReaderLineHeight.spacious);
+    expect(store.preferences.contentWidth, ReaderContentWidth.wide);
+    expect(
+      find.byKey(const ValueKey('reader-appearance-preview')),
+      findsOneWidget,
+    );
+
+    final reset = find.byKey(const ValueKey('reader-reset-defaults'));
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(store.preferences.theme, ReaderTheme.light);
+    expect(store.preferences.fontFamily, 'System');
+    expect(store.preferences.fontScale, 1.0);
+    expect(store.preferences.lineHeight, ReaderLineHeight.comfortable);
+    expect(store.preferences.contentWidth, ReaderContentWidth.standard);
     viewModel.dispose();
   });
 }
