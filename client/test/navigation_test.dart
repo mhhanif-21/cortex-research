@@ -27,6 +27,80 @@ void main() {
     expect(decision.path, AppRoutes.login);
   });
 
+  test('settings subroutes require an active configured session', () {
+    const active = SessionState(isActive: true, isSetupComplete: true);
+    for (final path in <String>[
+      AppRoutes.settingsAccount,
+      AppRoutes.settingsSources,
+      AppRoutes.settingsUsage,
+      AppRoutes.settingsLanguage,
+    ]) {
+      final allowed = guard.resolve(path, active);
+      expect(allowed.kind, RouteDecisionKind.allow);
+      expect(allowed.path, path);
+
+      final blocked = guard.resolve(path, const SessionState(isActive: false));
+      expect(blocked.kind, RouteDecisionKind.redirect);
+      expect(blocked.path, AppRoutes.login);
+    }
+  });
+
+  test('unknown settings subroute is not allowed by prefix', () {
+    final decision = guard.resolve(
+      '/settings/unknown',
+      const SessionState(isActive: true, isSetupComplete: true),
+    );
+    expect(decision.kind, RouteDecisionKind.notFound);
+  });
+
+  test('help and system routes require an active configured session', () {
+    const active = SessionState(isActive: true, isSetupComplete: true);
+    for (final path in <String>[
+      AppRoutes.help,
+      AppRoutes.helpGuide,
+      AppRoutes.helpFaq,
+      AppRoutes.helpAbout,
+      AppRoutes.helpPrivacy,
+      AppRoutes.helpFeedback,
+      AppRoutes.helpReportProblem,
+      AppRoutes.helpData,
+      AppRoutes.systemMaintenance,
+      AppRoutes.systemUpdateRequired,
+    ]) {
+      final allowed = guard.resolve(path, active);
+      expect(allowed.kind, RouteDecisionKind.allow);
+      expect(allowed.path, path);
+
+      final blocked = guard.resolve(path, const SessionState(isActive: false));
+      expect(blocked.kind, RouteDecisionKind.redirect);
+      expect(blocked.path, AppRoutes.login);
+    }
+  });
+
+  test('unknown help subroute is not allowed by prefix', () {
+    final decision = guard.resolve(
+      '/help/unknown',
+      const SessionState(isActive: true, isSetupComplete: true),
+    );
+    expect(decision.kind, RouteDecisionKind.notFound);
+  });
+
+  test('welcome wizard route requires an active session', () {
+    final allowed = guard.resolve(
+      AppRoutes.welcome,
+      const SessionState(isActive: true, isSetupComplete: true),
+    );
+    expect(allowed.kind, RouteDecisionKind.allow);
+    expect(allowed.path, AppRoutes.welcome);
+
+    final blocked = guard.resolve(
+      AppRoutes.welcome,
+      const SessionState(isActive: false),
+    );
+    expect(blocked.kind, RouteDecisionKind.redirect);
+    expect(blocked.path, AppRoutes.login);
+  });
+
   test('cross-scope report route becomes generic not-found', () {
     final decision = guard.resolve(
       AppRoutes.report(foreignId),
@@ -35,6 +109,41 @@ void main() {
 
     expect(decision.kind, RouteDecisionKind.notFound);
     expect(decision.path, '/not-found');
+  });
+
+  test('audit skipped detail route enforces session and resource scope', () {
+    const active = SessionState(
+      isActive: true,
+      isSetupComplete: true,
+      scopedResourceIds: {ownedId},
+    );
+    final allowed = guard.resolve(
+      AppRoutes.auditSkippedDetail(ownedId),
+      active,
+    );
+    expect(allowed.kind, RouteDecisionKind.allow);
+    expect(allowed.path, AppRoutes.auditSkippedDetail(ownedId));
+
+    final foreign = guard.resolve(
+      AppRoutes.auditSkippedDetail(foreignId),
+      active,
+    );
+    expect(foreign.kind, RouteDecisionKind.notFound);
+
+    final anonymous = guard.resolve(
+      AppRoutes.auditSkippedDetail(ownedId),
+      const SessionState(isActive: false),
+    );
+    expect(anonymous.kind, RouteDecisionKind.redirect);
+    expect(anonymous.path, AppRoutes.login);
+  });
+
+  test('audit skipped detail rejects non uuid ids', () {
+    final decision = guard.resolve(
+      '/audit/skipped/not-a-uuid',
+      const SessionState(isActive: true, isSetupComplete: true),
+    );
+    expect(decision.kind, RouteDecisionKind.notFound);
   });
 
   testWidgets('valid Today route shows accessible daily list state', (

@@ -33,4 +33,17 @@ void main() {
     expect(mainSource, isNot(contains('enableLocalFallback')));
     expect(mainSource, contains('productionRuntime: runtime'));
   });
+
+  test('reader route binds honest highlight and export ports', () {
+    final surfaceSource = File('lib/app_route_surface.dart').readAsStringSync();
+
+    expect(surfaceSource, contains('UnavailableReaderHighlightPort'));
+    expect(surfaceSource, contains('UnavailableExportPort'));
+    expect(
+      File(
+        'lib/core/runtime/production_client_runtime.dart',
+      ).readAsStringSync(),
+      contains('FileReaderCacheStore'),
+    );
+  });
 }

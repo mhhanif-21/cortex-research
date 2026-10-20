@@ -291,7 +291,7 @@ void main() {
   );
 
   testWidgets(
-    'manual preview sheet renders translated abstract and version picker',
+    'manual preview renders translated abstract and inline version picker',
     (tester) async {
       final client = FakeCoreApiClient()
         ..respondWith<Object?>(
@@ -343,7 +343,10 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.text('v2 (dipilih)'));
+      final picker = find.byKey(const ValueKey('manual-arxiv-version-picker'));
+      await tester.ensureVisible(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('v2 (selected)'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('v1').last);
       await tester.pumpAndSettle();
@@ -400,6 +403,67 @@ void main() {
     );
     expect(find.textContaining('Terjemahan tidak tersedia'), findsOneWidget);
   });
+
+  testWidgets(
+    'manual submit success shows Add Submitted and links to Activity',
+    (tester) async {
+      final client = FakeCoreApiClient()
+        ..respondWith<Object?>(
+          '/v1/papers/preview',
+          ApiResult<Object?>.success(<String, Object?>{
+            'identifier': '2601.00030',
+            'revision': 'v1',
+            'title': 'Queued Paper',
+            'authors': <String>['Author'],
+            'abstract_en': 'English abstract.',
+            'version_options': <Map<String, Object?>>[],
+            'published_at': '2026-09-01T00:00:00Z',
+            'withdrawn': false,
+            'has_html_source': true,
+            'existing_status': 'none',
+          }),
+        )
+        ..respondWith<Object?>(
+          '/v1/papers/manual',
+          ApiResult<Object?>.success(<String, Object?>{
+            'outcome': 'queued',
+            'paper_id': '11111111-1111-1111-1111-111111111111',
+            'job_id': '22222222-2222-2222-2222-222222222222',
+            'resolved_revision': 'v1',
+            'status': 'queued',
+          }),
+        );
+      final repository = CoreWorkflowRepository(
+        client: client,
+        metadataFactory: metadata,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          onGenerateRoute: (settings) => MaterialPageRoute<void>(
+            builder: (_) =>
+                const Scaffold(body: Text('Activity route reached')),
+          ),
+          home: ManualArxivScreen(repository: repository),
+        ),
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('manual-arxiv-input')),
+        '2601.00030',
+      );
+      await tester.tap(find.byKey(const ValueKey('manual-arxiv-submit')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('manual-arxiv-generate')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 report queued'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('add-submitted-view-activity')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Activity route reached'), findsOneWidget);
+    },
+  );
 
   test('release composition uses Core adapters without fake bindings', () {
     final main = File('lib/main.dart').readAsStringSync();

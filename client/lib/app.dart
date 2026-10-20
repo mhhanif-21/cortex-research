@@ -7,7 +7,33 @@ import 'package:flutter/material.dart';
 
 import 'core/theme/app_theme.dart';
 import 'core/theme/app_appearance_scope.dart';
+import 'features/auth/change_password_screen.dart';
+import 'features/auth/core_auth_repository.dart';
+import 'features/audit/audit_screen.dart';
+import 'features/audit/audit_skipped_detail_screen.dart';
+import 'features/audit/restore_paper_port.dart';
+import 'features/audit/skipped_papers_port.dart';
 import 'features/core_workflows/core_workflow_screens.dart';
+import 'features/export/export_pdf_screen.dart';
+import 'features/export/export_port.dart';
+import 'features/help/account_data_port.dart';
+import 'features/help/feedback_port.dart';
+import 'features/help/help_about_screen.dart';
+import 'features/help/help_article_screen.dart';
+import 'features/help/help_faq_screen.dart';
+import 'features/help/help_guide_screen.dart';
+import 'features/help/help_home_screen.dart';
+import 'features/help/help_privacy_data_screen.dart';
+import 'features/help/help_privacy_policy_screen.dart';
+import 'features/help/help_report_problem_screen.dart';
+import 'features/help/help_send_feedback_screen.dart';
+import 'features/system/access_revoked_screen.dart';
+import 'features/system/maintenance_screen.dart';
+import 'features/system/not_found_screen.dart';
+import 'features/system/runtime_gate_port.dart';
+import 'features/system/runtime_gate_view.dart';
+import 'features/system/service_error_screen.dart';
+import 'features/system/update_required_screen.dart';
 import 'features/library/library_screen.dart';
 import 'features/library/library_view_model.dart';
 import 'features/notifications/notification_badge.dart';
@@ -15,6 +41,8 @@ import 'features/notifications/notification_deeplink.dart';
 import 'features/notifications/notification_inbox_screen.dart';
 import 'features/onboarding/onboarding_controller.dart';
 import 'features/onboarding/onboarding_screen.dart';
+import 'features/onboarding/onboarding_welcome_screen.dart';
+import 'features/onboarding/welcome_progress_store.dart';
 import 'features/explore/explore_screen.dart';
 import 'features/explore/explore_view_model.dart';
 import 'features/pending/pending_screen.dart';
@@ -22,12 +50,17 @@ import 'features/pending/pending_view_model.dart';
 import 'features/reader/reader_models.dart';
 import 'features/reader/reader_preferences.dart';
 import 'features/reader/reader_screen.dart';
+import 'features/reader/reader_highlight_port.dart';
 import 'features/reader/reader_view_model.dart';
 import 'features/reader/v2_report_reader_repository.dart';
 import 'features/report_pipeline/report_generation_screen.dart';
 import 'features/report_pipeline/report_generation_view_model.dart';
 import 'features/report_pipeline/report_pipeline_api.dart';
 import 'features/report_pipeline/report_pipeline_models.dart';
+import 'features/settings/settings_account_screen.dart';
+import 'features/settings/settings_language_screen.dart';
+import 'features/settings/settings_ports.dart';
+import 'features/settings/settings_usage_screen.dart';
 import 'features/settings/settings_workflow_screen.dart';
 import 'features/today/daily_list_history_screen.dart';
 import 'features/today/daily_list_selection_screen.dart';
@@ -56,6 +89,7 @@ class CortexResearchApp extends StatefulWidget {
     this.runtimeConfigurationError,
     this.loginGateMessage,
     this.appearanceStore,
+    this.welcomeProgressStore,
   });
 
   final SessionState session;
@@ -70,6 +104,7 @@ class CortexResearchApp extends StatefulWidget {
   final String? runtimeConfigurationError;
   final String? loginGateMessage;
   final AppAppearanceStore? appearanceStore;
+  final WelcomeProgressStore? welcomeProgressStore;
 
   @override
   State<CortexResearchApp> createState() => _CortexResearchAppState();
@@ -77,6 +112,7 @@ class CortexResearchApp extends StatefulWidget {
 
 class _CortexResearchAppState extends State<CortexResearchApp> {
   late SessionState _session;
+  late final WelcomeProgressStore _welcomeProgress;
   late final ReaderPreferencesStore _readerPreferences;
   late final ReaderRepository _legacyReaderRepository;
   NotificationBadgeController? _notificationBadge;
@@ -87,6 +123,8 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   void initState() {
     super.initState();
     _session = widget.session;
+    _welcomeProgress =
+        widget.welcomeProgressStore ?? FlutterSecureWelcomeProgressStore();
     _bindAppearance();
     _readerPreferences = ReaderPreferencesStore(
       repository:
@@ -165,6 +203,24 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   Future<void> _openNotifications(BuildContext context) async {
     await Navigator.of(context).pushNamed(AppRoutes.notifications);
     await _notificationBadge?.refresh();
+  }
+
+  /// Mengakhiri sesi nyata lalu mengembalikan pengguna ke halaman masuk.
+  Future<void> _signOut(BuildContext context) async {
+    final runtime = widget.productionRuntime;
+    if (runtime == null) return;
+    await runtime.auth.signOut();
+    if (!mounted) return;
+    setState(
+      () => _session = const SessionState(
+        isActive: false,
+        isSetupComplete: false,
+      ),
+    );
+    if (!context.mounted) return;
+    Navigator.of(
+      context,
+    ).pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
   }
 
   @override
@@ -264,6 +320,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         widget.onboardingRepository == null) {
       return _configurationUnavailable();
     }
+    final auth = widget.productionRuntime?.auth;
     return OnboardingScreen(
       controller: OnboardingController(
         repository:
@@ -271,16 +328,21 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
             widget.onboardingRepository ??
             UnavailableOnboardingRepository(),
       ),
+      authRepository: auth == null ? null : CoreAuthRepository(auth: auth),
       onAuthenticated: () => _finishLogin(context),
     );
   }
 
   Widget _buildPrimaryArea(BuildContext context, String path) {
-    return PrimaryNavigationShell(
-      currentPath: path,
-      tabs: _primaryTabs(context),
-      onNotificationsRequested: () => unawaited(_openNotifications(context)),
-      notificationBadge: _notificationBadgeController,
+    return RuntimeGateView(
+      port: const UnavailableRuntimeGatePort(),
+      onSignOut: () => unawaited(_signOut(context)),
+      child: PrimaryNavigationShell(
+        currentPath: path,
+        tabs: _primaryTabs(context),
+        onNotificationsRequested: () => unawaited(_openNotifications(context)),
+        notificationBadge: _notificationBadgeController,
+      ),
     );
   }
 
@@ -317,6 +379,13 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         readerPreferences: _readerPreferences,
         onExploreRequested: () => openExplore(context),
         onNotificationsRequested: () => unawaited(_openNotifications(context)),
+        onAccountRequested: () =>
+            Navigator.of(context).pushNamed(AppRoutes.settingsAccount),
+        onUsageRequested: () =>
+            Navigator.of(context).pushNamed(AppRoutes.settingsUsage),
+        onLanguageRequested: () =>
+            Navigator.of(context).pushNamed(AppRoutes.settingsLanguage),
+        onSignOutRequested: () => unawaited(_signOut(context)),
       ),
     ];
   }
@@ -359,7 +428,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     );
   }
 
-  void _finishLogin(BuildContext context) {
+  Future<void> _finishLogin(BuildContext context) async {
     setState(() {
       _session = _session.copyWith(
         isActive: true,
@@ -368,9 +437,19 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       );
       _bindAppearance();
     });
-    Navigator.of(
-      context,
-    ).pushNamedAndRemoveUntil(AppRoutes.today, (_) => false);
+    final destination = await _loginDestination();
+    if (!context.mounted) return;
+    Navigator.of(context).pushNamedAndRemoveUntil(destination, (_) => false);
+  }
+
+  /// Menentukan tujuan setelah login: wizard onboarding atau Today.
+  Future<String> _loginDestination() async {
+    final accountId = widget.productionRuntime?.auth.userId;
+    if (accountId == null || accountId.trim().isEmpty) {
+      return AppRoutes.today;
+    }
+    final completed = await _welcomeProgress.isCompleted(accountId);
+    return completed ? AppRoutes.today : AppRoutes.welcome;
   }
 
   String _titleFor(String path) {

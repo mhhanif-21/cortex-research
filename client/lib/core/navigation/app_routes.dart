@@ -5,6 +5,7 @@ import '../api/request_ids.dart';
 
 class AppRoutes {
   static const login = '/login';
+  static const welcome = '/welcome';
   static const legacyOnboarding = '/onboarding';
 
   /// Retained as a source-compatible alias while all guard redirects now use
@@ -14,6 +15,22 @@ class AppRoutes {
   static const pending = '/pending';
   static const library = '/library';
   static const settings = '/settings';
+  static const settingsAccount = '/settings/account';
+  static const settingsSources = '/settings/sources';
+  static const settingsUsage = '/settings/usage';
+  static const settingsLanguage = '/settings/language';
+  static const changePassword = '/settings/change-password';
+  static const help = '/help';
+  static const helpGuide = '/help/guide';
+  static const helpFaq = '/help/faq';
+  static const helpAbout = '/help/about';
+  static const helpPrivacy = '/help/privacy';
+  static const helpFeedback = '/help/feedback';
+  static const helpReportProblem = '/help/report-problem';
+  static const helpData = '/help/data';
+  static const systemMaintenance = '/system/maintenance';
+  static const systemUpdateRequired = '/system/update-required';
+  static const systemServiceError = '/system/service-error';
   static const notifications = '/notifications';
   static const manualArxiv = '/papers/manual';
   static const audit = '/audit';
@@ -27,6 +44,8 @@ class AppRoutes {
       '$reportGenerationPrefix$paperId';
 
   static String export(String jobId) => '/export/$jobId';
+
+  static String auditSkippedDetail(String paperId) => '/audit/skipped/$paperId';
 
   static String triage(String paperId) => '/today/triage/$paperId';
 
@@ -89,6 +108,34 @@ class RouteGuard {
   );
   static final RegExp _exportRoute = RegExp('^/export/($uuidPattern)\$');
   static final RegExp _triageRoute = RegExp('^/today/triage/($uuidPattern)\$');
+  static final RegExp _auditSkippedRoute = RegExp(
+    '^/audit/skipped/($uuidPattern)\$',
+  );
+
+  static const _settingsSubRoutes = <String>{
+    AppRoutes.settingsAccount,
+    AppRoutes.settingsSources,
+    AppRoutes.settingsUsage,
+    AppRoutes.settingsLanguage,
+    AppRoutes.changePassword,
+  };
+
+  static const _helpRoutes = <String>{
+    AppRoutes.help,
+    AppRoutes.helpGuide,
+    AppRoutes.helpFaq,
+    AppRoutes.helpAbout,
+    AppRoutes.helpPrivacy,
+    AppRoutes.helpFeedback,
+    AppRoutes.helpReportProblem,
+    AppRoutes.helpData,
+  };
+
+  static const _systemRoutes = <String>{
+    AppRoutes.systemMaintenance,
+    AppRoutes.systemUpdateRequired,
+    AppRoutes.systemServiceError,
+  };
 
   static const _protectedRoutes = <String>{
     AppRoutes.today,
@@ -126,8 +173,20 @@ class RouteGuard {
         path: AppRoutes.login,
       );
     }
+    if (path == AppRoutes.welcome) {
+      return const RouteDecision(
+        kind: RouteDecisionKind.allow,
+        path: AppRoutes.welcome,
+      );
+    }
     if (session.isActive && session.isSetupComplete) {
       if (_protectedRoutes.contains(path)) {
+        return RouteDecision(kind: RouteDecisionKind.allow, path: path);
+      }
+      if (_settingsSubRoutes.contains(path)) {
+        return RouteDecision(kind: RouteDecisionKind.allow, path: path);
+      }
+      if (_helpRoutes.contains(path) || _systemRoutes.contains(path)) {
         return RouteDecision(kind: RouteDecisionKind.allow, path: path);
       }
       if (path.startsWith(AppRoutes.library)) {
@@ -156,11 +215,13 @@ class RouteGuard {
     final reportGenerationMatch = _reportGenerationRoute.firstMatch(path);
     final exportMatch = _exportRoute.firstMatch(path);
     final triageMatch = _triageRoute.firstMatch(path);
+    final auditSkippedMatch = _auditSkippedRoute.firstMatch(path);
     final resourceId =
         reportMatch?.group(1) ??
         reportGenerationMatch?.group(1) ??
         exportMatch?.group(1) ??
-        triageMatch?.group(1);
+        triageMatch?.group(1) ??
+        auditSkippedMatch?.group(1);
     if (resourceId != null &&
         (session.canAccess(resourceId) ||
             (session.isActive && session.allowServerScopedResources))) {

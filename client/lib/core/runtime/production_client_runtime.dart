@@ -19,6 +19,7 @@ import '../../features/onboarding/onboarding_controller.dart';
 import '../../features/pending/core_pending_repository.dart';
 import '../../features/reader/core_reader_repository.dart';
 import '../../features/reader/core_reader_preferences_repository.dart';
+import '../../features/reader/reader_offline_store.dart';
 import '../../features/reader/reader_preferences.dart';
 import '../../features/report_pipeline/report_pipeline_api.dart';
 import '../../features/settings/core_settings_repository.dart';
@@ -124,6 +125,8 @@ class ProductionClientRuntime {
         client: authenticatedClient,
         metadataFactory: metadata,
         assetBaseUri: config.coreApiUri,
+        cacheStore: FileReaderCacheStore(),
+        accountId: auth.userId,
       ),
       notificationRepository: CoreNotificationRepository(
         client: authenticatedClient,
