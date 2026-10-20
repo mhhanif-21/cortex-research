@@ -11,6 +11,9 @@ class PendingPaper {
     this.reportId,
     this.nextAttemptAt,
     this.reportFailed = false,
+    this.failureReason,
+    this.pipelineVersion,
+    this.formatLabel,
   });
 
   final DailyPaper paper;
@@ -19,6 +22,75 @@ class PendingPaper {
   final String? reportId;
   final DateTime? nextAttemptAt;
   final bool reportFailed;
+
+  /// Alasan kegagalan yang sudah disanitasi untuk ditampilkan ke pengguna.
+  final String? failureReason;
+
+  /// Versi pipeline job bila Core menyediakannya pada status job.
+  final String? pipelineVersion;
+
+  /// Label format laporan yang ramah pembaca bila tersedia.
+  final String? formatLabel;
+
+  /// Menyalin paper dengan pembaruan metadata kegagalan atau format opsional.
+  PendingPaper copyWith({
+    DailyPaper? paper,
+    DateTime? deferredAtUtc,
+    String? jobId,
+    String? reportId,
+    DateTime? nextAttemptAt,
+    bool? reportFailed,
+    String? failureReason,
+    String? pipelineVersion,
+    String? formatLabel,
+  }) {
+    return PendingPaper(
+      paper: paper ?? this.paper,
+      deferredAtUtc: deferredAtUtc ?? this.deferredAtUtc,
+      jobId: jobId ?? this.jobId,
+      reportId: reportId ?? this.reportId,
+      nextAttemptAt: nextAttemptAt ?? this.nextAttemptAt,
+      reportFailed: reportFailed ?? this.reportFailed,
+      failureReason: failureReason ?? this.failureReason,
+      pipelineVersion: pipelineVersion ?? this.pipelineVersion,
+      formatLabel: formatLabel ?? this.formatLabel,
+    );
+  }
+
+  /// Memetakan kode kegagalan Core ke alasan aman tanpa membocorkan detail internal.
+  static String? safeFailureReason({String? failureCode, String? errorReason}) {
+    final code = (failureCode ?? '').toUpperCase();
+    if (code.contains('TIMEOUT')) {
+      return 'The AI step took too long and stopped.';
+    }
+    if (code.contains('QUOTA') || code.contains('LIMIT')) {
+      return 'The daily generation limit was reached.';
+    }
+    if (code.contains('EXTRACT') ||
+        code.contains('PARSE') ||
+        code.contains('HTML')) {
+      return 'The paper source could not be read.';
+    }
+    if (code.contains('PROVIDER') ||
+        code.contains('UPSTREAM') ||
+        code.contains('SERVICE')) {
+      return 'The AI service was unavailable.';
+    }
+    if (code.contains('NETWORK') || code.contains('CONNECTION')) {
+      return 'The connection dropped during generation.';
+    }
+    if (code.contains('PARTIAL')) {
+      return 'Only part of the report could be generated.';
+    }
+    final reason = (errorReason ?? '').toLowerCase();
+    if (reason.contains('timeout')) {
+      return 'The AI step took too long and stopped.';
+    }
+    if (reason.contains('quota') || reason.contains('limit')) {
+      return 'The daily generation limit was reached.';
+    }
+    return null;
+  }
 }
 
 enum PendingSyncState { loading, ready, offline, failure, empty }

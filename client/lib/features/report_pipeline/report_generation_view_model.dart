@@ -3,6 +3,7 @@
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/api/api_models.dart';
 import '../../core/utils/date_time.dart';
 import 'report_pipeline_api.dart';
 import 'report_pipeline_models.dart';
@@ -16,6 +17,8 @@ enum ReportGenerationViewStatus {
   succeeded,
   failed,
   unavailable,
+  offline,
+  stopped,
 }
 
 class ReportGenerationViewState {
@@ -47,6 +50,28 @@ class ReportGenerationViewState {
       job?.canRetryNow == true;
 
   bool get canRegenerate => status == ReportGenerationViewStatus.failed;
+
+  /// Menandakan kegagalan koneksi nyata sehingga tidak ada progres palsu.
+  bool get isOffline => status == ReportGenerationViewStatus.offline;
+
+  /// Menandakan pelacakan dihentikan pengguna tanpa mengklaim pembatalan server.
+  bool get isStopped => status == ReportGenerationViewStatus.stopped;
+
+  /// Menandakan job atau hasil menyatakan hanya sebagian laporan yang berhasil.
+  bool get isPartial {
+    final job = this.job;
+    if (job == null) return false;
+    final code = (job.failureCode ?? '').toUpperCase();
+    final reason = (job.errorReason ?? '').toUpperCase();
+    return code.contains('PARTIAL') || reason.contains('PARTIAL');
+  }
+
+  /// Menentukan apakah pembatalan pelacakan masih relevan untuk job aktif.
+  bool get canStop =>
+      job != null &&
+      !job!.isTerminal &&
+      !isStopped &&
+      status != ReportGenerationViewStatus.offline;
 }
 
 typedef ReportIdempotencyKeyFactory = String Function();
@@ -97,10 +122,15 @@ class ReportGenerationViewModel extends ChangeNotifier {
       pipelineVersion: pipelineVersion,
     );
     if (!result.isSuccess || result.value == null) {
+      final offline = _isConnectionFailure(result.error);
       _set(
         ReportGenerationViewState(
-          status: ReportGenerationViewStatus.unavailable,
-          message: _safeApiMessage(result.error?.message),
+          status: offline
+              ? ReportGenerationViewStatus.offline
+              : ReportGenerationViewStatus.unavailable,
+          message: offline
+              ? 'You are offline. Reconnect to generate.'
+              : _safeApiMessage(result.error?.message),
           job: state.job,
           lastRefreshedAt: DateTime.now(),
         ),
@@ -155,10 +185,13 @@ class ReportGenerationViewModel extends ChangeNotifier {
         metadata: _metadataFactory(),
       );
       if (!result.isSuccess || result.value == null) {
+        final offline = _isConnectionFailure(result.error);
         _set(
           ReportGenerationViewState(
-            status: state.status,
-            message: _safeApiMessage(result.error?.message),
+            status: offline ? ReportGenerationViewStatus.offline : state.status,
+            message: offline
+                ? 'You are offline. The last known status is shown.'
+                : _safeApiMessage(result.error?.message),
             job: current,
             isRefreshing: false,
             lastRefreshedAt: DateTime.now(),
@@ -201,10 +234,15 @@ class ReportGenerationViewModel extends ChangeNotifier {
       metadata: _metadataFactory(),
     );
     if (!result.isSuccess || result.value == null) {
+      final offline = _isConnectionFailure(result.error);
       _set(
         ReportGenerationViewState(
-          status: ReportGenerationViewStatus.retryable,
-          message: _safeApiMessage(result.error?.message),
+          status: offline
+              ? ReportGenerationViewStatus.offline
+              : ReportGenerationViewStatus.retryable,
+          message: offline
+              ? 'You are offline. Reconnect to retry now.'
+              : _safeApiMessage(result.error?.message),
           job: current,
           isRefreshing: false,
           lastRefreshedAt: DateTime.now(),
@@ -223,6 +261,25 @@ class ReportGenerationViewModel extends ChangeNotifier {
       ),
     );
   }
+
+  /// Menghentikan pelacakan lokal setelah konfirmasi pengguna tanpa mengarang status server.
+  void stopTracking() {
+    final current = state.job;
+    if (current == null || current.isTerminal) return;
+    _set(
+      ReportGenerationViewState(
+        status: ReportGenerationViewStatus.stopped,
+        message:
+            'Tracking stopped on this phone. The job may still finish in Activity.',
+        job: current,
+        lastRefreshedAt: state.lastRefreshedAt,
+      ),
+    );
+  }
+
+  /// Mendeteksi kegagalan koneksi transport sehingga UI menampilkan state offline.
+  static bool _isConnectionFailure(ApiError? error) =>
+      error != null && error.kind == ApiErrorKind.server;
 
   void _set(ReportGenerationViewState next) {
     state = next;

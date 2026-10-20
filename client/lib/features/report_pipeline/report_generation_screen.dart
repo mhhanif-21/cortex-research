@@ -1,12 +1,15 @@
 // Purpose: merender siklus hidup submit/poll/buka yang aman untuk satu job laporan.
-// Polling digerakkan pengguna dan terbatas; layar ini tidak memanggil penyedia, memeriksa artefak privat, atau merender HTML sumber tak tepercaya.
+// Polling digerakkan pengguna dan terbatas; layar tidak memanggil penyedia atau merender HTML sumber tak tepercaya.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_routes.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_theme_tokens.dart';
+import '../../core/ui/app_controls.dart';
+import '../../core/ui/app_overlays.dart';
+import '../../core/ui/app_state_views.dart';
 import '../../core/utils/date_time.dart';
 import 'report_generation_view_model.dart';
 
@@ -51,21 +54,27 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && viewModel.state.job != null) {
+    if (state == AppLifecycleState.resumed &&
+        viewModel.state.job != null &&
+        !viewModel.state.isStopped) {
       unawaited(viewModel.refreshStatus().then((_) => _checkAutoPoll()));
     }
   }
 
+  /// Menjalankan polling 15 detik hanya untuk job aktif yang belum dihentikan.
   void _checkAutoPoll() {
-    final job = viewModel.state.job;
-    if (job != null && !job.isTerminal) {
+    final generation = viewModel.state;
+    final job = generation.job;
+    if (job != null && !job.isTerminal && !generation.isStopped) {
       _pollingTimer ??= Timer.periodic(const Duration(seconds: 15), (timer) {
         if (!mounted) {
           timer.cancel();
           return;
         }
         final currentJob = viewModel.state.job;
-        if (currentJob == null || currentJob.isTerminal) {
+        if (currentJob == null ||
+            currentJob.isTerminal ||
+            viewModel.state.isStopped) {
           timer.cancel();
           _pollingTimer = null;
         } else {
@@ -84,6 +93,9 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
   }
 
   String _getCleanMessage(ReportGenerationViewState state) {
+    if (state.isStopped) {
+      return 'Tracking stopped on this phone. The job may still finish in Activity.';
+    }
     String msg = state.message;
     if (msg.startsWith('Report generation stopped (')) {
       return 'Report generation stopped. Try again.';
@@ -94,252 +106,248 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
         .replaceAll('Waiting for worker', 'Waiting in queue');
   }
 
+  Future<void> _confirmStop() async {
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Stop this report?',
+      message:
+          'Stop tracking this report? The job may still finish in Activity. '
+          'You can generate it again later.',
+      confirmLabel: 'Stop report',
+      cancelLabel: 'Keep going',
+      destructive: true,
+    );
+    if (confirmed && mounted) viewModel.stopTracking();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tokens = context.appThemeTokens;
     final state = viewModel.state;
     final title = state.job?.paperTitle ?? 'Research report';
     final authors = state.job?.paperAuthors ?? const <String>[];
     final cleanMessage = _getCleanMessage(state);
-    final colors = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Report generation')),
+      backgroundColor: tokens.background,
+      appBar: AppBar(
+        title: const Text('Report generation'),
+        backgroundColor: tokens.surface,
+        foregroundColor: tokens.ink,
+        surfaceTintColor: tokens.surface,
+        elevation: 0,
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
         children: <Widget>[
-          Text(title, style: Theme.of(context).textTheme.headlineSmall),
-          if (authors.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Authors: ${authors.join(", ")}',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          ],
-          const SizedBox(height: 16),
-          _buildProcessStepper(state.status),
-          const SizedBox(height: 16),
-          Semantics(
-            liveRegion: true,
-            label: cleanMessage,
-            child: Card(
-              elevation: 1,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          _statusIcon(state.status),
-                          color: _statusColor(context, state.status),
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _statusBadgeTitle(state.status),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: _statusColor(context, state.status),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      cleanMessage,
-                      key: const ValueKey('report-generation-status'),
-                      style: Theme.of(context).textTheme.bodyLarge,
-                    ),
-                    if (state.status == ReportGenerationViewStatus.running ||
-                        state.status ==
-                            ReportGenerationViewStatus.submitting) ...[
-                      const SizedBox(height: 12),
-                      const LinearProgressIndicator(),
-                    ],
-                    if (state.lastRefreshedAt != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Last updated: ${_formatTime(state.lastRefreshedAt!)}',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                    if (state.status == ReportGenerationViewStatus.retryable &&
-                        state.job?.attemptsToday != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        'Attempts today: ${state.job!.attemptsToday}/${state.job!.maxAttemptsPerDay ?? 3}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              height: 1.25,
+              color: tokens.ink,
             ),
           ),
+          if (authors.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              authors.join(', '),
+              style: TextStyle(fontSize: 14, color: tokens.inkSoft),
+            ),
+          ],
+          const SizedBox(height: 18),
+          Divider(color: tokens.border, height: 1),
           const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          Row(
             children: <Widget>[
-              if (state.canRegenerate)
-                FilledButton.icon(
-                  key: const ValueKey('report-generation-regenerate'),
-                  onPressed: viewModel.regenerate,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Generate report again'),
-                )
-              else if (state.status == ReportGenerationViewStatus.ready ||
-                  state.status == ReportGenerationViewStatus.unavailable)
-                FilledButton(
-                  key: const ValueKey('report-generation-submit'),
-                  onPressed: viewModel.submit,
-                  child: const Text('Generate report'),
-                ),
-              if (state.canRetryNow)
-                FilledButton.tonalIcon(
-                  key: const ValueKey('report-generation-retry-now'),
-                  onPressed: state.isRefreshing ? null : viewModel.retryNow,
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Retry now'),
-                ),
-              OutlinedButton.icon(
-                key: const ValueKey('report-generation-refresh'),
-                onPressed:
-                    (state.job != null &&
-                        !state.job!.isTerminal &&
-                        !state.isRefreshing)
-                    ? viewModel.refreshStatus
-                    : null,
-                icon: state.isRefreshing
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.sync, size: 18),
-                label: const Text('Refresh status'),
+              Icon(
+                _statusIcon(state.status),
+                size: 18,
+                color: _statusColor(tokens, state.status),
               ),
-              if (state.canOpenReport)
-                FilledButton.tonal(
-                  key: const ValueKey('report-generation-open'),
-                  onPressed: () => Navigator.of(context).pushReplacementNamed(
-                    AppRoutes.report(state.job!.reportId!),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _statusBadgeTitle(state.status),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: _statusColor(tokens, state.status),
                   ),
-                  child: const Text('Open report'),
+                ),
+              ),
+              if (state.lastRefreshedAt != null)
+                Text(
+                  'Updated ${formatTimeHms(state.lastRefreshedAt!.toLocal())}',
+                  style: TextStyle(fontSize: 12, color: tokens.inkSoft),
                 ),
             ],
           ),
+          const SizedBox(height: 18),
+          if (!state.isOffline && state.job != null) ...<Widget>[
+            AppProgressSteps(
+              steps: const <String>[
+                'Queue',
+                'Extraction',
+                'AI analysis',
+                'Complete',
+              ],
+              currentIndex: _progressIndex(state),
+              message: cleanMessage,
+            ),
+            const SizedBox(height: 18),
+          ],
+          Semantics(
+            liveRegion: true,
+            label: cleanMessage,
+            child: AppStatusBanner(
+              key: const ValueKey('report-generation-status'),
+              tone: _bannerTone(state),
+              message: cleanMessage,
+            ),
+          ),
+          if (state.isOffline) ...<Widget>[
+            const SizedBox(height: 12),
+            const AppOfflineBanner(
+              message:
+                  'You are offline. Reconnect to generate. Your selection is kept on this device.',
+            ),
+            const SizedBox(height: 12),
+            AppPrimaryButton(
+              key: const ValueKey('report-generation-try-again'),
+              label: 'Try again',
+              icon: Icons.refresh,
+              onPressed: state.job == null
+                  ? viewModel.submit
+                  : viewModel.refreshStatus,
+              expand: true,
+            ),
+          ],
+          if (state.isPartial) ...<Widget>[
+            const SizedBox(height: 12),
+            const AppStatusBanner(
+              key: ValueKey('report-generation-partial'),
+              tone: AppStatusTone.info,
+              message:
+                  'Part of this report could not be generated. The sections that succeeded are saved.',
+            ),
+          ],
+          if (state.status == ReportGenerationViewStatus.retryable &&
+              state.job?.attemptsToday != null) ...<Widget>[
+            const SizedBox(height: 10),
+            Text(
+              'Attempts today: ${state.job!.attemptsToday}/${state.job!.maxAttemptsPerDay ?? 3}',
+              style: TextStyle(fontSize: 12.5, color: tokens.inkSoft),
+            ),
+          ],
+          const SizedBox(height: 20),
+          ..._buildActions(context, state),
         ],
       ),
     );
   }
 
-  Widget _buildProcessStepper(ReportGenerationViewStatus status) {
-    final colors = Theme.of(context).colorScheme;
-    final successColor = _successColor(context);
-    final onSuccessColor = _onSuccessColor(context);
-    int activeStep = 0;
-    if (status == ReportGenerationViewStatus.queued ||
-        status == ReportGenerationViewStatus.submitting) {
-      activeStep = 0;
-    } else if (status == ReportGenerationViewStatus.running) {
-      activeStep = 2;
-    } else if (status == ReportGenerationViewStatus.succeeded) {
-      activeStep = 3;
-    } else if (status == ReportGenerationViewStatus.retryable ||
-        status == ReportGenerationViewStatus.failed) {
-      activeStep = 1;
-    }
-
-    final steps = const [
-      ('Queue', 'Waiting to start'),
-      ('Extraction', 'Text, tables and equations'),
-      ('AI analysis', 'Research synthesis'),
-      ('Complete', 'Report ready'),
-    ];
-
-    return Card(
-      elevation: 0,
-      color: Theme.of(
-        context,
-      ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-        child: Row(
-          children: List.generate(steps.length * 2 - 1, (index) {
-            if (index.isOdd) {
-              final stepIndex = index ~/ 2;
-              final isPassed = stepIndex < activeStep;
-              return Expanded(
-                child: Container(
-                  height: 2,
-                  color: isPassed ? successColor : colors.outline,
-                ),
-              );
-            }
-            final stepIndex = index ~/ 2;
-            final isCurrent = stepIndex == activeStep;
-            final isPassed = stepIndex < activeStep;
-
-            Color circleColor = colors.outline;
-            Color iconColor = colors.onSurfaceVariant;
-            IconData icon = Icons.circle;
-
-            if (isPassed ||
-                (stepIndex == 3 &&
-                    status == ReportGenerationViewStatus.succeeded)) {
-              circleColor = successColor;
-              iconColor = onSuccessColor;
-              icon = Icons.check;
-            } else if (isCurrent) {
-              if (status == ReportGenerationViewStatus.failed) {
-                circleColor = colors.error;
-                iconColor = colors.onError;
-                icon = Icons.error_outline;
-              } else if (status == ReportGenerationViewStatus.retryable) {
-                circleColor = colors.primary;
-                iconColor = colors.onPrimary;
-                icon = Icons.access_time;
-              } else {
-                circleColor = colors.primary;
-                iconColor = colors.onPrimary;
-                icon = Icons.hourglass_top;
-              }
-            }
-
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircleAvatar(
-                  radius: 13,
-                  backgroundColor: circleColor,
-                  child: Icon(icon, size: 14, color: iconColor),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  steps[stepIndex].$1,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-                    color: isCurrent
-                        ? colors.primary
-                        : (isPassed
-                              ? colors.onSurface
-                              : colors.onSurfaceVariant),
-                  ),
-                ),
-              ],
-            );
-          }),
+  List<Widget> _buildActions(
+    BuildContext context,
+    ReportGenerationViewState state,
+  ) {
+    final tokens = context.appThemeTokens;
+    return <Widget>[
+      if (state.canRegenerate)
+        AppPrimaryButton(
+          key: const ValueKey('report-generation-regenerate'),
+          label: 'Generate report again',
+          icon: Icons.refresh,
+          onPressed: viewModel.regenerate,
+          expand: true,
+        )
+      else if (state.status == ReportGenerationViewStatus.ready ||
+          state.status == ReportGenerationViewStatus.unavailable)
+        AppPrimaryButton(
+          key: const ValueKey('report-generation-submit'),
+          label: 'Generate report',
+          onPressed: viewModel.submit,
+          expand: true,
         ),
+      if (state.canRetryNow) ...<Widget>[
+        AppPrimaryButton(
+          key: const ValueKey('report-generation-retry-now'),
+          label: 'Retry now',
+          icon: Icons.play_arrow,
+          tone: AppButtonTone.secondary,
+          onPressed: state.isRefreshing ? null : viewModel.retryNow,
+          expand: true,
+        ),
+      ],
+      AppPrimaryButton(
+        key: const ValueKey('report-generation-refresh'),
+        label: 'Refresh status',
+        icon: Icons.sync,
+        tone: AppButtonTone.secondary,
+        loading: state.isRefreshing,
+        onPressed:
+            (state.job != null && !state.job!.isTerminal && !state.isStopped)
+            ? viewModel.refreshStatus
+            : null,
+        expand: true,
       ),
-    );
+      if (state.canOpenReport)
+        AppPrimaryButton(
+          key: const ValueKey('report-generation-open'),
+          label: 'Open report',
+          onPressed: () => Navigator.of(
+            context,
+          ).pushReplacementNamed(AppRoutes.report(state.job!.reportId!)),
+          expand: true,
+        ),
+      const SizedBox(height: 6),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            style: TextButton.styleFrom(foregroundColor: tokens.steelText),
+            child: const Text('Back to Activity'),
+          ),
+          if (state.canStop)
+            TextButton(
+              key: const ValueKey('report-generation-stop'),
+              onPressed: _confirmStop,
+              style: TextButton.styleFrom(
+                foregroundColor: tokens.terracottaText,
+              ),
+              child: const Text('Stop report'),
+            ),
+        ],
+      ),
+    ];
+  }
+
+  /// Menghitung langkah progres dari state job yang benar-benar dilaporkan.
+  int _progressIndex(ReportGenerationViewState state) {
+    return switch (state.status) {
+      ReportGenerationViewStatus.ready => 0,
+      ReportGenerationViewStatus.submitting => 0,
+      ReportGenerationViewStatus.queued => 0,
+      ReportGenerationViewStatus.running => 2,
+      ReportGenerationViewStatus.retryable => 1,
+      ReportGenerationViewStatus.succeeded => 3,
+      ReportGenerationViewStatus.failed => 2,
+      ReportGenerationViewStatus.unavailable => 0,
+      ReportGenerationViewStatus.offline => 0,
+      ReportGenerationViewStatus.stopped => 2,
+    };
+  }
+
+  AppStatusTone _bannerTone(ReportGenerationViewState state) {
+    if (state.isOffline || state.isStopped) return AppStatusTone.info;
+    return switch (state.status) {
+      ReportGenerationViewStatus.succeeded => AppStatusTone.success,
+      ReportGenerationViewStatus.failed ||
+      ReportGenerationViewStatus.unavailable => AppStatusTone.error,
+      _ => AppStatusTone.info,
+    };
   }
 
   IconData _statusIcon(ReportGenerationViewStatus status) {
@@ -352,45 +360,38 @@ class _ReportGenerationScreenState extends State<ReportGenerationScreen>
       ReportGenerationViewStatus.succeeded => Icons.check_circle_outline,
       ReportGenerationViewStatus.failed => Icons.highlight_off,
       ReportGenerationViewStatus.unavailable => Icons.error_outline,
+      ReportGenerationViewStatus.offline => Icons.cloud_off_outlined,
+      ReportGenerationViewStatus.stopped => Icons.pause_circle_outline,
     };
   }
 
-  Color _statusColor(BuildContext context, ReportGenerationViewStatus status) {
-    final colors = Theme.of(context).colorScheme;
+  Color _statusColor(AppThemeTokens tokens, ReportGenerationViewStatus status) {
     return switch (status) {
-      ReportGenerationViewStatus.ready => colors.secondary,
-      ReportGenerationViewStatus.submitting => colors.secondary,
-      ReportGenerationViewStatus.queued => colors.secondary,
-      ReportGenerationViewStatus.running => colors.secondary,
-      ReportGenerationViewStatus.retryable => colors.primary,
-      ReportGenerationViewStatus.succeeded => _successColor(context),
-      ReportGenerationViewStatus.failed => colors.error,
-      ReportGenerationViewStatus.unavailable => colors.error,
+      ReportGenerationViewStatus.ready => tokens.steelText,
+      ReportGenerationViewStatus.submitting => tokens.steelText,
+      ReportGenerationViewStatus.queued => tokens.steelText,
+      ReportGenerationViewStatus.running => tokens.copper,
+      ReportGenerationViewStatus.retryable => tokens.copper,
+      ReportGenerationViewStatus.succeeded => tokens.sageText,
+      ReportGenerationViewStatus.failed => tokens.terracottaText,
+      ReportGenerationViewStatus.unavailable => tokens.terracottaText,
+      ReportGenerationViewStatus.offline => tokens.inkSoft,
+      ReportGenerationViewStatus.stopped => tokens.inkSoft,
     };
   }
-
-  /// Mengambil warna sukses dari token aktif atau skema tema bawaan.
-  Color _successColor(BuildContext context) =>
-      Theme.of(context).extension<AppThemeTokens>()?.sage ??
-      Theme.of(context).colorScheme.tertiary;
-
-  /// Mengambil warna kontras sukses dari token aktif atau skema tema bawaan.
-  Color _onSuccessColor(BuildContext context) =>
-      Theme.of(context).extension<AppThemeTokens>()?.onSage ??
-      Theme.of(context).colorScheme.onTertiary;
 
   String _statusBadgeTitle(ReportGenerationViewStatus status) {
     return switch (status) {
       ReportGenerationViewStatus.ready => 'Ready to generate',
       ReportGenerationViewStatus.submitting => 'Submitting request',
       ReportGenerationViewStatus.queued => 'Queued',
-      ReportGenerationViewStatus.running => 'Processing',
+      ReportGenerationViewStatus.running => 'In progress',
       ReportGenerationViewStatus.retryable => 'Retry scheduled',
       ReportGenerationViewStatus.succeeded => 'Report complete',
       ReportGenerationViewStatus.failed => 'Generation stopped',
       ReportGenerationViewStatus.unavailable => 'Service unavailable',
+      ReportGenerationViewStatus.offline => 'You are offline',
+      ReportGenerationViewStatus.stopped => 'Tracking stopped',
     };
   }
-
-  String _formatTime(DateTime time) => formatTimeHms(time.toLocal());
 }

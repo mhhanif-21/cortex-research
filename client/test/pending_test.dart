@@ -203,11 +203,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey('activity-empty-needs-attention')),
-      findsOneWidget,
-    );
-    expect(find.text('No papers need attention right now.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity-empty')), findsOneWidget);
+    expect(find.text('Nothing is generating'), findsOneWidget);
     viewModel.dispose();
   });
 
@@ -228,6 +225,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: PendingScreen(viewModel: viewModel)),
     );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('activity-tab-deferred')));
     await tester.pumpAndSettle();
 
     expect(
@@ -284,7 +284,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Needs attention'), findsOneWidget);
+    expect(find.text('Activity'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('activity-tab-deferred')));
+    await tester.pumpAndSettle();
     expect(
       find.text('Reliable Retrieval for Small Research Teams'),
       findsOneWidget,
@@ -349,7 +351,7 @@ void main() {
     },
   );
 
-  testWidgets('Activity needs-attention group shows failure and retry action', (
+  testWidgets('Activity failed tab shows failure and retry action', (
     tester,
   ) async {
     final failed = PendingPaper(
@@ -377,12 +379,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const ValueKey('activity-tab-failed')));
+    await tester.pumpAndSettle();
+
     expect(
       find.byKey(ValueKey('pending-card-${failed.paper.id}')),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('pending-failed-badge')), findsOneWidget);
     expect(find.text('Report failed'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
 
     await tester.ensureVisible(
       find.byKey(ValueKey('pending-retry-${failed.paper.id}')),
@@ -416,7 +422,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Needs attention could not be loaded'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('activity-tab-deferred')));
+      await tester.pumpAndSettle();
+      expect(find.text('Deferred could not be loaded'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('activity-custom-research')));
       await tester.pumpAndSettle();
@@ -430,11 +438,15 @@ void main() {
     },
   );
 
-  testWidgets('Activity groups expand and collapse independently', (
+  testWidgets('Activity tabs switch and keep the shortcut card visible', (
     tester,
   ) async {
+    final pending = pendingPaper(
+      id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+      deferredAtUtc: DateTime.utc(2026, 8, 17),
+    );
     final viewModel = PendingViewModel(
-      repository: FakePendingRepository(papers: const <PendingPaper>[]),
+      repository: FakePendingRepository(papers: <PendingPaper>[pending]),
     );
     await tester.pumpWidget(
       MaterialApp(home: PendingScreen(viewModel: viewModel)),
@@ -442,28 +454,34 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('In progress'), findsOneWidget);
-    expect(find.text('Needs attention'), findsOneWidget);
+    expect(find.text('Deferred'), findsOneWidget);
     expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Failed'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('activity-empty-completed')),
-      findsOneWidget,
-    );
-
-    await tester.ensureVisible(find.text('Completed'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Completed'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('activity-empty-completed')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey('activity-empty-needs-attention')),
+      find.byKey(const ValueKey('activity-empty-processing')),
       findsOneWidget,
     );
     expect(
       find.byKey(const ValueKey('activity-custom-research')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('activity-tab-completed')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('activity-empty-processing')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('activity-empty-completed')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('activity-tab-deferred')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(ValueKey('pending-card-${pending.paper.id}')),
       findsOneWidget,
     );
     viewModel.dispose();

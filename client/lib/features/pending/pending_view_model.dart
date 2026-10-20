@@ -153,21 +153,27 @@ class PendingViewModel extends ChangeNotifier {
     notifyListeners();
 
     final outcome = await repository.generateReport(paperId: paperId);
-    List<PendingPaper> withoutGenerated(List<PendingPaper> papers) => papers
-        .where((pending) => pending.paper.id != paperId)
-        .toList(growable: false);
-    final deferred = outcome.state == ReportGenerationState.ready
-        ? withoutGenerated(state.deferredPapers)
-        : state.deferredPapers;
-    final processing = outcome.state == ReportGenerationState.ready
-        ? withoutGenerated(state.processingPapers)
-        : state.processingPapers;
-    final completed = outcome.state == ReportGenerationState.ready
-        ? withoutGenerated(state.completedPapers)
-        : state.completedPapers;
-    final failed = outcome.state == ReportGenerationState.ready
-        ? withoutGenerated(state.failedPapers)
-        : state.failedPapers;
+    final failedOutcome = outcome.state == ReportGenerationState.failed;
+    List<PendingPaper> updatePapers(List<PendingPaper> papers) {
+      if (outcome.state == ReportGenerationState.ready) {
+        return papers
+            .where((pending) => pending.paper.id != paperId)
+            .toList(growable: false);
+      }
+      if (!failedOutcome) return papers;
+      return papers
+          .map(
+            (pending) => pending.paper.id == paperId
+                ? pending.copyWith(failureReason: outcome.message)
+                : pending,
+          )
+          .toList(growable: false);
+    }
+
+    final deferred = updatePapers(state.deferredPapers);
+    final processing = updatePapers(state.processingPapers);
+    final completed = updatePapers(state.completedPapers);
+    final failed = updatePapers(state.failedPapers);
     final remaining = switch (state.currentTab) {
       PendingTab.deferred => deferred,
       PendingTab.processing => processing,

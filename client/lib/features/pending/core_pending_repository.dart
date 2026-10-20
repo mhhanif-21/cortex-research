@@ -6,6 +6,7 @@ import '../../core/api/core_api_client.dart';
 import '../../core/api/json_codec.dart';
 import '../../core/api/request_ids.dart';
 import '../report_pipeline/report_pipeline_api.dart';
+import '../report_pipeline/report_pipeline_models.dart';
 import '../today/today_models.dart';
 import 'pending_models.dart';
 
@@ -68,20 +69,54 @@ class CorePendingRepository implements PendingRepository {
     }
     try {
       final page = _pageFromPayload(result.value);
+      final papers = status == 'report_failed'
+          ? await _enrichFailedReasons(page.papers)
+          : page.papers;
       final cached = cursor == null
-          ? page.papers
-          : <PendingPaper>[...?_cacheByStatus[status], ...page.papers];
+          ? papers
+          : <PendingPaper>[...?_cacheByStatus[status], ...papers];
       final immutable = List<PendingPaper>.unmodifiable(cached);
       _cacheByStatus[status] = immutable;
-      return PendingLoadResult.success(
-        page.papers,
-        nextCursor: page.nextCursor,
-      );
+      return PendingLoadResult.success(papers, nextCursor: page.nextCursor);
     } on FormatException {
       return PendingLoadResult.failure(
         'Daftar paper menerima data yang tidak valid.',
       );
     }
+  }
+
+  /// Mengambil alasan job nyata untuk paper gagal tanpa pernah menyimpan pesan internal.
+  Future<List<PendingPaper>> _enrichFailedReasons(
+    List<PendingPaper> papers,
+  ) async {
+    final enriched = <PendingPaper>[];
+    for (final paper in papers) {
+      final jobId = paper.jobId;
+      if (jobId == null || jobId.isEmpty) {
+        enriched.add(paper);
+        continue;
+      }
+      final result = await _reportApi.getStatus(
+        jobId: jobId,
+        metadata: _metadataFactory(),
+      );
+      final job = result.isSuccess ? result.value : null;
+      if (job == null) {
+        enriched.add(paper);
+        continue;
+      }
+      enriched.add(
+        paper.copyWith(
+          failureReason: PendingPaper.safeFailureReason(
+            failureCode: job.failureCode,
+            errorReason: job.errorReason,
+          ),
+          pipelineVersion: job.pipelineVersion,
+          formatLabel: reportFormatLabels[job.pipelineVersion],
+        ),
+      );
+    }
+    return enriched;
   }
 
   @override
@@ -138,7 +173,7 @@ class CorePendingRepository implements PendingRepository {
               abstractSnippet:
                   requireJsonStringOrNull(paper, 'abstract_id') ??
                   requireJsonString(paper, 'abstract_en'),
-              category: '',
+              category: requireJsonStringOrNull(paper, 'category_name') ?? '',
               sourceUrl: _sourceUrl(requireJsonString(paper, 'arxiv_id')),
               status: status,
             ),
