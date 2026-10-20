@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../features/notifications/notification_badge.dart';
 import '../navigation/app_routes.dart';
+import '../theme/app_theme_tokens.dart';
 
 class PrimaryNavigationShell extends StatefulWidget {
   const PrimaryNavigationShell({
@@ -150,7 +151,7 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
   }
 
   Widget _buildRail(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.appThemeTokens;
     final hasUnread =
         NotificationBadgeScope.maybeOf(context)?.hasUnread ?? false;
     return NavigationRail(
@@ -172,16 +173,12 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
       ),
       labelType: NavigationRailLabelType.all,
       useIndicator: true,
+      backgroundColor: tokens.background,
+      indicatorColor: tokens.copperTint,
       destinations: List.generate(4, (i) {
         return NavigationRailDestination(
-          icon: Icon(
-            _tabIcon(i, selected: false),
-            color: colorScheme.onSurfaceVariant,
-          ),
-          selectedIcon: Icon(
-            _tabIcon(i, selected: true),
-            color: colorScheme.primary,
-          ),
+          icon: Icon(_tabIcon(i, selected: false), color: tokens.inkSoft),
+          selectedIcon: Icon(_tabIcon(i, selected: true), color: tokens.copper),
           label: Text(_tabDisplayLabel(i)),
         );
       }),
@@ -189,7 +186,7 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
   }
 
   Widget _buildBottomNav(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.appThemeTokens;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: 8),
@@ -197,11 +194,12 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
         key: const ValueKey('primary-floating-dock'),
         margin: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
-          color: colorScheme.surface,
+          color: tokens.surface,
           borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: tokens.border),
           boxShadow: <BoxShadow>[
             BoxShadow(
-              color: colorScheme.shadow.withValues(alpha: 0.12),
+              color: tokens.scrim.withValues(alpha: 0.18),
               blurRadius: 20,
               offset: const Offset(0, 6),
             ),
@@ -212,10 +210,10 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
           child: NavigationBar(
             selectedIndex: _selectedIndex,
             onDestinationSelected: _select,
-            backgroundColor: colorScheme.surface,
-            indicatorColor: colorScheme.primaryContainer,
-            surfaceTintColor: colorScheme.surfaceTint,
-            shadowColor: colorScheme.shadow,
+            backgroundColor: tokens.surface,
+            indicatorColor: tokens.copperTint,
+            surfaceTintColor: tokens.surface,
+            shadowColor: tokens.scrim,
             elevation: 0,
             height: 64,
             destinations: List.generate(4, (i) {
@@ -251,7 +249,7 @@ class _TopBarIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.appThemeTokens;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Stack(
@@ -263,9 +261,9 @@ class _TopBarIconButton extends StatelessWidget {
               HapticFeedback.lightImpact();
               onPressed();
             },
-            icon: Icon(icon, size: 22, color: colorScheme.onSurfaceVariant),
+            icon: Icon(icon, size: 22, color: tokens.inkSoft),
             style: IconButton.styleFrom(
-              backgroundColor: colorScheme.surfaceContainer,
+              backgroundColor: tokens.surface2,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
               ),
@@ -290,15 +288,15 @@ class _UnreadDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.appThemeTokens;
     return Container(
       key: dotKey,
       width: 8,
       height: 8,
       decoration: BoxDecoration(
-        color: colorScheme.error,
+        color: tokens.terracotta,
         shape: BoxShape.circle,
-        border: Border.all(color: colorScheme.surface, width: 1.5),
+        border: Border.all(color: tokens.surface, width: 1.5),
       ),
     );
   }
@@ -329,15 +327,16 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.appThemeTokens;
     final hasUnread =
         hasUnreadNotification ??
         NotificationBadgeScope.maybeOf(context)?.hasUnread ??
         false;
     return AppBar(
       title: title,
-      backgroundColor: colorScheme.surface,
-      surfaceTintColor: colorScheme.surfaceTint,
+      foregroundColor: tokens.ink,
+      backgroundColor: tokens.surface,
+      surfaceTintColor: tokens.surface,
       elevation: 0,
       scrolledUnderElevation: 0,
       bottom: bottom,
