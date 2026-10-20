@@ -1,4 +1,4 @@
-// Bagian state utama layar explore: siklus hidup, navigasi app bar, hub, dan form kategori.
+// Bagian state utama layar explore: siklus hidup, navigasi app bar, dan hub.
 part of 'explore_screen.dart';
 
 class _ExploreScreenState extends State<ExploreScreen>
@@ -7,9 +7,6 @@ class _ExploreScreenState extends State<ExploreScreen>
   void initState() {
     super.initState();
     widget.viewModel.addListener(_onViewModelChanged);
-    _selectedCategory =
-        widget.viewModel.lastCategoryKey ?? availableCategories.first.key;
-    _maxResults = widget.viewModel.lastMaxResults.toDouble();
   }
 
   @override
@@ -22,8 +19,6 @@ class _ExploreScreenState extends State<ExploreScreen>
     if (mounted) setState(() {});
   }
 
-  // AppBar helpers
-
   String _appBarTitle() {
     return switch (widget.viewModel.state) {
       ExploreScreenState.results => 'Search Results',
@@ -32,23 +27,14 @@ class _ExploreScreenState extends State<ExploreScreen>
     };
   }
 
-  bool _appBarBackEnabled() {
-    return widget.viewModel.state != ExploreScreenState.generating;
-  }
+  bool get _appBarBackEnabled =>
+      widget.viewModel.state != ExploreScreenState.generating;
 
-  VoidCallback? _appBarBack() {
-    if (!_appBarBackEnabled()) return null;
+  VoidCallback? get _appBarBack {
+    if (!_appBarBackEnabled) return null;
     return () {
-      // If we're showing category form on hub, go back to hub cards
-      if (_showCategoryForm &&
-          widget.viewModel.state == ExploreScreenState.initial) {
-        setState(() => _showCategoryForm = false);
-        return;
-      }
-      // If in results / empty / error / generated, reset to hub
       if (widget.viewModel.state != ExploreScreenState.initial) {
         widget.viewModel.resetToForm();
-        setState(() => _showCategoryForm = false);
         return;
       }
       Navigator.of(context).pop();
@@ -59,11 +45,11 @@ class _ExploreScreenState extends State<ExploreScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        leading: _appBarBackEnabled()
+        leading: _appBarBackEnabled
             ? IconButton(
                 icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
-                onPressed: _appBarBack(),
+                onPressed: _appBarBack,
               )
             : const SizedBox.shrink(),
         automaticallyImplyLeading: false,
@@ -77,11 +63,7 @@ class _ExploreScreenState extends State<ExploreScreen>
         switchInCurve: Curves.easeOut,
         switchOutCurve: Curves.easeIn,
         child: KeyedSubtree(
-          key: ValueKey(
-            widget.viewModel.state == ExploreScreenState.initial
-                ? (_showCategoryForm ? 'cat-form' : 'hub')
-                : widget.viewModel.state.name,
-          ),
+          key: ValueKey(widget.viewModel.state.name),
           child: _buildBody(),
         ),
       ),
@@ -90,8 +72,7 @@ class _ExploreScreenState extends State<ExploreScreen>
 
   Widget _buildBody() {
     return switch (widget.viewModel.state) {
-      ExploreScreenState.initial =>
-        _showCategoryForm ? _buildCategoryForm() : _buildHub(),
+      ExploreScreenState.initial => _buildHub(),
       ExploreScreenState.loading => _buildLoadingState(),
       ExploreScreenState.results => _buildResultsState(),
       ExploreScreenState.empty => _buildEmptyState(),
@@ -101,8 +82,6 @@ class _ExploreScreenState extends State<ExploreScreen>
     };
   }
 
-  // 1. HUB
-
   Widget _buildHub() {
     return Center(
       child: ConstrainedBox(
@@ -111,7 +90,7 @@ class _ExploreScreenState extends State<ExploreScreen>
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+            children: <Widget>[
               Text(
                 'Search recent arXiv papers by research category.',
                 style: Theme.of(context).textTheme.bodyMedium,
@@ -129,114 +108,17 @@ class _ExploreScreenState extends State<ExploreScreen>
                 icon: Icons.category_rounded,
                 title: 'Browse by category',
                 subtitle: 'Search arXiv by category and select papers',
-                onTap: () => setState(() => _showCategoryForm = true),
+                onTap: _browseCategories,
               ),
-              if (widget.viewModel.hasHoldingArea) ...[
+              if (widget.viewModel.hasHoldingArea) ...<Widget>[
                 const SizedBox(height: 18),
                 OutlinedButton.icon(
                   key: const ValueKey('explore-resume-holding'),
-                  onPressed: () {
-                    setState(() => _showCategoryForm = false);
-                    widget.viewModel.restoreHoldingArea();
-                  },
+                  onPressed: widget.viewModel.restoreHoldingArea,
                   icon: const Icon(Icons.restore_rounded, size: 18),
                   label: const Text('Back to search results'),
                 ),
               ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 1b. Category search form (in-screen, pushed from hub card 2)
-
-  Widget _buildCategoryForm() {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Category picker
-              _SectionLabel('Category'),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                decoration: const InputDecoration(),
-                initialValue: _selectedCategory,
-                dropdownColor: Theme.of(context).colorScheme.surfaceContainer,
-                style: Theme.of(context).textTheme.bodyMedium,
-                items: availableCategories.map((c) {
-                  return DropdownMenuItem(value: c.key, child: Text(c.name));
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _selectedCategory = val);
-                },
-              ),
-              const SizedBox(height: 28),
-
-              // Max papers slider
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _SectionLabel('Max papers:'),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(7),
-                    ),
-                    child: Text(
-                      _maxResults.toInt().toString(),
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  activeTrackColor: Theme.of(context).colorScheme.primary,
-                  inactiveTrackColor: Theme.of(
-                    context,
-                  ).colorScheme.surfaceContainer,
-                  thumbColor: Theme.of(context).colorScheme.primary,
-                  overlayColor: Theme.of(
-                    context,
-                  ).colorScheme.primary.withAlpha(30),
-                  trackHeight: 3,
-                ),
-                child: Slider(
-                  value: _maxResults,
-                  min: 1,
-                  max: 10,
-                  divisions: 9,
-                  label: _maxResults.toInt().toString(),
-                  onChanged: (val) => setState(() => _maxResults = val),
-                ),
-              ),
-              const SizedBox(height: 36),
-
-              // Search button
-              FilledButton.icon(
-                icon: const Icon(Icons.search_rounded, size: 18),
-                label: const Text('Search Papers'),
-                onPressed: () {
-                  if (_selectedCategory != null) {
-                    widget.viewModel.search(
-                      categoryKey: _selectedCategory!,
-                      maxResults: _maxResults.toInt(),
-                    );
-                  }
-                },
-              ),
             ],
           ),
         ),

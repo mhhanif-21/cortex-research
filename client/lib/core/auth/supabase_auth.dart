@@ -8,6 +8,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../api/core_http_transport.dart';
 import '../api/json_codec.dart';
 
+part 'supabase_auth_operations.dart';
+
 class AuthSession {
   const AuthSession({
     required this.accessToken,
@@ -51,7 +53,27 @@ abstract interface class AuthSessionStore {
   Future<void> clear();
 }
 
-enum AuthSignInFailure { invalidCredentials, rateLimited, unavailable }
+enum AuthSignInFailure {
+  invalidCredentials,
+  rateLimited,
+  unavailable,
+  emailNotVerified,
+}
+
+/// Status aman hasil operasi auth (daftar, kirim ulang, reset, ubah sandi).
+///
+/// Tidak pernah memuat token, kode HTTP, atau pesan mentah penyedia.
+enum AuthOperationStatus {
+  success,
+  verificationRequired,
+  alreadyRegistered,
+  invalidCredentials,
+  emailNotVerified,
+  rateLimited,
+  invalidInput,
+  noSession,
+  unavailable,
+}
 
 /// Android/iOS secure storage backed by OS keystore/keychain facilities.
 class FlutterSecureAuthSessionStore implements AuthSessionStore {
@@ -128,10 +150,13 @@ class MemoryAuthSessionStore implements AuthSessionStore {
 }
 
 class AuthFailure implements Exception {
-  const AuthFailure(this.statusCode, this.message);
+  const AuthFailure(this.statusCode, this.message, {this.errorCode});
 
   final int statusCode;
   final String message;
+
+  /// Kode galat penyedia yang dipakai secara internal untuk klasifikasi aman.
+  final String? errorCode;
 
   @override
   String toString() => message;
@@ -154,6 +179,7 @@ class SupabaseAuthSessionManager {
   final Duration _requestTimeout;
   AuthSession? _session;
   AuthSignInFailure? _lastSignInFailure;
+  String? _pendingVerificationEmail;
 
   AuthSession? get session => _session;
   String? get accessToken =>
@@ -188,6 +214,8 @@ class SupabaseAuthSessionManager {
       return true;
     } on AuthFailure catch (error) {
       _lastSignInFailure = switch (error.statusCode) {
+        400 || 401 when error.errorCode == 'email_not_confirmed' =>
+          AuthSignInFailure.emailNotVerified,
         400 || 401 => AuthSignInFailure.invalidCredentials,
         429 => AuthSignInFailure.rateLimited,
         _ => AuthSignInFailure.unavailable,
@@ -199,6 +227,7 @@ class SupabaseAuthSessionManager {
     }
   }
 
+  /// Memastikan sesi dapat dipakai atau menyegarkannya bila kedaluwarsa.
   Future<bool> ensureUsable() async {
     if (_session == null) return false;
     if (_session!.isUsable) return true;
@@ -276,6 +305,7 @@ class SupabaseAuthSessionManager {
       throw AuthFailure(
         response.statusCode,
         _safeAuthMessage(response.statusCode),
+        errorCode: _errorCodeFromBody(response.body),
       );
     }
     return _sessionFromPayload(
@@ -340,6 +370,32 @@ class SupabaseAuthSessionManager {
     } on FormatException {
       throw const AuthFailure(500, 'Authentication response is invalid.');
     }
+  }
+
+  /// Membaca peta JSON dengan aman tanpa melempar saat bentuk tidak sesuai.
+  static Map<String, Object?>? _tryObjectMap(Object? value) {
+    try {
+      return requireJsonObject(value);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Mengambil kode galat penyedia untuk klasifikasi internal yang aman.
+  static String? _errorCodeFromBody(Object? body) {
+    final value = _tryObjectMap(body);
+    if (value == null) return null;
+    for (final candidate in <Object?>[
+      value['error_code'],
+      value['error'],
+      value['code'],
+      value['msg'],
+    ]) {
+      if (candidate is String && candidate.trim().isNotEmpty) {
+        return candidate.trim().toLowerCase();
+      }
+    }
+    return null;
   }
 
   static String? _string(Object? value) =>

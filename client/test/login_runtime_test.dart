@@ -129,6 +129,109 @@ void main() {
       expect(source, isNot(contains('password123')));
     },
   );
+
+  test(
+    'sign up posts to signup and reports a verification requirement',
+    () async {
+      final transport = _QueueTransport(<CoreHttpResponse>[
+        const CoreHttpResponse(
+          statusCode: 200,
+          body: <String, Object?>{
+            'user': <String, Object?>{
+              'id': 'user-1',
+              'identities': <Object?>[
+                <String, Object?>{'id': 'identity-1'},
+              ],
+            },
+          },
+        ),
+      ]);
+      final auth = SupabaseAuthSessionManager(
+        anonKey: 'test-anon-key',
+        transport: transport,
+        store: MemoryAuthSessionStore(),
+      );
+
+      final status = await auth.signUp(
+        email: 'User@Example.com',
+        password: 'secret123',
+      );
+
+      expect(status, AuthOperationStatus.verificationRequired);
+      expect(transport.requests.single.method, 'POST');
+      expect(transport.requests.single.path, '/auth/v1/signup');
+      expect(
+        (transport.requests.single.body as Map<String, Object?>)['email'],
+        'user@example.com',
+      );
+    },
+  );
+
+  test('resend and recover post the real endpoints with safe bodies', () async {
+    final transport = _QueueTransport(<CoreHttpResponse>[
+      const CoreHttpResponse(statusCode: 200),
+      const CoreHttpResponse(statusCode: 200),
+    ]);
+    final auth = SupabaseAuthSessionManager(
+      anonKey: 'test-anon-key',
+      transport: transport,
+      store: MemoryAuthSessionStore(),
+    );
+
+    expect(
+      await auth.resendConfirmation(email: 'user@example.com'),
+      AuthOperationStatus.success,
+    );
+    expect(
+      await auth.recoverPassword(email: 'user@example.com'),
+      AuthOperationStatus.success,
+    );
+
+    expect(transport.requests[0].path, '/auth/v1/resend');
+    expect(
+      (transport.requests[0].body as Map<String, Object?>)['type'],
+      'signup',
+    );
+    expect(transport.requests[1].path, '/auth/v1/recover');
+    expect(
+      (transport.requests[1].body as Map<String, Object?>)['email'],
+      'user@example.com',
+    );
+  });
+
+  test(
+    'password update uses the bearer session and keeps it on failure',
+    () async {
+      final transport = _QueueTransport(<CoreHttpResponse>[
+        const CoreHttpResponse(
+          statusCode: 400,
+          body: <String, Object?>{'error_code': 'weak_password'},
+        ),
+      ]);
+      final auth = SupabaseAuthSessionManager(
+        anonKey: 'test-anon-key',
+        transport: transport,
+        store: MemoryAuthSessionStore()
+          ..session = AuthSession(
+            accessToken: 'session-token',
+            refreshToken: 'test-refresh-token',
+            expiresAtUtc: DateTime.now().toUtc().add(const Duration(hours: 1)),
+          ),
+      );
+      expect(await auth.restore(), isTrue);
+
+      final status = await auth.updatePassword(newPassword: 'short');
+
+      expect(status, AuthOperationStatus.invalidInput);
+      expect(transport.requests.single.method, 'PUT');
+      expect(transport.requests.single.path, '/auth/v1/user');
+      expect(
+        transport.requests.single.headers['Authorization'],
+        'Bearer session-token',
+      );
+      expect(auth.isSignedIn, isTrue);
+    },
+  );
 }
 
 CoreHttpResponse _authResponse() {
@@ -147,9 +250,11 @@ class _QueueTransport implements CoreHttpTransport {
   _QueueTransport(this.responses);
 
   final List<CoreHttpResponse> responses;
+  final List<CoreHttpRequest> requests = <CoreHttpRequest>[];
 
   @override
   Future<CoreHttpResponse> execute(CoreHttpRequest request) async {
+    requests.add(request);
     return responses.removeAt(0);
   }
 }

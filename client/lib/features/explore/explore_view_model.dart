@@ -32,7 +32,41 @@ class ExploreViewModel extends ChangeNotifier {
   bool get hasHoldingArea => _repository.holdingArea != null;
 
   String? lastCategoryKey;
+  String? lastCategoryLabel;
   int lastMaxResults = 10;
+
+  ExploreCatalog? _catalog;
+  ExploreCatalog? get catalog => _catalog;
+
+  ExploreCatalogLoadState _catalogState = ExploreCatalogLoadState.idle;
+  ExploreCatalogLoadState get catalogState => _catalogState;
+
+  String _catalogErrorMessage = '';
+  String get catalogErrorMessage => _catalogErrorMessage;
+
+  /// Memuat katalog kategori bila belum pernah diminta pada sesi ini.
+  Future<void> loadCatalogIfNeeded() async {
+    if (_catalogState != ExploreCatalogLoadState.idle) return;
+    await loadCatalog();
+  }
+
+  /// Memuat ulang katalog kategori dari server dengan state yang jujur.
+  Future<void> loadCatalog() async {
+    _catalogState = ExploreCatalogLoadState.loading;
+    _catalogErrorMessage = '';
+    notifyListeners();
+    try {
+      final catalog = await _repository.loadCatalog();
+      _catalog = catalog;
+      _catalogState = catalog.groups.isEmpty
+          ? ExploreCatalogLoadState.empty
+          : ExploreCatalogLoadState.loaded;
+    } catch (error) {
+      _catalogState = ExploreCatalogLoadState.error;
+      _catalogErrorMessage = error.toString();
+    }
+    notifyListeners();
+  }
 
   String selectedPipelineVersion = htmlSinglePaperV2;
 
@@ -57,6 +91,9 @@ class ExploreViewModel extends ChangeNotifier {
       ..clear()
       ..addAll(_repository.holdingSelection);
     lastCategoryKey = holdingArea.categoryKey;
+    lastCategoryLabel =
+        _catalog?.subcategoryByKey(holdingArea.categoryKey)?.label ??
+        holdingArea.categoryName;
     _state = holdingArea.candidates.isEmpty
         ? ExploreScreenState.empty
         : ExploreScreenState.results;
@@ -89,11 +126,14 @@ class ExploreViewModel extends ChangeNotifier {
   Future<void> search({
     required String categoryKey,
     required int maxResults,
+    String? categoryLabel,
   }) async {
     _state = ExploreScreenState.loading;
     _errorMessage = '';
     _searchResult = null;
     lastCategoryKey = categoryKey;
+    lastCategoryLabel =
+        categoryLabel ?? _catalog?.subcategoryByKey(categoryKey)?.label;
     lastMaxResults = maxResults;
     notifyListeners();
     try {
@@ -102,6 +142,7 @@ class ExploreViewModel extends ChangeNotifier {
         maxResults: maxResults,
       );
       _searchResult = result;
+      lastCategoryLabel = result.categoryName;
       _selectedIds.clear();
       _state = result.candidates.isEmpty
           ? ExploreScreenState.empty

@@ -1,19 +1,75 @@
 // Purpose: model data untuk fitur pencarian paper kustom sesuai permintaan.
 
-class ExploreCategory {
-  const ExploreCategory({required this.key, required this.name});
+/// Satu subkategori pada katalog kategori dari server.
+class ExploreCatalogSubcategory {
+  const ExploreCatalogSubcategory({
+    required this.key,
+    required this.label,
+    required this.arxivCategory,
+  });
+
   final String key;
-  final String name;
+  final String label;
+  final String arxivCategory;
 }
 
-const availableCategories = <ExploreCategory>[
-  ExploreCategory(key: 'ai', name: 'Artificial Intelligence'),
-  ExploreCategory(key: 'machine-learning', name: 'Machine Learning'),
-  ExploreCategory(key: 'nlp', name: 'Natural Language Processing'),
-  ExploreCategory(key: 'computer-vision', name: 'Computer Vision'),
-  ExploreCategory(key: 'information-retrieval', name: 'Information Retrieval'),
-  ExploreCategory(key: 'statistical-ml', name: 'Statistical Machine Learning'),
-];
+/// Satu grup kategori induk beserta subkategorinya.
+class ExploreCatalogGroup {
+  const ExploreCatalogGroup({
+    required this.key,
+    required this.label,
+    required this.subcategories,
+  });
+
+  final String key;
+  final String label;
+  final List<ExploreCatalogSubcategory> subcategories;
+}
+
+/// Katalog dua tingkat yang dimuat dari endpoint katalog kategori.
+class ExploreCatalog {
+  const ExploreCatalog({required this.source, required this.groups});
+
+  final String source;
+  final List<ExploreCatalogGroup> groups;
+
+  /// Seluruh subkategori dari semua grup sesuai urutan server.
+  List<ExploreCatalogSubcategory> get subcategories =>
+      <ExploreCatalogSubcategory>[
+        for (final group in groups) ...group.subcategories,
+      ];
+
+  /// Mencari grup katalog berdasarkan kuncinya.
+  ExploreCatalogGroup? groupByKey(String key) {
+    for (final group in groups) {
+      if (group.key == key) return group;
+    }
+    return null;
+  }
+
+  /// Mencari subkategori katalog berdasarkan kuncinya.
+  ExploreCatalogSubcategory? subcategoryByKey(String key) {
+    for (final group in groups) {
+      for (final subcategory in group.subcategories) {
+        if (subcategory.key == key) return subcategory;
+      }
+    }
+    return null;
+  }
+
+  /// Mencari grup induk dari subkategori dengan kunci tertentu.
+  ExploreCatalogGroup? groupOfSubcategory(String key) {
+    for (final group in groups) {
+      if (group.subcategories.any((subcategory) => subcategory.key == key)) {
+        return group;
+      }
+    }
+    return null;
+  }
+}
+
+/// Menandai tahap pemuatan katalog kategori pada layar Explore.
+enum ExploreCatalogLoadState { idle, loading, loaded, empty, error }
 
 class ExploreCandidate {
   const ExploreCandidate({

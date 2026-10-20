@@ -1,40 +1,58 @@
-// Bagian builder tampilan layar explore: pemuatan, hasil, kosong, generasi, dan galat.
+// Bagian builder tampilan layar explore: katalog, pemuatan, hasil, dan galat.
 part of 'explore_screen.dart';
 
 mixin _ExploreStateBuilders on State<ExploreScreen> {
-  // Category-search form state (persisted so 'Search again' restores last values)
-  String? _selectedCategory;
-  double _maxResults = 10;
+  /// Membuka katalog kategori; layar katalog memulai pencarian topik terpilih.
+  Future<void> _browseCategories() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) =>
+            ExploreCategoriesOverviewScreen(viewModel: widget.viewModel),
+      ),
+    );
+  }
 
-  // Whether the hub has transitioned to the in-screen category-search form
-  bool _showCategoryForm = false;
+  /// Mengulang pencarian terakhir dengan kategori dan batas hasil yang sama.
+  Future<void> _retrySearch() async {
+    final categoryKey = widget.viewModel.lastCategoryKey;
+    if (categoryKey == null) {
+      await _browseCategories();
+      return;
+    }
+    await widget.viewModel.search(
+      categoryKey: categoryKey,
+      maxResults: widget.viewModel.lastMaxResults,
+      categoryLabel: widget.viewModel.lastCategoryLabel,
+    );
+  }
 
-  // 2. Loading
+  Future<void> _searchAgain() async {
+    widget.viewModel.resetToForm();
+    await _browseCategories();
+  }
 
   Widget _buildLoadingState() {
-    final catName = availableCategories
-        .firstWhere(
-          (c) => c.key == widget.viewModel.lastCategoryKey,
-          orElse: () => availableCategories.first,
-        )
-        .name;
-
+    final label =
+        widget.viewModel.lastCategoryLabel ??
+        widget.viewModel.lastCategoryKey ??
+        'arXiv';
     return Center(
+      key: const ValueKey('explore-search-loading'),
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: [
+          children: <Widget>[
             const CircularProgressIndicator(),
             const SizedBox(height: 28),
             Text(
-              'Searching papers on arXiv…',
+              'Searching papers on arXiv...',
               style: Theme.of(context).textTheme.headlineSmall,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
             Text(
-              catName,
+              label,
               style: Theme.of(context).textTheme.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -44,32 +62,31 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
     );
   }
 
-  // 3. Results
-
   Widget _buildResultsState() {
     final result = widget.viewModel.searchResult!;
     final selectedCount = widget.viewModel.selectedCount;
     final colors = Theme.of(context).colorScheme;
 
     return Column(
-      children: [
-        // Results header
+      key: const ValueKey('explore-search-results'),
+      children: <Widget>[
         Container(
           color: colors.surface,
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+            children: <Widget>[
               Text(
                 '${result.candidates.length} papers found · ${result.categoryName}',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-              if (result.totalExcluded > 0 || result.totalNoHtml > 0) ...[
+              if (result.totalExcluded > 0 ||
+                  result.totalNoHtml > 0) ...<Widget>[
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
-                  children: [
+                  children: <Widget>[
                     if (result.totalExcluded > 0)
                       _InfoChip('${result.totalExcluded} papers skipped'),
                     if (result.totalNoHtml > 0)
@@ -78,8 +95,10 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                 ),
               ],
               const SizedBox(height: 10),
-              Row(
-                children: [
+              Wrap(
+                spacing: 16,
+                runSpacing: 6,
+                children: <Widget>[
                   TextButton(
                     style: TextButton.styleFrom(
                       foregroundColor: colors.primary,
@@ -95,7 +114,6 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                       ).textTheme.labelLarge?.copyWith(color: colors.primary),
                     ),
                   ),
-                  const SizedBox(width: 16),
                   TextButton(
                     style: TextButton.styleFrom(
                       foregroundColor: colors.onSurfaceVariant,
@@ -117,13 +135,11 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
           ),
         ),
         const Divider(height: 1),
-
-        // Paper list
         Expanded(
           child: ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
             itemCount: result.candidates.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
+            separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (context, index) {
               final candidate = result.candidates[index];
               final isSelected = widget.viewModel.selectedIds.contains(
@@ -138,15 +154,13 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
             },
           ),
         ),
-
-        // Sticky footer
         const Divider(height: 1),
         Container(
           color: colors.surface,
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+            children: <Widget>[
               _SectionLabel('Report format'),
               const SizedBox(height: 6),
               DropdownButtonFormField<String>(
@@ -172,14 +186,9 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
               ),
               const SizedBox(height: 10),
               Row(
-                children: [
+                children: <Widget>[
                   OutlinedButton(
-                    onPressed: () {
-                      _selectedCategory = widget.viewModel.lastCategoryKey;
-                      _maxResults = widget.viewModel.lastMaxResults.toDouble();
-                      widget.viewModel.resetToForm();
-                      setState(() => _showCategoryForm = true);
-                    },
+                    onPressed: _searchAgain,
                     child: const Text('Search again'),
                   ),
                   const SizedBox(width: 12),
@@ -206,16 +215,15 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
     );
   }
 
-  // 4. Empty
-
   Widget _buildEmptyState() {
     final result = widget.viewModel.searchResult;
     return Center(
-      child: Padding(
+      key: const ValueKey('explore-search-empty'),
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(40),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: [
+          children: <Widget>[
             Icon(
               Icons.inbox_outlined,
               size: 56,
@@ -227,7 +235,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
               style: Theme.of(context).textTheme.headlineSmall,
               textAlign: TextAlign.center,
             ),
-            if (result != null && result.totalExcluded > 0) ...[
+            if (result != null && result.totalExcluded > 0) ...<Widget>[
               const SizedBox(height: 10),
               Text(
                 '${result.totalExcluded} papers skipped — already processed.',
@@ -237,12 +245,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
             ],
             const SizedBox(height: 28),
             OutlinedButton(
-              onPressed: () {
-                _selectedCategory = widget.viewModel.lastCategoryKey;
-                _maxResults = widget.viewModel.lastMaxResults.toDouble();
-                widget.viewModel.resetToForm();
-                setState(() => _showCategoryForm = true);
-              },
+              onPressed: _searchAgain,
               child: const Text('Search again'),
             ),
           ],
@@ -251,15 +254,14 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
     );
   }
 
-  // 5. Generating
-
   Widget _buildGeneratingState() {
     return Center(
+      key: const ValueKey('explore-generating'),
       child: Padding(
         padding: const EdgeInsets.all(40),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: [
+          children: <Widget>[
             const CircularProgressIndicator(),
             const SizedBox(height: 28),
             Text(
@@ -273,17 +275,16 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
     );
   }
 
-  // 6. Generated
-
   Widget _buildGeneratedState() {
     final result = widget.viewModel.generateResult!;
     final colors = Theme.of(context).colorScheme;
     return Center(
-      child: Padding(
+      key: const ValueKey('explore-generated'),
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(40),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: [
+          children: <Widget>[
             Icon(
               Icons.check_circle_outline_rounded,
               size: 60,
@@ -295,7 +296,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
               style: Theme.of(context).textTheme.headlineSmall,
               textAlign: TextAlign.center,
             ),
-            if (result.skippedCount > 0) ...[
+            if (result.skippedCount > 0) ...<Widget>[
               const SizedBox(height: 10),
               Text(
                 '${result.skippedCount} other papers saved and will not be offered again.',
@@ -303,7 +304,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                 textAlign: TextAlign.center,
               ),
             ],
-            if (result.generatedPapers.isNotEmpty) ...[
+            if (result.generatedPapers.isNotEmpty) ...<Widget>[
               const SizedBox(height: 24),
               Align(
                 alignment: Alignment.centerLeft,
@@ -329,7 +330,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                    children: <Widget>[
                       Text(
                         paper.title.isEmpty ? paper.paperId : paper.title,
                         style: Theme.of(context).textTheme.titleMedium,
@@ -372,15 +373,14 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
     );
   }
 
-  // 7. Error
-
   Widget _buildErrorState() {
     return Center(
-      child: Padding(
+      key: const ValueKey('explore-search-error'),
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(40),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: [
+          children: <Widget>[
             Icon(Icons.error_outline_rounded, size: 56, color: context._danger),
             const SizedBox(height: 20),
             Text(
@@ -398,10 +398,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
             ),
             const SizedBox(height: 28),
             OutlinedButton(
-              onPressed: () {
-                widget.viewModel.resetToForm();
-                setState(() => _showCategoryForm = false);
-              },
+              onPressed: _retrySearch,
               child: const Text('Try again'),
             ),
           ],

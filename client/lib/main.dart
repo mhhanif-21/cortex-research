@@ -7,20 +7,47 @@ import 'app.dart';
 import 'core/navigation/app_routes.dart';
 import 'core/runtime/client_runtime_config.dart';
 import 'core/runtime/production_client_runtime.dart';
+import 'features/system/splash_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final config = ClientRuntimeConfig.fromEnvironment();
-  final runtime = await ProductionClientRuntime.create(config);
-  runApp(
-    CortexResearchApp(
-      session:
-          runtime?.sessionState ??
-          const SessionState(isActive: false, isSetupComplete: false),
-      initialPath: AppRoutes.today,
-      productionRuntime: runtime,
-      runtimeConfigurationError: config.validationError,
-      loginGateMessage: runtime?.loginGateMessage,
-    ),
-  );
+  runApp(const CortexBootstrapApp());
+}
+
+/// Menampilkan splash selama bootstrap runtime produksi disiapkan.
+class CortexBootstrapApp extends StatelessWidget {
+  /// Membuat root aplikasi tanpa memblokir render pertama.
+  const CortexBootstrapApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<ProductionClientRuntime?>(
+      future: _bootstrap(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const MaterialApp(
+            debugShowCheckedModeBanner: false,
+            home: SplashScreen(message: 'Preparing your workspace'),
+          );
+        }
+        final config = ClientRuntimeConfig.fromEnvironment();
+        final runtime = snapshot.data;
+        return CortexResearchApp(
+          session:
+              runtime?.sessionState ??
+              const SessionState(isActive: false, isSetupComplete: false),
+          initialPath: AppRoutes.today,
+          productionRuntime: runtime,
+          runtimeConfigurationError: config.validationError,
+          loginGateMessage: runtime?.loginGateMessage,
+        );
+      },
+    );
+  }
+
+  /// Menyiapkan runtime produksi; konfigurasi tidak lengkap menghasilkan null.
+  Future<ProductionClientRuntime?> _bootstrap() async {
+    final config = ClientRuntimeConfig.fromEnvironment();
+    return ProductionClientRuntime.create(config);
+  }
 }

@@ -41,6 +41,51 @@ class CoreExploreRepository {
     _holdingSelection.clear();
   }
 
+  /// Memuat katalog kategori dua tingkat dari endpoint pengaturan katalog.
+  Future<ExploreCatalog> loadCatalog() async {
+    final result = await _client.fetch<Object?>(
+      ApiQuery<Object?>(
+        path: '/v1/settings/categories/catalog',
+        metadata: _metadataFactory(),
+      ),
+    );
+    if (!result.isSuccess) {
+      throw ExploreRepositoryError(
+        result.error?.message ?? 'Category catalog failed to load.',
+      );
+    }
+    final data = requireJsonObject(result.value);
+    final rawGroups = (data['groups'] as List?) ?? const <Object?>[];
+    final groups = rawGroups
+        .map((item) {
+          final group = requireJsonObject(item);
+          final rawSubcategories =
+              (group['subcategories'] as List?) ?? const <Object?>[];
+          return ExploreCatalogGroup(
+            key: requireJsonString(group, 'key'),
+            label: requireJsonString(group, 'name'),
+            subcategories: rawSubcategories
+                .map((subItem) {
+                  final subcategory = requireJsonObject(subItem);
+                  return ExploreCatalogSubcategory(
+                    key: requireJsonString(subcategory, 'key'),
+                    label: requireJsonString(subcategory, 'name'),
+                    arxivCategory: requireJsonString(
+                      subcategory,
+                      'arxiv_category',
+                    ),
+                  );
+                })
+                .toList(growable: false),
+          );
+        })
+        .toList(growable: false);
+    return ExploreCatalog(
+      source: requireJsonString(data, 'source'),
+      groups: groups,
+    );
+  }
+
   Future<ExploreSearchResult> search({
     required String categoryKey,
     required int maxResults,
