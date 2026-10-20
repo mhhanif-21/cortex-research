@@ -9,6 +9,9 @@ enum AppFontFamily { systemSans, systemSerif, systemMonospace }
 /// Menetapkan mode warna aplikasi yang didukung.
 enum AppThemeMode { light, dark }
 
+/// Menetapkan keluarga tema warna aplikasi yang dapat dipilih pengguna.
+enum AppColorTheme { cortex, parchment, indigo }
+
 /// Menetapkan tingkat ukuran teks global yang tersedia.
 enum AppFontSize { small, medium, large }
 
@@ -59,41 +62,59 @@ extension AppThemeModeValue on AppThemeMode {
   String get storageValue => name;
 }
 
+/// Menyediakan nilai penyimpanan dan label setiap keluarga tema warna.
+extension AppColorThemeValue on AppColorTheme {
+  /// Mengembalikan nilai stabil yang disimpan pada perangkat.
+  String get storageValue => name;
+
+  /// Mengembalikan label tema yang dapat ditampilkan pada antarmuka.
+  String get label => switch (this) {
+    AppColorTheme.cortex => 'Cortex',
+    AppColorTheme.parchment => 'Parchment',
+    AppColorTheme.indigo => 'Indigo',
+  };
+}
+
 /// Menyimpan pilihan tema dan font aplikasi dalam satu nilai immutable.
 class AppAppearancePreferences {
   /// Membuat preferensi dengan nilai awal yang tidak bergantung pada Reader.
   const AppAppearancePreferences({
     this.themeMode = AppThemeMode.dark,
+    this.colorTheme = AppColorTheme.cortex,
     this.fontFamily = AppFontFamily.systemSans,
     this.fontSize = AppFontSize.medium,
   });
 
   final AppThemeMode themeMode;
+  final AppColorTheme colorTheme;
   final AppFontFamily fontFamily;
   final AppFontSize fontSize;
 
   /// Membuat salinan dengan perubahan parsial yang diberikan.
   AppAppearancePreferences copyWith({
     AppThemeMode? themeMode,
+    AppColorTheme? colorTheme,
     AppFontFamily? fontFamily,
     AppFontSize? fontSize,
   }) => AppAppearancePreferences(
     themeMode: themeMode ?? this.themeMode,
+    colorTheme: colorTheme ?? this.colorTheme,
     fontFamily: fontFamily ?? this.fontFamily,
     fontSize: fontSize ?? this.fontSize,
   );
 
-  /// Membandingkan nilai tema dan font.
+  /// Membandingkan nilai tema, warna, dan font.
   @override
   bool operator ==(Object other) =>
       other is AppAppearancePreferences &&
       other.themeMode == themeMode &&
+      other.colorTheme == colorTheme &&
       other.fontFamily == fontFamily &&
       other.fontSize == fontSize;
 
   /// Menghasilkan hash yang konsisten dengan kesetaraan nilai.
   @override
-  int get hashCode => Object.hash(themeMode, fontFamily, fontSize);
+  int get hashCode => Object.hash(themeMode, colorTheme, fontFamily, fontSize);
 }
 
 /// Menyediakan penyimpanan preferensi yang dibatasi oleh akun.
@@ -138,6 +159,10 @@ class AppAppearanceStore extends ChangeNotifier {
   /// Menyimpan perubahan mode warna secara berurutan.
   Future<void> setThemeMode(AppThemeMode themeMode) =>
       _update(_requestedPreferences.copyWith(themeMode: themeMode));
+
+  /// Menyimpan perubahan keluarga tema warna secara berurutan.
+  Future<void> setColorTheme(AppColorTheme colorTheme) =>
+      _update(_requestedPreferences.copyWith(colorTheme: colorTheme));
 
   /// Menyimpan perubahan font secara berurutan.
   Future<void> setFontFamily(AppFontFamily fontFamily) =>

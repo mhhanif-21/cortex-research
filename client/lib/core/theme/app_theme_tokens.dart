@@ -3,9 +3,10 @@
 
 import 'package:flutter/material.dart';
 
-import 'app_theme.dart';
+import 'app_appearance.dart';
+import 'app_theme_palettes.dart';
 
-/// Menyediakan warna semantik yang berubah bersama mode aplikasi.
+/// Menyediakan warna semantik yang berubah bersama tema dan mode aplikasi.
 @immutable
 class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   /// Membuat kumpulan warna semantik untuk satu palet.
@@ -15,8 +16,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     required this.surface,
     required this.surface2,
     required this.border,
+    required this.borderStrong,
     required this.borderSoft,
     required this.ink,
+    required this.ink2,
     required this.inkSoft,
     required this.inkFaint,
     required this.copper,
@@ -25,12 +28,15 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     required this.steel,
     required this.onSteel,
     required this.steelTint,
+    required this.steelText,
     required this.sage,
     required this.onSage,
     required this.sageTint,
+    required this.sageText,
     required this.terracotta,
     required this.onTerracotta,
     required this.terracottaTint,
+    required this.terracottaText,
     required this.overlay,
     required this.onOverlay,
     required this.overlayBorder,
@@ -55,8 +61,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color surface;
   final Color surface2;
   final Color border;
+  final Color borderStrong;
   final Color borderSoft;
   final Color ink;
+  final Color ink2;
   final Color inkSoft;
   final Color inkFaint;
   final Color copper;
@@ -65,12 +73,15 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color steel;
   final Color onSteel;
   final Color steelTint;
+  final Color steelText;
   final Color sage;
   final Color onSage;
   final Color sageTint;
+  final Color sageText;
   final Color terracotta;
   final Color onTerracotta;
   final Color terracottaTint;
+  final Color terracottaText;
   final Color overlay;
   final Color onOverlay;
   final Color overlayBorder;
@@ -89,54 +100,13 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color catStatMLText;
   final Color scrim;
 
-  /// Membentuk token terpusat untuk mode terang atau gelap.
-  static AppThemeTokens forMode(AppThemeMode mode) {
-    final light = mode == AppThemeMode.light;
-    return AppThemeTokens(
-      transparent: AppColors.transparent,
-      background: light ? AppColors.lightBackground : AppColors.background,
-      surface: light ? AppColors.lightSurface : AppColors.surface,
-      surface2: light ? AppColors.lightSurface2 : AppColors.surface2,
-      border: light ? AppColors.lightBorder : AppColors.border,
-      borderSoft: light ? AppColors.lightBorderSoft : AppColors.borderSoft,
-      ink: light ? AppColors.lightInk : AppColors.ink,
-      inkSoft: light ? AppColors.lightInkSoft : AppColors.inkSoft,
-      inkFaint: light ? AppColors.lightInkFaint : AppColors.inkFaint,
-      copper: light ? AppColors.lightCopper : AppColors.copper,
-      onCopper: light ? AppColors.lightOnCopper : AppColors.onCopper,
-      copperTint: light ? AppColors.lightCopperTint : AppColors.copperTint,
-      steel: light ? AppColors.lightSteel : AppColors.steel,
-      onSteel: light ? AppColors.lightOnSteel : AppColors.onSteel,
-      steelTint: light ? AppColors.lightSteelTint : AppColors.steelTint,
-      sage: light ? AppColors.lightSage : AppColors.sage,
-      onSage: light ? AppColors.lightOnSage : AppColors.onSage,
-      sageTint: light ? AppColors.lightSageTint : AppColors.sageTint,
-      terracotta: light ? AppColors.lightTerracotta : AppColors.terracotta,
-      onTerracotta: light
-          ? AppColors.lightOnTerracotta
-          : AppColors.onTerracotta,
-      terracottaTint: light
-          ? AppColors.lightTerracottaTint
-          : AppColors.terracottaTint,
-      overlay: AppColors.overlay,
-      onOverlay: AppColors.onOverlay,
-      overlayBorder: AppColors.overlayBorder,
-      overlayBorderStrong: AppColors.overlayBorderStrong,
-      catAI: AppColors.catAI,
-      catAIText: AppColors.catAIText,
-      catLG: AppColors.catLG,
-      catLGText: AppColors.catLGText,
-      catCL: AppColors.catCL,
-      catCLText: AppColors.catCLText,
-      catCV: AppColors.catCV,
-      catCVText: AppColors.catCVText,
-      catIR: AppColors.catIR,
-      catIRText: AppColors.catIRText,
-      catStatML: AppColors.catStatML,
-      catStatMLText: AppColors.catStatMLText,
-      scrim: AppColors.scrim,
-    );
-  }
+  /// Membentuk token untuk keluarga tema dan mode tampilan yang diminta.
+  static AppThemeTokens forTheme(AppColorTheme theme, AppThemeMode mode) =>
+      AppThemePalettes.resolve(theme, mode);
+
+  /// Membentuk token tema Cortex untuk pemanggil yang belum memilih tema.
+  static AppThemeTokens forMode(AppThemeMode mode) =>
+      AppThemePalettes.resolve(AppColorTheme.cortex, mode);
 
   /// Mengubah token utama tanpa mengganti token semantik lainnya.
   @override
@@ -147,8 +117,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
         surface: surface ?? this.surface,
         surface2: surface2,
         border: border,
+        borderStrong: borderStrong,
         borderSoft: borderSoft,
         ink: ink ?? this.ink,
+        ink2: ink2,
         inkSoft: inkSoft,
         inkFaint: inkFaint,
         copper: copper,
@@ -157,12 +129,15 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
         steel: steel,
         onSteel: onSteel,
         steelTint: steelTint,
+        steelText: steelText,
         sage: sage,
         onSage: onSage,
         sageTint: sageTint,
+        sageText: sageText,
         terracotta: terracotta,
         onTerracotta: onTerracotta,
         terracottaTint: terracottaTint,
+        terracottaText: terracottaText,
         overlay: overlay,
         onOverlay: onOverlay,
         overlayBorder: overlayBorder,
@@ -193,8 +168,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       surface: mix(surface, other.surface),
       surface2: mix(surface2, other.surface2),
       border: mix(border, other.border),
+      borderStrong: mix(borderStrong, other.borderStrong),
       borderSoft: mix(borderSoft, other.borderSoft),
       ink: mix(ink, other.ink),
+      ink2: mix(ink2, other.ink2),
       inkSoft: mix(inkSoft, other.inkSoft),
       inkFaint: mix(inkFaint, other.inkFaint),
       copper: mix(copper, other.copper),
@@ -203,12 +180,15 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       steel: mix(steel, other.steel),
       onSteel: mix(onSteel, other.onSteel),
       steelTint: mix(steelTint, other.steelTint),
+      steelText: mix(steelText, other.steelText),
       sage: mix(sage, other.sage),
       onSage: mix(onSage, other.onSage),
       sageTint: mix(sageTint, other.sageTint),
+      sageText: mix(sageText, other.sageText),
       terracotta: mix(terracotta, other.terracotta),
       onTerracotta: mix(onTerracotta, other.onTerracotta),
       terracottaTint: mix(terracottaTint, other.terracottaTint),
+      terracottaText: mix(terracottaText, other.terracottaText),
       overlay: mix(overlay, other.overlay),
       onOverlay: mix(onOverlay, other.onOverlay),
       overlayBorder: mix(overlayBorder, other.overlayBorder),
@@ -230,7 +210,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   }
 }
 
-/// Mengambil token tema aktif dengan fallback sesuai kecerahan tema widget.
+/// Mengambil token tema aktif dengan fallback tema Cortex sesuai kecerahan.
 extension AppThemeContextTokens on BuildContext {
   AppThemeTokens get appThemeTokens {
     final theme = Theme.of(this);

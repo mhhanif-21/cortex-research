@@ -37,6 +37,9 @@ void main() {
     await store.setFontFamily(AppFontFamily.systemSerif);
     await tester.pumpAndSettle();
     expect(repository.preferences.fontFamily, AppFontFamily.systemSerif);
+    await store.setColorTheme(AppColorTheme.parchment);
+    await tester.pumpAndSettle();
+    expect(repository.preferences.colorTheme, AppColorTheme.parchment);
     await tester.pumpWidget(const SizedBox.shrink());
     await store.setThemeMode(AppThemeMode.dark);
     store.dispose();

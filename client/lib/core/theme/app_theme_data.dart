@@ -11,19 +11,20 @@ import 'app_theme_tokens.dart';
 abstract final class AppThemeData {
   /// Mengembalikan tema gelap kompatibel dengan simbol tema sebelumnya.
   static ThemeData get dark =>
-      build(AppThemeMode.dark, AppFontFamily.systemSans);
+      build(AppColorTheme.cortex, AppThemeMode.dark, AppFontFamily.systemSans);
 
   /// Mengembalikan tema terang aplikasi.
   static ThemeData get light =>
-      build(AppThemeMode.light, AppFontFamily.systemSans);
+      build(AppColorTheme.cortex, AppThemeMode.light, AppFontFamily.systemSans);
 
-  /// Membangun skema warna, tipografi, dan komponen untuk preferensi aktif.
+  /// Membangun skema warna, tipografi, dan komponen untuk tema dan preferensi aktif.
   static ThemeData build(
+    AppColorTheme colorTheme,
     AppThemeMode mode,
     AppFontFamily fontFamily, {
     AppFontSize fontSize = AppFontSize.medium,
   }) {
-    final tokens = AppThemeTokens.forMode(mode);
+    final tokens = AppThemeTokens.forTheme(colorTheme, mode);
     final scale = fontSize.scale;
     final base = mode == AppThemeMode.dark
         ? ThemeData.dark(useMaterial3: true)
@@ -111,9 +112,9 @@ abstract final class AppThemeData {
       surfaceContainer: tokens.surface2,
       surfaceContainerHigh: tokens.surface2,
       surfaceContainerHighest: tokens.surface2,
-      onSurfaceVariant: tokens.inkSoft,
+      onSurfaceVariant: tokens.ink2,
       outline: tokens.border,
-      outlineVariant: tokens.borderSoft,
+      outlineVariant: tokens.borderStrong,
       scrim: tokens.scrim,
       inverseSurface: tokens.ink,
       onInverseSurface: tokens.background,

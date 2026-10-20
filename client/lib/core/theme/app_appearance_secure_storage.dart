@@ -65,10 +65,14 @@ class FlutterSecureAppAppearanceRepository implements AppAppearanceRepository {
       throw AppAppearanceFormatException('Stored appearance must be an object');
     }
     final themeValue = decoded['theme_mode'];
+    final colorThemeValue = decoded['color_theme'] ?? AppColorTheme.cortex.name;
     final fontValue = decoded['font_family'];
     final fontSizeValue = decoded['font_size'] ?? AppFontSize.medium.name;
     final theme = AppThemeMode.values.where(
       (candidate) => candidate.storageValue == themeValue,
+    );
+    final colorTheme = AppColorTheme.values.where(
+      (candidate) => candidate.storageValue == colorThemeValue,
     );
     final font = AppFontFamily.values.where(
       (candidate) => candidate.storageValue == fontValue,
@@ -76,13 +80,17 @@ class FlutterSecureAppAppearanceRepository implements AppAppearanceRepository {
     final fontSize = AppFontSize.values.where(
       (candidate) => candidate.name == fontSizeValue,
     );
-    if (theme.length != 1 || font.length != 1 || fontSize.length != 1) {
+    if (theme.length != 1 ||
+        colorTheme.length != 1 ||
+        font.length != 1 ||
+        fontSize.length != 1) {
       throw AppAppearanceFormatException(
         'Stored appearance contains an unsupported theme or typography value',
       );
     }
     return AppAppearancePreferences(
       themeMode: theme.single,
+      colorTheme: colorTheme.single,
       fontFamily: font.single,
       fontSize: fontSize.single,
     );
@@ -95,6 +103,7 @@ class FlutterSecureAppAppearanceRepository implements AppAppearanceRepository {
         _keyFor(accountId),
         jsonEncode(<String, String>{
           'theme_mode': preferences.themeMode.storageValue,
+          'color_theme': preferences.colorTheme.storageValue,
           'font_family': preferences.fontFamily.storageValue,
           'font_size': preferences.fontSize.name,
         }),

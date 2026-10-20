@@ -27,6 +27,7 @@ void main() {
       );
 
       await first.setThemeMode(AppThemeMode.light);
+      await first.setColorTheme(AppColorTheme.indigo);
       await first.setFontFamily(AppFontFamily.systemSerif);
       await first.setFontSize(AppFontSize.large);
       await second.restore();
@@ -37,6 +38,7 @@ void main() {
       await restartedFirst.restore();
 
       expect(restartedFirst.preferences.themeMode, AppThemeMode.light);
+      expect(restartedFirst.preferences.colorTheme, AppColorTheme.indigo);
       expect(restartedFirst.preferences.fontFamily, AppFontFamily.systemSerif);
       expect(restartedFirst.preferences.fontSize, AppFontSize.large);
       expect(second.preferences, const AppAppearancePreferences());
@@ -91,6 +93,7 @@ void main() {
       final restored = await repository.load('legacy-account');
 
       expect(restored.fontSize, AppFontSize.medium);
+      expect(restored.colorTheme, AppColorTheme.cortex);
     },
   );
 }

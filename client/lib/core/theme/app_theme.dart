@@ -26,12 +26,14 @@ abstract final class AppColors {
 
   // Borders
   static const border = Color(0xFF2B3038);
+  static const borderStrong = Color(0xFF3A4049);
   static const borderSoft = Color(0xFF23272E);
 
   // Text / ink
   static const ink = Color(0xFFE8E6E1);
+  static const ink2 = Color(0xFFB4B2AB);
   static const inkSoft = Color(0xFF9296A0);
-  static const inkFaint = Color(0xFF5C616A);
+  static const inkFaint = Color(0xFF6B717C);
 
   // Aksen utama copper.
   static const copper = Color(0xFFE0A458);
@@ -53,6 +55,11 @@ abstract final class AppColors {
   static const onTerracotta = Color(0xFFFFFFFF);
   static const terracottaTint = Color(0xFF2A1917);
 
+  // Varian teks aksen pada mode gelap agar tetap kontras di atas latar gelap.
+  static const steelText = Color(0xFF8DB4D6);
+  static const sageText = Color(0xFF8FBFA8);
+  static const terracottaText = Color(0xFFD9857A);
+
   // Overlay media dan bayangan untuk chrome pembaca (bukan warna semantik).
   static const overlay = Color(0xFF000000);
   static const onOverlay = Color(0xFFFFFFFF);
@@ -60,24 +67,26 @@ abstract final class AppColors {
   static const overlayBorderStrong = Color(0x3DFFFFFF);
 
   // Light-mode palette stays beside the legacy palette for centralized color values.
-  static const lightBackground = Color(0xFFF7F5F0);
+  static const lightBackground = Color(0xFFF6F4EF);
   static const lightSurface = Color(0xFFFFFFFF);
-  static const lightSurface2 = Color(0xFFEDEAE3);
-  static const lightBorder = Color(0xFFD8D3C9);
-  static const lightBorderSoft = Color(0xFFE7E3DB);
-  static const lightInk = Color(0xFF24221E);
-  static const lightInkSoft = Color(0xFF625F59);
-  static const lightInkFaint = Color(0xFF817D75);
-  static const lightCopper = Color(0xFF8A4B08);
+  static const lightSurface2 = Color(0xFFECE8DF);
+  static const lightBorder = Color(0xFFDEDAD0);
+  static const lightBorderStrong = Color(0xFFC9C3B6);
+  static const lightBorderSoft = Color(0xFFE9E5DC);
+  static const lightInk = Color(0xFF1B1E24);
+  static const lightInk2 = Color(0xFF454A54);
+  static const lightInkSoft = Color(0xFF5F646F);
+  static const lightInkFaint = Color(0xFF8A8E97);
+  static const lightCopper = Color(0xFF8F550A);
   static const lightOnCopper = Color(0xFFFFFFFF);
   static const lightCopperTint = Color(0xFFF4E3CE);
-  static const lightSteel = Color(0xFF315C7C);
+  static const lightSteel = Color(0xFF2D5F8C);
   static const lightOnSteel = Color(0xFFFFFFFF);
   static const lightSteelTint = Color(0xFFDCEAF3);
-  static const lightSage = Color(0xFF3E7058);
+  static const lightSage = Color(0xFF2B7352);
   static const lightOnSage = Color(0xFFFFFFFF);
   static const lightSageTint = Color(0xFFDFEEE5);
-  static const lightTerracotta = Color(0xFF9C3F34);
+  static const lightTerracotta = Color(0xFFA8473B);
   static const lightOnTerracotta = Color(0xFFFFFFFF);
   static const lightTerracottaTint = Color(0xFFF4E0DC);
   static const scrim = Color(0x99000000);
@@ -151,6 +160,7 @@ abstract final class AppTheme {
   /// Memilih tema berdasarkan preferensi tampilan yang tersimpan.
   static ThemeData forPreferences(AppAppearancePreferences preferences) =>
       AppThemeData.build(
+        preferences.colorTheme,
         preferences.themeMode,
         preferences.fontFamily,
         fontSize: preferences.fontSize,
