@@ -28,7 +28,13 @@ class CoreOnboardingRepository implements OnboardingRepository {
   }) async {
     final authenticated = await _auth.signIn(email: email, password: password);
     if (!authenticated) return _authFailureResult();
-    return _verifyProvisionedProfile();
+    final ready = await _verifyProvisionedProfile();
+    // Email yang sebelumnya menunggu verifikasi dan kini berhasil masuk
+    // diarahkan ke layar konfirmasi sekali saja.
+    if (ready.isReady && _auth.consumePendingVerification(email)) {
+      return const LoginResult.emailVerified();
+    }
+    return ready;
   }
 
   @override
@@ -69,6 +75,8 @@ class CoreOnboardingRepository implements OnboardingRepository {
       AuthSignInFailure.invalidCredentials =>
         const LoginResult.invalidCredentials(),
       AuthSignInFailure.rateLimited => const LoginResult.rateLimited(),
+      AuthSignInFailure.emailNotVerified =>
+        const LoginResult.emailNotVerified(),
       _ => const LoginResult.unavailable(),
     };
   }

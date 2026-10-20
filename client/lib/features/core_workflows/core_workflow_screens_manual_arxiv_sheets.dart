@@ -1,284 +1,142 @@
-// Bagian lembar dialog dan konfirmasi layar pengajuan paper arXiv manual.
+// Bagian dari core_workflow_screens: kartu pratinjau paper arXiv.
+// Setiap nilai ditampilkan apa adanya dari respons pratinjau backend.
 
 part of 'core_workflow_screens.dart';
 
-extension _ManualArxivSheets on _ManualArxivScreenState {
-  void _showErrorDialog({required String title, required String message}) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
+/// Menampilkan ringkasan paper dari pratinjau arXiv nyata.
+class _PaperSummaryCard extends StatelessWidget {
+  const _PaperSummaryCard({required this.preview});
 
-  void _showDuplicateReadyDialog(ManualArxivPreview preview) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Report Already Available'),
-        content: Text(
-          'Laporan riset untuk paper "${preview.title}" sudah selesai dibuat sebelumnya. Anda dapat langsung membukanya tanpa perlu membuat ulang.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              Navigator.of(
-                context,
-              ).pushReplacementNamed(AppRoutes.report(preview.reportId!));
-            },
-            child: const Text('Open Research Report'),
-          ),
-        ],
-      ),
-    );
-  }
+  final ManualArxivPreview preview;
 
-  void _showDuplicateProcessingDialog(ManualArxivPreview preview) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Paper Is Processing'),
-        content: Text(
-          'Paper "${preview.title}" saat ini sedang berada dalam proses pengerjaan oleh sistem komputasi.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              Navigator.of(context).pushReplacementNamed(
-                AppRoutes.reportGenerate(preview.paperId!),
-                arguments: preview.jobId,
-              );
-            },
-            child: const Text('Track Status'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showDuplicateDeferredDialog(ManualArxivPreview preview) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Paper Is in Activity'),
-        content: Text(
-          'Paper "${preview.title}" telah tersimpan dalam daftar tertunda Anda. Anda dapat memulai pembuatan laporannya dari halaman antrean.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              Navigator.of(context).pushReplacementNamed(AppRoutes.pending);
-            },
-            child: const Text('Open Activity'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showHtmlUnavailableDialog(ManualArxivPreview preview) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Unsupported Document Format'),
-        content: Text(
-          'Paper "${preview.title}" tidak memiliki format teks HTML lengkap (arXiv HTML maupun ar5iv).\n\nSistem saat ini hanya memproses paper berformat HTML untuk menjamin akurasi ekstraksi visual, tabel riset, dan formula LaTeX.',
-        ),
-        actions: <Widget>[
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Got It'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showWithdrawnWarningDialog(ManualArxivPreview preview) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Paper Has Been Withdrawn'),
-        content: Text(
-          'Paper "${preview.title}" telah ditandai ditarik oleh penulis di arXiv.\n\nApakah Anda ingin tetap melanjutkan proses pembuatan laporan riset?',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _submit(confirmed: true);
-            },
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showConfirmationBottomSheet(ManualArxivPreview preview) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Confirm Paper',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                _previewCard(preview),
-                _versionPicker(ctx, preview),
-                _abstractSection(preview),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        child: const Text('Cancel'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        key: const ValueKey('manual-arxiv-confirm-start'),
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          _submit(confirmed: false);
-                        },
-                        child: const Text('Generate Report'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _previewCard(ManualArxivPreview preview) {
-    final theme = Theme.of(context);
+  @override
+  Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    return Card(
-      elevation: 0,
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              preview.title,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+    return Container(
+      key: const ValueKey('manual-arxiv-paper-card'),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.check_circle, size: 16, color: tokens.sage),
+              const SizedBox(width: 6),
+              Text(
+                'Paper found',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.sageText,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            preview.title,
+            style: TextStyle(
+              fontSize: 18,
+              height: 1.28,
+              fontWeight: FontWeight.w700,
+              color: tokens.ink,
             ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${preview.authors.isNotEmpty ? preview.authors.join(", ") : "Unknown authors"} · arXiv ${preview.identifier}',
+            style: TextStyle(fontSize: 13, color: tokens.ink2),
+          ),
+          const SizedBox(height: 14),
+          _StatusRow(
+            icon: Icons.check,
+            label: preview.hasHtmlSource
+                ? 'Full text available (HTML)'
+                : 'No full text. Abstract only',
+            positive: preview.hasHtmlSource,
+          ),
+          const SizedBox(height: 8),
+          _StatusRow(
+            icon: preview.withdrawn ? Icons.warning_amber : Icons.check,
+            label: preview.withdrawn ? 'Withdrawn by author' : 'Not withdrawn',
+            positive: !preview.withdrawn,
+          ),
+          if (preview.existingStatus == 'none') ...<Widget>[
             const SizedBox(height: 8),
-            Text(
-              'Penulis: ${preview.authors.isNotEmpty ? preview.authors.join(", ") : "Tidak diketahui"}',
-              style: TextStyle(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Publikasi: ${formatDateYmd(preview.publishedAt)}',
-              style: TextStyle(color: tokens.inkFaint, fontSize: 12),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: tokens.sageTint,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: tokens.sage.withValues(alpha: 0.4)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.check_circle, size: 14, color: tokens.sage),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Format Dokumen HTML Lengkap Tersedia',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: tokens.sage,
-                    ),
-                  ),
-                ],
-              ),
+            const _StatusRow(
+              icon: Icons.check,
+              label: 'No report yet. This will be the first.',
+              positive: true,
             ),
           ],
-        ),
+        ],
       ),
     );
   }
+}
 
-  Widget _versionPicker(BuildContext sheetContext, ManualArxivPreview preview) {
-    if (preview.versionOptions.isEmpty) return const SizedBox.shrink();
+/// Menampilkan satu baris status dengan ikon dan nada positif atau peringatan.
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({
+    required this.icon,
+    required this.label,
+    required this.positive,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool positive;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.appThemeTokens;
+    final color = positive ? tokens.sage : tokens.terracottaText;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 13, color: tokens.ink2),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Menampilkan pemilih revisi arXiv dari opsi pratinjau nyata.
+class _VersionPicker extends StatelessWidget {
+  const _VersionPicker({
+    required this.preview,
+    required this.enabled,
+    required this.onSelected,
+  });
+
+  final ManualArxivPreview preview;
+  final bool enabled;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.appThemeTokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const SizedBox(height: 14),
-        const Text(
-          'Versi arXiv',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        Text(
+          'arXiv version',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: tokens.inkSoft,
+          ),
         ),
         const SizedBox(height: 6),
         DropdownButtonFormField<String>(
@@ -295,69 +153,72 @@ extension _ManualArxivSheets on _ManualArxivScreenState {
                   value: option.revision,
                   child: Text(
                     option.isResolved
-                        ? '${option.revision} (dipilih)'
+                        ? '${option.revision} (selected)'
                         : option.revision,
                   ),
                 ),
               )
               .toList(growable: false),
-          onChanged: (revision) {
-            if (revision == null || revision == preview.revision) return;
-            Navigator.of(sheetContext).pop();
-            _previewRevision(preview, revision);
-          },
+          onChanged: enabled
+              ? (revision) {
+                  if (revision == null || revision == preview.revision) return;
+                  onSelected(revision);
+                }
+              : null,
         ),
       ],
     );
   }
+}
 
-  Widget _abstractSection(ManualArxivPreview preview) {
-    final theme = Theme.of(context);
+/// Menampilkan abstrak terjemahan dan abstrak Inggris dari respons nyata.
+class _AbstractSection extends StatelessWidget {
+  const _AbstractSection({required this.preview});
+
+  final ManualArxivPreview preview;
+
+  @override
+  Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
     final translated = preview.abstractId;
     final hasTranslation = translated != null && translated.trim().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const SizedBox(height: 16),
         Text(
-          hasTranslation
-              ? 'Abstrak (Terjemahan Indonesia)'
-              : 'Abstrak (Inggris)',
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          hasTranslation ? 'Abstract (Indonesian)' : 'Abstract (English)',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: tokens.inkSoft,
+          ),
         ),
         const SizedBox(height: 4),
-        if (hasTranslation) ...[
+        if (hasTranslation) ...<Widget>[
           Text(
             translated,
             key: const ValueKey('manual-arxiv-abstract-translated'),
-            style: TextStyle(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontSize: 12.5,
-            ),
+            style: TextStyle(fontSize: 12.5, color: tokens.ink2),
           ),
           const SizedBox(height: 10),
           Text(
-            'Abstrak asli (Inggris)',
-            style: TextStyle(color: tokens.inkFaint, fontSize: 12),
+            'Original abstract (English)',
+            style: TextStyle(fontSize: 12, color: tokens.inkFaint),
           ),
           const SizedBox(height: 4),
         ],
         Text(
           preview.abstractEn,
           key: const ValueKey('manual-arxiv-abstract-english'),
-          style: TextStyle(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontSize: 12.5,
-          ),
+          style: TextStyle(fontSize: 12.5, color: tokens.ink2),
         ),
-        if (!hasTranslation && preview.translationStatus != null) ...[
+        if (!hasTranslation && preview.translationStatus != null) ...<Widget>[
           const SizedBox(height: 8),
           Text(
             _translationStatusLabel(preview.translationStatus!),
             key: const ValueKey('manual-arxiv-translation-status'),
             style: TextStyle(
-              color: theme.colorScheme.primary,
+              color: tokens.steelText,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -366,14 +227,15 @@ extension _ManualArxivSheets on _ManualArxivScreenState {
       ],
     );
   }
+}
 
-  String _translationStatusLabel(String status) {
-    return switch (status) {
-      'translation_pending' =>
-        'Terjemahan sedang disiapkan; abstrak Inggris ditampilkan.',
-      'translation_unavailable' =>
-        'Terjemahan tidak tersedia; abstrak Inggris ditampilkan.',
-      _ => 'Abstrak Inggris ditampilkan.',
-    };
-  }
+/// Menerjemahkan status terjemahan Core menjadi label penjelas Indonesia.
+String _translationStatusLabel(String status) {
+  return switch (status) {
+    'translation_pending' =>
+      'Terjemahan sedang disiapkan; abstrak Inggris ditampilkan.',
+    'translation_unavailable' =>
+      'Terjemahan tidak tersedia; abstrak Inggris ditampilkan.',
+    _ => 'Abstrak Inggris ditampilkan.',
+  };
 }

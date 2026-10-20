@@ -171,7 +171,10 @@ void main() {
 
     expect(find.text('Laporan paper selesai dibuat.'), findsOneWidget);
     expect(find.byKey(ValueKey('notification-$ownedId')), findsOneWidget);
-    expect(find.text('Unread'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('notification-unread-$ownedId')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(ValueKey('notification-open-$ownedId')));
     await tester.pumpAndSettle();
@@ -209,7 +212,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('You’re all caught up'), findsOneWidget);
+    expect(find.text('You are all caught up'), findsOneWidget);
 
     client.respondWith<Object?>(
       '/v1/notifications?page_size=25',

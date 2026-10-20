@@ -1,12 +1,21 @@
-// Tujuan: menampilkan inbox berhalaman dengan unread global dan pemulihan error.
+// Menampilkan inbox notifikasi berhalaman dengan filter, aksi baca, dan deep link.
+// Seluruh state kosong, error, dan kartu dibedakan secara jujur dari data server.
 
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_routes.dart';
+import '../../core/theme/app_theme_tokens.dart';
+import '../../core/ui/app_controls.dart';
+import '../../core/ui/app_state_views.dart';
 import '../../core/utils/date_time.dart';
+import 'notification_badge.dart';
 import 'notification_deeplink.dart';
+import 'notification_inbox_cards.dart';
 import 'notification_models.dart';
 import 'notification_repository.dart';
+
+/// Menetapkan filter tampilan inbox notifikasi.
+enum NotificationInboxFilter { all, unread }
 
 /// Layar inbox yang memisahkan status kosong, gagal, dan halaman lanjutan.
 class NotificationInboxScreen extends StatefulWidget {
@@ -28,6 +37,7 @@ class NotificationInboxScreen extends StatefulWidget {
 
 class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   final List<NotificationEvent> _items = <NotificationEvent>[];
+  NotificationInboxFilter _filter = NotificationInboxFilter.all;
   String? _nextCursor;
   String? _error;
   int _unreadCount = 0;
@@ -40,6 +50,12 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     super.initState();
     _loadFirstPage();
   }
+
+  /// Daftar item yang lolos filter aktif tanpa mengubah data server.
+  List<NotificationEvent> get _visibleItems =>
+      _filter == NotificationInboxFilter.unread
+      ? _items.where((item) => !item.isRead).toList(growable: false)
+      : _items;
 
   /// Mengganti seluruh halaman inbox dan mempertahankan kegagalan secara eksplisit.
   Future<void> _loadFirstPage() async {
@@ -67,7 +83,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     }
   }
 
-  /// Menambahkan halaman berikutnya tanpa mengubah item yang telah dimuat.
+  /// Menambahkan halaman berikutnya tanpa menduplikasi item yang telah dimuat.
   Future<void> _loadMore() async {
     final cursor = _nextCursor;
     if (cursor == null || _loadingMore) return;
@@ -76,7 +92,10 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       final page = await widget.repository.loadPage(cursor: cursor);
       if (!mounted) return;
       setState(() {
-        _items.addAll(page.items);
+        final seen = _items.map((item) => item.notificationId).toSet();
+        for (final item in page.items) {
+          if (seen.add(item.notificationId)) _items.add(item);
+        }
         _nextCursor = page.nextCursor;
         _unreadCount = page.unreadCount;
         _loadingMore = false;
@@ -102,27 +121,31 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         for (var index = 0; index < _items.length; index++) {
           _items[index] = _items[index].copyWith(isRead: true);
         }
+        _markingAll = false;
       });
-      try {
-        final refreshedPage = await widget.repository.loadPage();
-        if (!mounted) return;
-        setState(() {
-          _items
-            ..clear()
-            ..addAll(refreshedPage.items);
-          _nextCursor = refreshedPage.nextCursor;
-          _unreadCount = refreshedPage.unreadCount;
-        });
-      } on NotificationRepositoryException catch (error) {
-        if (mounted) _showMessage(error.message);
-      }
-      if (mounted) {
-        setState(() => _markingAll = false);
-      }
+      _syncBadge();
+      await _reloadAfterBulk();
     } on NotificationRepositoryException catch (error) {
       if (!mounted) return;
       setState(() => _markingAll = false);
       _showMessage(error.message);
+    }
+  }
+
+  /// Memuat ulang halaman pertama setelah operasi baca massal berhasil.
+  Future<void> _reloadAfterBulk() async {
+    try {
+      final page = await widget.repository.loadPage();
+      if (!mounted) return;
+      setState(() {
+        _items
+          ..clear()
+          ..addAll(page.items);
+        _nextCursor = page.nextCursor;
+        _unreadCount = page.unreadCount;
+      });
+    } on NotificationRepositoryException catch (error) {
+      if (mounted) _showMessage(error.message);
     }
   }
 
@@ -139,6 +162,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
           if (index >= 0) _items[index] = _items[index].copyWith(isRead: true);
           if (_unreadCount > 0) _unreadCount -= 1;
         });
+        _syncBadge();
       } on NotificationRepositoryException catch (error) {
         if (!mounted) return;
         _showMessage(error.message);
@@ -162,11 +186,28 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     ).pushNamed(decision.routeName!, arguments: decision.resourceId);
   }
 
+  /// Membuka halaman pengaturan notifikasi dari tautan state kosong.
+  void _openSettings() {
+    Navigator.of(context).pushNamed(AppRoutes.settings);
+  }
+
+  /// Menyegarkan lencana shell setelah operasi baca berhasil.
+  void _syncBadge() {
+    if (!mounted) return;
+    NotificationBadgeScope.maybeOf(context)?.refresh();
+  }
+
   /// Menampilkan kegagalan operasi singkat tanpa mengganti konten inbox.
   void _showMessage(String message) {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Mengembalikan true bila event dibuat pada tanggal Jakarta hari ini.
+  bool _isToday(NotificationEvent event) {
+    final today = jakartaDate(DateTime.now().toUtc());
+    return jakartaDate(event.createdAt) == today;
   }
 
   @override
@@ -179,13 +220,48 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
             TextButton(
               key: const ValueKey('notification-mark-all-read'),
               onPressed: _markingAll ? null : _markAllRead,
+              style: TextButton.styleFrom(
+                foregroundColor: context.appThemeTokens.steelText,
+              ),
               child: Text(_markingAll ? 'Marking…' : 'Mark all read'),
             ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _loadFirstPage,
-        child: _buildBody(context),
+      body: Column(
+        children: <Widget>[
+          _buildFilter(context),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _loadFirstPage,
+              child: _buildBody(context),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Menampilkan segmented All dan Unread dengan jumlah unread global server.
+  Widget _buildFilter(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: AppSegmentedControl<NotificationInboxFilter>(
+        segments: <ButtonSegment<NotificationInboxFilter>>[
+          const ButtonSegment<NotificationInboxFilter>(
+            value: NotificationInboxFilter.all,
+            label: Text('All', key: ValueKey('notification-filter-all')),
+          ),
+          ButtonSegment<NotificationInboxFilter>(
+            value: NotificationInboxFilter.unread,
+            label: Text(
+              'Unread · $_unreadCount',
+              key: const ValueKey('notification-filter-unread'),
+            ),
+          ),
+        ],
+        selected: <NotificationInboxFilter>{_filter},
+        onSelectionChanged: (selection) =>
+            setState(() => _filter = selection.single),
       ),
     );
   }
@@ -199,91 +275,95 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: <Widget>[
-          const SizedBox(height: 140),
-          const Text('Notifications unavailable', textAlign: TextAlign.center),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(_error!, textAlign: TextAlign.center),
-          ),
-          Center(
-            child: TextButton(
-              onPressed: _loadFirstPage,
-              child: const Text('Try again'),
-            ),
+          const SizedBox(height: 64),
+          AppErrorState(
+            title: 'Notifications unavailable',
+            message: _error!,
+            onRetry: _loadFirstPage,
           ),
         ],
       );
     }
-    if (_items.isEmpty) {
+    final visible = _visibleItems;
+    if (visible.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        children: const <Widget>[
-          SizedBox(height: 140),
-          Text('You’re all caught up', textAlign: TextAlign.center),
-          SizedBox(height: 8),
-          Text(
-            'New notifications will appear here.',
-            textAlign: TextAlign.center,
+        children: <Widget>[
+          const SizedBox(height: 32),
+          AppEmptyState(
+            icon: Icons.check_circle_outline,
+            title: 'You are all caught up',
+            message:
+                'New daily lists and report updates will show up here. Older ones are under All.',
+            actionLabel: 'Notification settings',
+            onAction: _openSettings,
           ),
         ],
       );
     }
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: <Widget>[
-        Text(
-          _unreadCount == 0
-              ? 'All notifications read'
-              : '$_unreadCount unread notifications',
-          key: const ValueKey('notification-inbox-summary'),
-        ),
-        const SizedBox(height: 12),
-        ..._items.map((event) => _notificationCard(event)),
-        if (_error != null)
-          Text(_error!, key: const ValueKey('notification-page-error')),
-        if (_nextCursor != null)
-          Center(
-            child: TextButton(
-              key: const ValueKey('notification-load-more'),
-              onPressed: _loadingMore ? null : _loadMore,
-              child: Text(_loadingMore ? 'Loading…' : 'Load more'),
-            ),
-          ),
-      ],
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: _buildListChildren(context, visible),
     );
   }
 
-  /// Menampilkan event sebagai baris yang jelas status dan waktu terjadinya.
-  Widget _notificationCard(NotificationEvent event) {
-    final readOnlyDailyList =
-        event.isDailyListEvent && event.isExpiredDailyList;
-    return Card(
-      key: ValueKey('notification-${event.notificationId}'),
-      child: ListTile(
-        key: ValueKey('notification-open-${event.notificationId}'),
-        onTap: () => _open(event),
-        title: Text(event.title),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(event.body),
-            for (final title in event.paperTitles)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            const SizedBox(height: 4),
-            Text(formatAuditTimestamp(event.createdAt)),
-            if (readOnlyDailyList) const Text('Daily list is read-only'),
-          ],
+  /// Menyusun daftar kartu terkelompok hari ini dan sebelumnya beserta paginasi.
+  List<Widget> _buildListChildren(
+    BuildContext context,
+    List<NotificationEvent> visible,
+  ) {
+    final today = visible.where(_isToday).toList(growable: false);
+    final earlier = visible
+        .where((event) => !_isToday(event))
+        .toList(growable: false);
+    return <Widget>[
+      if (today.isNotEmpty) ...<Widget>[
+        _buildSectionLabel(context, 'Today'),
+        ...today.map((event) => _buildCard(event)),
+      ],
+      if (earlier.isNotEmpty) ...<Widget>[
+        _buildSectionLabel(context, 'Earlier'),
+        ...earlier.map((event) => _buildCard(event)),
+      ],
+      if (_error != null)
+        Text(
+          _error!,
+          key: const ValueKey('notification-page-error'),
+          style: TextStyle(color: context.appThemeTokens.terracottaText),
         ),
-        trailing: Text(event.isRead ? 'Read' : 'Unread'),
+      if (_nextCursor != null)
+        Center(
+          child: TextButton(
+            key: const ValueKey('notification-load-more'),
+            onPressed: _loadingMore ? null : _loadMore,
+            child: Text(_loadingMore ? 'Loading…' : 'Load more'),
+          ),
+        ),
+    ];
+  }
+
+  /// Menampilkan label bagian daftar dengan warna token yang redup.
+  Widget _buildSectionLabel(BuildContext context, String label) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 4),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: context.appThemeTokens.inkSoft,
+        ),
       ),
+    );
+  }
+
+  /// Membangun kartu notifikasi dengan aksi buka yang diotorisasi.
+  Widget _buildCard(NotificationEvent event) {
+    return NotificationInboxCard(
+      key: ValueKey('notification-${event.notificationId}'),
+      event: event,
+      onOpen: () => _open(event),
     );
   }
 }
