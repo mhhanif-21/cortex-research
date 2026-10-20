@@ -23,5 +23,6 @@ class DailyListSelectionScreen extends StatelessWidget {
     onTriageRequested: onTriageRequested,
     targetDate: targetDate,
     startInSelectionMode: true,
+    confirmBeforeGenerate: true,
   );
 }

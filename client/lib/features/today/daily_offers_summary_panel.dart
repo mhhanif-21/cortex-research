@@ -1,10 +1,15 @@
 // Purpose: merangkum komposisi kategori dan membuka daftar tawaran harian.
+// Panel memakai komponen bersama core/ui dan token tema aktif.
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme_tokens.dart';
+import '../../core/ui/app_controls.dart';
 import '../core_workflows/core_workflow_repository.dart';
 
+/// Ringkasan jumlah paper dan kategori tawaran harian dengan aksi buka.
 class DailyOffersSummaryPanel extends StatelessWidget {
+  /// Membuat panel ringkasan dari snapshot daftar harian nyata.
   const DailyOffersSummaryPanel({
     super.key,
     required this.snapshot,
@@ -16,6 +21,7 @@ class DailyOffersSummaryPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.appThemeTokens;
     final counts = <String, int>{};
     for (final paper in snapshot.papers.take(10)) {
       final category = paper.category.trim().isEmpty
@@ -25,55 +31,65 @@ class DailyOffersSummaryPanel extends StatelessWidget {
     }
     final categories = counts.entries.toList()
       ..sort((left, right) => left.key.compareTo(right.key));
-    return Card(
+    return Container(
       key: const ValueKey('today-daily-offers-summary'),
-      child: InkWell(
-        onTap: onOpen,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  const Expanded(
-                    child: Text(
-                      'Today’s offers',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
+              Expanded(
+                child: Text(
+                  'Today’s offers',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.ink,
                   ),
-                  Text('${snapshot.papers.length} papers'),
-                ],
+                ),
               ),
-              Text(snapshot.localDate),
-              const SizedBox(height: 10),
-              if (categories.isEmpty)
-                const Text('No category breakdown is available.')
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: categories
-                      .map(
-                        (item) =>
-                            Chip(label: Text('${item.key}: ${item.value}')),
-                      )
-                      .toList(growable: false),
-                ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  key: const ValueKey('today-open-daily-offers'),
-                  onPressed: onOpen,
-                  icon: const Icon(Icons.arrow_forward),
-                  label: const Text('Review up to 10 papers'),
-                ),
+              Text(
+                '${snapshot.papers.length} papers',
+                style: TextStyle(fontSize: 13, color: tokens.inkSoft),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 4),
+          Text(
+            snapshot.localDate,
+            style: TextStyle(fontSize: 12.5, color: tokens.inkSoft),
+          ),
+          const SizedBox(height: 10),
+          if (categories.isEmpty)
+            Text(
+              'No category breakdown is available.',
+              style: TextStyle(fontSize: 13, color: tokens.ink2),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: categories
+                  .map((item) => AppChip(label: '${item.key}: ${item.value}'))
+                  .toList(growable: false),
+            ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: AppTextLink(
+              key: const ValueKey('today-open-daily-offers'),
+              label: 'Review up to 10 papers',
+              icon: Icons.arrow_forward,
+              onPressed: onOpen,
+            ),
+          ),
+        ],
       ),
     );
   }

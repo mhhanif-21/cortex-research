@@ -1,18 +1,22 @@
 // Purpose: merender daftar penemuan harian historis dengan status triase eksplisit.
-// Daftar harian lampau (>24 jam) menampilkan seluruh paper terkurasi beserta status akhirnya: Accepted, Processing, Deferred, Rejected, Failed, Selected by AI, atau Skipped by AI.
+// Daftar harian lampau menampilkan seluruh paper terkurasi beserta status akhirnya.
+// Seluruh tampilan memakai komponen bersama core/ui dan token tema aktif.
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/navigation/app_routes.dart';
-import '../../core/theme/app_theme.dart';
-import '../../core/widgets/status_view.dart';
+import '../../core/theme/app_theme_tokens.dart';
+import '../../core/ui/app_controls.dart';
+import '../../core/ui/app_rows.dart';
+import '../../core/ui/app_state_views.dart';
 import 'paper_status_labels.dart';
 import 'today_models.dart';
 import 'today_repository.dart';
 part 'daily_list_history_card.dart';
 
+/// Layar riwayat kurasi harian untuk tanggal tertentu.
 class DailyListHistoryScreen extends StatefulWidget {
+  /// Membuat layar riwayat dengan tanggal target dan repositori nyata.
   const DailyListHistoryScreen({
     super.key,
     required this.targetDate,
@@ -64,88 +68,59 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.appThemeTokens;
     return Scaffold(
-      backgroundColor: theme.colorScheme.surfaceContainerLowest,
+      backgroundColor: tokens.background,
       appBar: AppBar(
-        backgroundColor: theme.colorScheme.surface,
+        backgroundColor: tokens.surface,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+          children: <Widget>[
             Text(
               'Daily Discovery',
-              style: GoogleFonts.sourceSerif4(
+              style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
-                color: theme.colorScheme.onSurface,
+                color: tokens.ink,
               ),
             ),
             Text(
               'Curation date: ${widget.targetDate}',
-              style: GoogleFonts.ibmPlexMono(
-                fontSize: 11,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: 11, color: tokens.inkSoft),
             ),
           ],
         ),
       ),
-      body: _buildBody(),
+      body: _buildBody(context),
     );
   }
 
-  Widget _buildBody() {
-    final theme = Theme.of(context);
+  Widget _buildBody(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        child: AppSkeletonList(rows: 4),
+      );
     }
 
     if (_errorMessage != null && _papers.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.error_outline,
-                size: 48,
-                color: theme.colorScheme.error,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Could not load curation',
-                style: GoogleFonts.sourceSerif4(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _errorMessage!,
-                textAlign: TextAlign.center,
-                style: GoogleFonts.ibmPlexSans(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 24),
-              OutlinedButton(onPressed: _load, child: const Text('Try again')),
-            ],
-          ),
-        ),
+      return AppErrorState(
+        title: 'Could not load curation',
+        message: _errorMessage!,
+        onRetry: _load,
       );
     }
 
     if (_papers.isEmpty) {
-      return StatusView(
-        label: 'No records found',
-        message: 'No curated papers recorded for ${widget.targetDate}.',
+      return AppEmptyState(
         icon: Icons.history_toggle_off,
+        title: 'No records found',
+        message: 'No curated papers recorded for ${widget.targetDate}.',
       );
     }
 
@@ -153,14 +128,13 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
 
     return RefreshIndicator(
       onRefresh: _load,
-      color: theme.colorScheme.primary,
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         itemCount: _papers.length + 1,
         separatorBuilder: (_, __) => const SizedBox(height: 14),
         itemBuilder: (context, index) {
           if (index == 0) {
-            return _buildSummaryHeader(summary);
+            return _buildSummaryHeader(context, summary);
           }
           final paper = _papers[index - 1];
           return _HistoryPaperCard(paper: paper);
@@ -169,92 +143,37 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
     );
   }
 
-  Widget _buildSummaryHeader(List<PaperStatusCount> summary) {
-    final theme = Theme.of(context);
+  /// Header ringkasan jumlah paper per status memakai chip bersama.
+  Widget _buildSummaryHeader(
+    BuildContext context,
+    List<PaperStatusCount> summary,
+  ) {
     final tokens = context.appThemeTokens;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
+        color: tokens.surface2,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.history, size: 16, color: theme.colorScheme.primary),
-              const SizedBox(width: 8),
-              Text(
-                'Historical Triage Summary',
-                style: GoogleFonts.ibmPlexMono(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurfaceVariant,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
+        children: <Widget>[
+          const AppSectionHeader(title: 'Historical Triage Summary'),
           Wrap(
             spacing: 8,
             runSpacing: 6,
             children: summary
                 .map(
-                  (item) => _buildCountBadge(
-                    '${item.count} ${paperStatusSummaryLabel(item.status)}',
-                    _summaryColor(tokens, item.status),
-                    _summaryBackground(tokens, item.status),
+                  (item) => AppChip(
+                    label:
+                        '${item.count} ${paperStatusSummaryLabel(item.status)}',
+                    dotColor: statusDotColor(tokens, item.status),
                   ),
                 )
                 .toList(growable: false),
           ),
         ],
-      ),
-    );
-  }
-
-  /// Warna teks lencana ringkasan untuk setiap status paper.
-  Color _summaryColor(AppThemeTokens tokens, PaperStatus status) =>
-      switch (status) {
-        PaperStatus.accepted => tokens.sage,
-        PaperStatus.processing => tokens.copper,
-        PaperStatus.deferred => tokens.steel,
-        PaperStatus.rejected => tokens.terracotta,
-        PaperStatus.reportFailed => tokens.terracotta,
-        PaperStatus.selectedByAi => tokens.copper,
-        PaperStatus.newPaper => tokens.steel,
-      };
-
-  /// Warna latar lencana ringkasan untuk setiap status paper.
-  Color _summaryBackground(AppThemeTokens tokens, PaperStatus status) =>
-      switch (status) {
-        PaperStatus.accepted => tokens.sageTint,
-        PaperStatus.processing => tokens.copperTint,
-        PaperStatus.deferred => tokens.steelTint,
-        PaperStatus.rejected => tokens.terracottaTint,
-        PaperStatus.reportFailed => tokens.terracottaTint,
-        PaperStatus.selectedByAi => tokens.copperTint,
-        PaperStatus.newPaper => tokens.steelTint,
-      };
-
-  Widget _buildCountBadge(String label, Color color, Color bg) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
-      ),
-      child: Text(
-        label,
-        style: GoogleFonts.ibmPlexMono(
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-          color: color,
-        ),
       ),
     );
   }
