@@ -1,5 +1,6 @@
 {
   "keystore_path": "client/android/keys/release-upload.jks",
   "password_file": "client/signing-passwords.local.json",
-  "key_alias": "release-upload"
+  "key_alias": "release-upload",
+  "certificate_sha256": "replace-with-the-expected-release-certificate-sha256"
 }
