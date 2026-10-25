@@ -10,7 +10,7 @@ from typing import Iterable, Literal, Mapping
 from pydantic import BaseModel, ConfigDict
 
 from compute_worker.domain.arxiv import ArxivPort, SearchInput, SearchOutput
-from contracts.arxiv import ALLOWED_CATEGORIES as CANONICAL_ARXIV_CATEGORIES
+from contracts.arxiv import SYSTEM_CATEGORIES as CANONICAL_ARXIV_CATEGORIES
 
 
 POLICY_VERSION = "s5a-t02-v1"
@@ -60,12 +60,7 @@ ALLOWED_CATEGORIES: Mapping[str, CategoryDefinition] = {
 
 
 class ArxivSearchPlan(BaseModel):
-    """Immutable, displayable search plan produced before provider access.
-
-    The plan carries the canonical query, date window, sort, limit, and hash.
-    Its ``to_search_input`` method is the only conversion needed by an Arxiv
-    adapter after the execution boundary revalidates the plan.
-    """
+    """Rencana pencarian immutable berisi query, jendela tanggal, urutan, batas dan hash kanonik."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -158,24 +153,7 @@ def build_search_plan(
     date_to: datetime | None = None,
     now: datetime | None = None,
 ) -> ArxivSearchPlan:
-    """Build a deterministic policy plan without contacting Arxiv.
-
-    Args:
-        category_key: One of the owner-facing keys in ``ALLOWED_CATEGORIES``.
-        keyword_variant: Existing contract variant, ``broad`` or ``narrow``.
-        keywords: Plain keyword phrases; provider query operators are rejected.
-        page: One-based provider page number.
-        limit: Requested result count, bounded to at most ten.
-        date_from: Optional aware UTC window start; defaults to 24 hours before ``date_to``.
-        date_to: Optional aware UTC window end; defaults to the injected/current UTC time.
-        now: Optional aware clock value for deterministic tests.
-
-    Returns:
-        An immutable ``ArxivSearchPlan`` containing the exact query and hash.
-
-    Raises:
-        ArxivPolicyError: If any owner input violates the policy boundary.
-    """
+    """Menyusun rencana pencarian kanonik yang memvalidasi kategori, keyword dan batas tanpa mengakses arXiv."""
 
     category = ALLOWED_CATEGORIES.get(category_key)
     if category is None:
@@ -225,16 +203,7 @@ def build_search_plan(
 
 
 async def execute_search(adapter: ArxivPort, plan: ArxivSearchPlan) -> SearchOutput:
-    """Revalidate and execute a plan through the provider port.
-
-    ``ArxivSearchPlan`` is a public Pydantic model and can be constructed
-    directly by internal callers. Rebuilding the canonical plan from its
-    semantic inputs and comparing every field closes that bypass: an invalid
-    or tampered plan raises before the adapter is called.
-
-    Raises:
-        InvalidSearchPlanError: If the plan is not canonical for this policy.
-    """
+    """Memvalidasi ulang seluruh field rencana kanonik sebelum memanggil port pencarian arXiv."""
 
     if not isinstance(plan, ArxivSearchPlan):
         raise InvalidSearchPlanError("search plan must be an ArxivSearchPlan")

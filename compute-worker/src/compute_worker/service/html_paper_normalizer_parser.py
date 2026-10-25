@@ -13,7 +13,6 @@ from compute_worker.service.html_paper_normalizer_models import (
     _SectionBuilder,
     _heading_key,
     _normalize_space,
-    _sanitize_asset_url,
 )
 from compute_worker.service.html_paper_normalizer_parser_visual import (
     _PaperHtmlParserVisualMixin,
@@ -24,6 +23,7 @@ class _PaperHtmlParserCoreMixin:
     """State heading, section, dan event handler parser HTML inert."""
 
     def __init__(self, source_url: str) -> None:
+        """Mengikat source_url untuk operasi _PaperHtmlParserCoreMixin."""
         super().__init__(convert_charrefs=True)
         self._source_url = source_url
         self._in_document = False
@@ -42,22 +42,27 @@ class _PaperHtmlParserCoreMixin:
 
     @property
     def title(self) -> str | None:
+        """Mengembalikan judul paper yang berhasil dikumpulkan parser HTML."""
         return self._title
 
     @property
     def sections(self) -> tuple[_SectionBuilder, ...]:
+        """Mengembalikan bagian teks paper yang telah diselesaikan parser."""
         return tuple(self._sections)
 
     @property
     def visuals(self) -> tuple[VisualRecord, ...]:
+        """Mengembalikan manifest visual yang ditemukan selama parsing paper."""
         return tuple(self._visual_records)
 
     @property
     def formulas(self) -> tuple[FormulaRecord, ...]:
+        """Mengembalikan manifest rumus matematika dari HTML sumber paper."""
         return tuple(self._formulas)
 
     @property
     def source_text(self) -> str:
+        """Menggabungkan teks sumber yang sudah dinormalisasi untuk pipeline laporan."""
         return "\n".join(
             section_text
             for section_text in (
@@ -67,15 +72,18 @@ class _PaperHtmlParserCoreMixin:
         )
 
     def _position(self) -> SourcePosition:
+        """Menghasilkan posisi sumber untuk provenance elemen HTML yang sedang diproses."""
         line, column = self.getpos()
         return SourcePosition(line=line, column=column)
 
     def _current_section(self) -> _SectionBuilder | None:
+        """Mengambil bagian aktif atau menyiapkan kontainer teks sebelum heading pertama."""
         if self._current_section_id is None:
             return None
         return self._sections_by_id.get(self._current_section_id)
 
     def _finish_heading(self) -> None:
+        """Menyelesaikan heading dan memperbarui bagian aktif pada parser HTML."""
         if self._heading is None:
             raise HtmlNormalizationError("heading state is missing")
         heading = self._heading
@@ -123,6 +131,7 @@ class _PaperHtmlParserCoreMixin:
         self._current_section_id = section_id
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Memproses tag pembuka HTML untuk memperbarui state parser paper."""
         normalized_tag = tag.lower()
         attributes = {name.lower(): value or "" for name, value in attrs}
 
@@ -143,37 +152,7 @@ class _PaperHtmlParserCoreMixin:
             self._continue_math(normalized_tag, attributes)
             return
         if self._visual is not None:
-            if normalized_tag == "figure":
-                self._visual["nested_figure_depth"] = int(self._visual["nested_figure_depth"]) + 1
-            elif normalized_tag in {"figcaption", "caption"}:
-                if int(self._visual["nested_figure_depth"]) == 0:
-                    self._visual["caption_depth"] = int(self._visual["caption_depth"]) + 1
-            elif normalized_tag == "img":
-                assets = self._visual["assets"]
-                if not isinstance(assets, list):
-                    raise HtmlNormalizationError("visual asset accumulator is invalid")
-                assets.append(_sanitize_asset_url(self._source_url, attributes.get("src", "")))
-            elif normalized_tag == "svg":
-                self._visual["has_inline_svg"] = True
-            elif normalized_tag == "tr":
-                self._finish_table_row()
-                self._visual["row"] = []
-            elif normalized_tag in {"td", "th"}:
-                if self._visual["row"] is None:
-                    self._visual["row"] = []
-                self._visual["cell"] = {
-                    "parts": [],
-                    "colspan": self._positive_span(attributes.get("colspan")),
-                    "rowspan": self._positive_span(attributes.get("rowspan")),
-                }
-            elif normalized_tag == "math":
-                target: list[str] | None = None
-                if int(self._visual["caption_depth"]) > 0:
-                    target = self._visual["caption_parts"]
-                elif self._visual["cell"] is not None:
-                    target = self._visual["cell"]["parts"]
-                if target is not None:
-                    self._start_math(attributes, target)
+            self._handle_visual_start(normalized_tag, attributes)
             return
 
         if normalized_tag == "figure" or normalized_tag == "table":
@@ -201,6 +180,7 @@ class _PaperHtmlParserCoreMixin:
             }
 
     def handle_endtag(self, tag: str) -> None:
+        """Memproses tag penutup HTML dan menyelesaikan elemen paper yang sedang dibaca."""
         normalized_tag = tag.lower()
         if not self._in_document:
             return
@@ -244,6 +224,7 @@ class _PaperHtmlParserCoreMixin:
                 self._in_document = False
 
     def handle_data(self, data: str) -> None:
+        """Mengumpulkan teks HTML sesuai posisi dan state parser paper saat ini."""
         if not self._in_document or self._skip_depth:
             return
         if self._math_capture is not None:
@@ -276,6 +257,7 @@ class _PaperHtmlParserCoreMixin:
             section.direct_parts.append(data)
 
     def finalize(self) -> tuple[str, tuple[_SectionBuilder, ...], tuple[VisualRecord, ...], tuple[FormulaRecord, ...]]:
+        """Menyelesaikan buffer parser yang tersisa sebelum membentuk model paper normal."""
         if self._visual is not None:
             raise HtmlNormalizationError("source figure/table container is not closed")
         if self._heading is not None:

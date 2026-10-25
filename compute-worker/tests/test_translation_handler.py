@@ -7,6 +7,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from test_support.translation import RecordingTranslator as FakeAdapter
+
 from compute_worker.domain.job import Job, JobOutcome
 from compute_worker.domain.router import JobContext
 from compute_worker.domain.translation import (
@@ -154,32 +156,6 @@ async def test_translation_handler_empty():
     assert len(notifications) == 1
 
 
-class FakeAdapter:
-    """Adapter uji yang menerjemahkan setiap item dan mencatat batch yang dikirim."""
-
-    def __init__(self, *, max_characters: int, max_requests: int) -> None:
-        self.max_characters = max_characters
-        self.max_requests = max_requests
-        self.calls: list[list[str]] = []
-
-    async def translate_batch(self, items):
-        self.calls.append([item.arxiv_id for item in items])
-        return TranslationBatchResult(
-            items=[
-                item.model_copy(
-                    update={
-                        "abstract_id": f"Terjemahan {item.arxiv_id}",
-                        "status": "azure_translate",
-                        "character_count": len(item.abstract_en),
-                    }
-                )
-                for item in items
-            ],
-            translator_version="test-v1",
-            request_count=1,
-            retry_count=0,
-            total_character_count=sum(len(item.abstract_en) for item in items),
-        )
 
 
 def _daily_list_job() -> Job:

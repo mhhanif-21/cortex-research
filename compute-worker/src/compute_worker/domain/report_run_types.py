@@ -20,42 +20,17 @@ ATTEMPT_TIMEOUT_MINUTES: int = 30
 # Errors
 
 class BudgetExhaustedError(Exception):
-    """
-    Dilempar ketika `consume_llm_call` dipanggil saat budget sudah habis.
-
-    Alasan business: FR-GEN-004 menetapkan hard cap 30 LLM call per attempt.
-    Melampaui cap berarti run tidak dapat dilanjutkan dan harus masuk
-    FAILED_QUOTA atau FAILED_RETRYABLE tergantung context orchestrator.
-    """
+    """Dilempar ketika `consume_llm_call` dipanggil saat budget sudah habis."""
 
 
 class InvalidStatusTransitionError(Exception):
-    """
-    Dilempar ketika transisi lifecycle tidak diizinkan.
-
-    Alasan business: AID-002 — state terminal bersifat immutable.
-    Re-drive laporan yang sudah FAILED_TERMINAL membuat job/run baru,
-    bukan mengubah run yang sudah ada.
-    """
+    """Dilempar ketika transisi lifecycle tidak diizinkan."""
 
 
 # Enums
 
 class ReportRunStatus(str, enum.Enum):
-    """
-    Lifecycle status untuk satu report_run.
-
-    Nilai-nilai ini persis sesuai AID-002 canonical state envelope
-    (field `lifecycle_status`) agar checkpoint state bisa di-serialize
-    dan di-resume tanpa konversi tambahan.
-
-    Status terminal (immutable setelah dicapai):
-        SUCCEEDED, FAILED_TERMINAL, CANCELLED
-
-    Status non-terminal (boleh bertransisi):
-        ACTIVE, RECONCILING, CANCEL_REQUESTED,
-        SUCCEEDED_PARTIAL, FAILED_RETRYABLE, FAILED_QUOTA
-    """
+    """Lifecycle status untuk satu report_run."""
 
     # Run sedang berjalan normal
     ACTIVE = "ACTIVE"

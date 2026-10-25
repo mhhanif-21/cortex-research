@@ -37,6 +37,7 @@ class PersonalizationTrainingPromotionMixin:
         object_key: str,
         correlation_id: UUID,
     ) -> UUID:
+        """Mengambil registry model yang dipakai untuk promosi hasil pelatihan."""
         existing = await connection.fetchrow(
             "SELECT id, tenant_id, user_id FROM model_registry WHERE artifact_hash=$1",
             candidate.artifact_hash,
@@ -85,6 +86,7 @@ class PersonalizationTrainingPromotionMixin:
         return UUID(str(row["id"]))
 
     async def _record_metrics(self, connection: Any, *, registry_id: UUID, candidate: TrainedCandidate) -> None:
+        """Menyimpan metrik evaluasi model personalisasi pada audit pelatihan."""
         metrics = (
             ("accuracy", candidate.metrics.accuracy),
             ("precision_at_k", candidate.metrics.precision_at_k),
@@ -113,6 +115,7 @@ class PersonalizationTrainingPromotionMixin:
     async def _activate(
         self, connection: Any, *, job: Job, registry_id: UUID, candidate: TrainedCandidate, correlation_id: UUID
     ) -> str:
+        """Mengaktifkan model hasil pelatihan yang telah melewati gate promosi."""
         current = await connection.fetchrow(
             """
             SELECT id, model_registry_id, version FROM model_assignments
@@ -170,6 +173,7 @@ class PersonalizationTrainingPromotionMixin:
     async def _reject(
         self, connection: Any, *, job: Job, registry_id: UUID, candidate: TrainedCandidate, correlation_id: UUID
     ) -> str:
+        """Mencatat penolakan kandidat model tanpa mengganti model aktif."""
         await connection.execute(
             "UPDATE model_registry SET lifecycle_state='rejected', updated_at=now(), version=version+1 WHERE id=$1",
             registry_id,
@@ -203,6 +207,7 @@ class PersonalizationTrainingPromotionMixin:
         metadata: Mapping[str, Any],
         correlation_id: UUID,
     ) -> None:
+        """Mencatat hasil promosi pelatihan beserta metadata evaluasi yang diizinkan."""
         await connection.execute(
             """
             INSERT INTO audit_log(

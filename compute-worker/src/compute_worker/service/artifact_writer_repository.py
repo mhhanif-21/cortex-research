@@ -55,14 +55,10 @@ class ArtifactWriterRepository(Protocol):
 
 
 class AsyncpgArtifactWriterRepository:
-    """PostgreSQL transaction adapter for the ArtifactWriter port.
-
-    All writes occur after the job row is locked. Any failed statement raises
-    inside `conn.transaction`, which makes PostgreSQL roll back every earlier
-    insert/update in this completion attempt.
-    """
+    """Adapter transaksi PostgreSQL untuk publikasi atomik outcome ArtifactWriter."""
 
     def __init__(self, pool) -> None:
+        """Mengikat pool untuk operasi AsyncpgArtifactWriterRepository."""
         self.pool = pool
 
     async def persist_success(
@@ -89,6 +85,7 @@ class AsyncpgArtifactWriterRepository:
     async def _duplicate_success(
         self, conn, job_id: UUID, outcome: ValidatedReport
     ) -> JobOutcome:
+        """Memverifikasi hasil sukses yang sudah tersimpan sebelum menerima publikasi ulang."""
         row = await conn.fetchrow(
             """
             SELECT id, content_hash

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from compute_worker.service.bounded_execution import run_blocking
+
 import json
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -59,6 +61,7 @@ def proxy_interest_score(*, decision_id: str, score_range: Sequence[Any]) -> int
 
 
 def _range_for_action(action: str) -> tuple[int, int]:
+    """Memilih rentang skor proxy sesuai keputusan accept atau reject pengguna."""
     if action == "reject":
         return PROXY_REJECT_RANGE
     if action in {"accept", "defer"}:
@@ -70,6 +73,7 @@ class ProxyInterestScoreJobHandler(JobHandler):
     """Handler job triage.proxy_interest_score yang menulis balik skor proxy."""
 
     def __init__(self, pool_provider: Callable[[], Awaitable[Any]]) -> None:
+        """Mengikat pool_provider untuk operasi ProxyInterestScoreJobHandler."""
         self._pool_provider = pool_provider
 
     async def handle(self, job: Job, context: JobContext) -> JobExecutionResult:
@@ -89,6 +93,7 @@ class ProxyInterestScoreJobHandler(JobHandler):
 
     @staticmethod
     def _payload(job: Job) -> dict[str, Any]:
+        """Mengurai payload job skor proxy dan memvalidasi struktur data yang diperlukan."""
         if not job.payload_ref:
             raise ProxyScoreError("proxy score job payload is missing")
         try:
@@ -100,6 +105,7 @@ class ProxyInterestScoreJobHandler(JobHandler):
         return payload
 
     async def _apply(self, connection: Any, *, job: Job, payload: dict[str, Any]) -> JobExecutionResult:
+        """Menerapkan hasil skor proxy pada label keputusan triase secara persisten."""
         decision_id = self._decision_id(payload["decision_id"])
         decision = await connection.fetchrow(
             """
@@ -186,6 +192,7 @@ class ProxyInterestScoreJobHandler(JobHandler):
 
     @staticmethod
     def _decision_id(value: Any) -> UUID:
+        """Mengambil UUID keputusan triase yang menjadi target job skor proxy."""
         try:
             return UUID(str(value))
         except (TypeError, ValueError) as exc:
@@ -193,6 +200,7 @@ class ProxyInterestScoreJobHandler(JobHandler):
 
     @staticmethod
     def _metrics(decision_id: UUID, score: Any) -> dict[str, object]:
+        """Membangun metadata metrik skor proxy tanpa menyimpan konten prompt."""
         return {"decision_id": str(decision_id), "interest_score": int(score)}
 
 
@@ -206,6 +214,7 @@ class PersonalizationScoringService:
         embedding_cache: AsyncpgEnglishEmbeddingCache,
         model_loader: BoundedOnnxModelLoader,
     ) -> None:
+        """Mengikat repository, embedding_cache, model_loader untuk operasi PersonalizationScoringService."""
         self._repository = repository
         self._embedding_cache = embedding_cache
         self._model_loader = model_loader
@@ -256,7 +265,7 @@ class PersonalizationScoringService:
                     return await self._abstain(job, candidates, consumer, "embedding_unavailable")
                 feature_vectors[candidate.candidate_id] = vector
             loaded = await self._model_loader.load(model=model, contract=contract)
-            raw_scores = loaded.infer(tuple(feature_vectors[candidate.candidate_id] for candidate in candidates))
+            raw_scores = await run_blocking(loaded.infer, tuple(feature_vectors[candidate.candidate_id] for candidate in candidates))
             scores = _bounded_scores(candidates, raw_scores, model.accuracy)
             scored_at = datetime.now(timezone.utc)
             await self._repository.record_scores(
@@ -276,6 +285,7 @@ class PersonalizationScoringService:
             return await self._abstain(job, candidates, consumer, "runtime_abstained")
 
     async def _daily_gate(self, job: Job, model: ActivePersonalizationModel) -> str | None:
+        """Memeriksa kelayakan inferensi personalisasi terhadap gate harian pengguna."""
         if await self._repository.labeled_day_count(job) < MIN_DAILY_LABELED_DAYS:
             return "insufficient_labeled_days"
         if model.accuracy is None or model.accuracy < MIN_DAILY_ACCURACY:
@@ -294,6 +304,7 @@ class PersonalizationScoringService:
         consumer: str,
         reason: str,
     ) -> PersonalizationScoringOutcome:
+        """Membangun hasil abstain saat skor personalisasi belum dapat dipercaya."""
         try:
             await self._repository.record_abstention(
                 job=job, candidates=candidates, consumer=consumer, reason=reason,

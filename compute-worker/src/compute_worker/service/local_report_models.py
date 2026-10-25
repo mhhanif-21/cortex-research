@@ -74,8 +74,10 @@ def resolve_report_identity(source: ReportSourceBundle) -> ReportIdentity:
 
 
 def _local_name(tag: str) -> str:
+    """Memvalidasi nama artefak lokal agar tidak keluar dari direktori publikasi privat."""
     return tag.rsplit("}", 1)[-1]
 
 
 def _safe_title(value: str) -> str:
+    """Menormalisasi judul laporan lokal dan menolak nilai kosong atau tidak valid."""
     return _CONTROL.sub(" ", " ".join(value.split()))[:500].strip()

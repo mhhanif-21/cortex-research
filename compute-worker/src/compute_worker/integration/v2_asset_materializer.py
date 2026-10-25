@@ -2,29 +2,19 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import re
 from collections.abc import Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
-from urllib.request import Request, build_opener
 
 from compute_worker.domain.private_artifact import PrivateArtifactError, PrivateArtifactStore
 from compute_worker.service.html_paper_normalizer import NormalizedPaper
+from compute_worker.integration.controlled_image_fetch import ControlledImageFetcher
+from compute_worker.service.bounded_execution import run_blocking
 
 
 DEFAULT_ASSET_TIMEOUT_SECONDS = 15.0
 DEFAULT_ASSET_MAX_BYTES = 4 * 1024 * 1024
-_ALLOWED_ASSET_TYPES = frozenset(
-    {
-        "image/gif",
-        "image/jpeg",
-        "image/png",
-        "image/svg+xml",
-        "image/webp",
-    }
-)
 _SAFE_DIGEST = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -39,6 +29,7 @@ class ControlledAssetMaterializer:
         max_bytes: int = DEFAULT_ASSET_MAX_BYTES,
         opener: Callable[..., object] | None = None,
     ) -> None:
+        """Mengikat store, timeout_seconds, max_bytes, opener untuk operasi ControlledAssetMaterializer."""
         if timeout_seconds <= 0:
             raise ValueError("asset timeout must be positive")
         if max_bytes < 1024:
@@ -46,7 +37,7 @@ class ControlledAssetMaterializer:
         self._store = store
         self._timeout_seconds = timeout_seconds
         self._max_bytes = max_bytes
-        self._opener = opener or build_opener().open
+        self._opener = opener
 
     async def materialize(self, paper: NormalizedPaper) -> dict[str, str]:
         """Mengembalikan path aset lokal; gambar opsional yang gagal diabaikan."""
@@ -66,7 +57,7 @@ class ControlledAssetMaterializer:
             if asset_url is None:
                 continue
             try:
-                payload, content_type = await asyncio.to_thread(
+                payload, content_type = await run_blocking(
                     self._fetch, asset_url, paper.source_url
                 )
             except (HTTPError, OSError, URLError, TimeoutError, ValueError, PrivateArtifactError):
@@ -94,58 +85,7 @@ class ControlledAssetMaterializer:
         return controlled
 
     def _fetch(self, asset_url: str, source_url: str) -> tuple[bytes, str]:
-        self._validate_asset_url(asset_url, source_url)
-        response = self._opener(
-            Request(
-                asset_url,
-                headers={"Accept": "image/*", "User-Agent": "cortex-research/2.0"},
-                method="GET",
-            ),
-            timeout=self._timeout_seconds,
-        )
-        with response:
-            status = int(getattr(response, "status", 200) or 200)
-            if status != 200:
-                raise OSError("asset request did not succeed")
-            headers = getattr(response, "headers", None)
-            get_header = getattr(headers, "get", None)
-            raw_content_type = str(get_header("Content-Type", "") if callable(get_header) else "")
-            content_type = raw_content_type.split(";", 1)[0].strip().lower()
-            if content_type not in _ALLOWED_ASSET_TYPES:
-                raise ValueError("asset content type is not allowed")
-            raw_length = str(get_header("Content-Length", "") if callable(get_header) else "")
-            if raw_length and int(raw_length) > self._max_bytes:
-                raise ValueError("asset is too large")
-            read = getattr(response, "read", None)
-            if not callable(read):
-                raise ValueError("asset response is invalid")
-            chunks: list[bytes] = []
-            total = 0
-            while total <= self._max_bytes:
-                chunk = read(min(64 * 1024, self._max_bytes + 1 - total))
-                if not chunk:
-                    break
-                if not isinstance(chunk, bytes):
-                    raise ValueError("asset response is invalid")
-                chunks.append(chunk)
-                total += len(chunk)
-                if total > self._max_bytes:
-                    raise ValueError("asset is too large")
-            payload = b"".join(chunks)
-            if not payload:
-                raise ValueError("asset is empty")
-            return payload, content_type
-
-    @staticmethod
-    def _validate_asset_url(asset_url: str, source_url: str) -> None:
-        asset = urlsplit(asset_url)
-        source = urlsplit(source_url)
-        if (
-            asset.scheme != "https"
-            or asset.username is not None
-            or asset.password is not None
-            or asset.port not in (None, 443)
-            or not asset.hostname
-            or asset.hostname.casefold() != (source.hostname or "").casefold()
-        ):
-            raise ValueError("asset URL is outside the normalized source host")
+        """Menggunakan pengambil raster terlindungi yang sama dengan loader produksi."""
+        return ControlledImageFetcher(
+            timeout_seconds=self._timeout_seconds, max_bytes=self._max_bytes, opener=self._opener
+        ).fetch(asset_url, source_url)

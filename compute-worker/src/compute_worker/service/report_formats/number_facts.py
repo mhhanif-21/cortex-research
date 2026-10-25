@@ -1,8 +1,4 @@
-"""Kontrak, validator, renderer, dan parser Format 07 (Lembar Fakta dan Angka).
-
-Format ini menyalin seluruh angka paper beserta aturan dan definisinya dari
-PAPER_TEXT sesuai docs/other-format/07_lembar_fakta_angka.md.
-"""
+"""Kontrak, validator, renderer, dan parser Format 07 (Lembar Fakta dan Angka)."""
 
 from __future__ import annotations
 
@@ -218,6 +214,7 @@ def inject_missing_rows(
 
 
 def _escape_cell(text: str) -> str:
+    """Meng-escape pemisah tabel dan baris baru pada sel Markdown keluaran laporan."""
     return " ".join(text.split()).replace("|", "\\|")
 
 
@@ -265,6 +262,7 @@ def parse_number_facts_markdown(text: str) -> tuple[list[str], list[NumberSectio
     current_lines: list[str] = []
 
     def flush() -> None:
+        """Menyelesaikan baris tabel yang tertunda saat parsing laporan fakta dan angka."""
         if current_heading == RULES_HEADING:
             rules.extend(
                 line[2:].strip().replace("\\|", "|")

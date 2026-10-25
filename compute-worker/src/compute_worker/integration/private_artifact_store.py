@@ -26,6 +26,7 @@ class FilesystemPrivateArtifactStore(PrivateArtifactStore):
     """Persist private artifacts below a controlled, non-public Docker volume."""
 
     def __init__(self, root: str | os.PathLike[str]) -> None:
+        """Mengikat root untuk operasi FilesystemPrivateArtifactStore."""
         self._root = Path(root).resolve()
         self._root.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(self._root, 0o700)
@@ -95,6 +96,7 @@ class FilesystemPrivateArtifactStore(PrivateArtifactStore):
 
     @staticmethod
     def _atomic_write(destination: Path, payload: bytes) -> None:
+        """Menulis byte artefak privat melalui penggantian file atomik."""
         with tempfile.NamedTemporaryFile(
             mode="wb", dir=destination.parent, prefix=".artifact-", delete=False
         ) as temporary:
@@ -108,6 +110,7 @@ class FilesystemPrivateArtifactStore(PrivateArtifactStore):
 
     @staticmethod
     def _validate_key(key: str) -> str:
+        """Menolak kunci artefak yang dapat keluar dari direktori penyimpanan privat."""
         normalized = str(key).replace("\\", "/").strip("/")
         if not normalized or not _SAFE_KEY.fullmatch(normalized):
             raise PrivateArtifactError("private artifact key is invalid")
@@ -117,6 +120,7 @@ class FilesystemPrivateArtifactStore(PrivateArtifactStore):
 
     @classmethod
     def _key_from_ref(cls, ref: str) -> str:
+        """Memulihkan kunci penyimpanan dari referensi artefak privat yang tervalidasi."""
         parsed = urlsplit(ref)
         if parsed.scheme != "private" or parsed.query or parsed.fragment:
             raise PrivateArtifactError("artifact reference is not a private URI")
@@ -128,6 +132,7 @@ class InMemoryPrivateArtifactStore(PrivateArtifactStore):
     """Deterministic private store for unit tests; never used by runtime."""
 
     def __init__(self) -> None:
+        """Menginisialisasi koleksi dan state internal InMemoryPrivateArtifactStore untuk satu instance."""
         self._objects: dict[str, bytes] = {}
 
     def put_immutable(

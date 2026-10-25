@@ -18,6 +18,7 @@ DEFAULT_RESEARCH_GOAL = "Memantau perkembangan Artificial Intelligence, Machine 
 
 
 def _parse_authors(raw: object) -> tuple[str, ...]:
+    """Mengurai daftar penulis dari kolom JSON atau array yang disimpan repository."""
     if isinstance(raw, str):
         try:
             parsed = json.loads(raw)

@@ -55,6 +55,7 @@ class HtmlReportGraphStageMixin:
         prompt_registry: HtmlPipelinePromptRegistry | None = None,
         max_repair_cycles: int = MAX_V2_REPAIR_CYCLES,
     ) -> None:
+        """Mengikat provider, materializer, quality_gate, renderer, prompt_registry, max_repair_cycles untuk operasi HtmlReportGraphStageMixin."""
         if max_repair_cycles < 0:
             raise ValueError("max_repair_cycles must not be negative")
         self._provider = provider
@@ -74,6 +75,7 @@ class HtmlReportGraphStageMixin:
         attempts: list[ProviderAttemptArtifact],
         effective_models: dict[PipelineStage, str],
     ) -> tuple[object | None, str | None]:
+        """Menjalankan tahap provider dengan kontrak input, budget dan batas kegagalan graph."""
         try:
             result: StageInvocationResult[Any] = await self._provider.invoke(
                 stage=stage,
@@ -121,6 +123,7 @@ class HtmlReportGraphStageMixin:
         signal: ResearchSignalOutput | None = None,
         terminal_outcome: str | None = None,
     ) -> HtmlReportPipelineResult:
+        """Membangun hasil pipeline gagal dari state dan provenance tahap terakhir."""
         resolved_outcome = terminal_outcome or (
             "failed_budget" if failure_code in {"PROVIDER_BUDGET_EXHAUSTED", "PROVIDER_FALLBACK_EXHAUSTED"}
             else "failed_provider"
@@ -151,6 +154,7 @@ class HtmlReportGraphStageMixin:
         terminal_outcome: str,
         failure_code: str | None = None,
     ) -> PipelineRunSummary:
+        """Meringkas pemakaian provider dan outcome tahap tanpa memuat konten mentah."""
         executed_stages = list(effective_models)
         skipped_stages = {
             stage: failure_code or "not_reached"

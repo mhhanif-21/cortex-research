@@ -1,8 +1,4 @@
-"""Fasad akuisisi HTML-only full-text untuk pipeline laporan berversi.
-
-Batas ini sengaja tidak mem-parsing struktur laporan dan tidak pernah meminta PDF.
-Fasad hanya mengembalikan HTML Native arXiv atau ar5iv tervalidasi untuk paper terpilih.
-"""
+"""Fasad akuisisi HTML-only full-text untuk pipeline laporan berversi."""
 
 from __future__ import annotations
 

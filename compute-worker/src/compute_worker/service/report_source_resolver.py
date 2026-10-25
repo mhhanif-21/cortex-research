@@ -38,6 +38,7 @@ class ReportSourceBundle:
 
 
 def _evidence_for_text(source_id: str, text: str, *, prefix: str) -> tuple[EvidenceReference, ...]:
+    """Membangun referensi evidence dari teks sumber paper yang sudah diakuisisi."""
     chunks = [chunk.strip() for chunk in text.splitlines() if chunk.strip()]
     if not chunks and text.strip():
         chunks = [text.strip()]
@@ -61,6 +62,7 @@ class PrivateReportSourceResolver:
     """Read a T06 provenance manifest and its private text artifacts."""
 
     def __init__(self, artifact_store: PrivateArtifactStore) -> None:
+        """Mengikat artifact_store untuk operasi PrivateReportSourceResolver."""
         self._artifact_store = artifact_store
 
     def resolve(self, provenance_ref: str, *, candidate_ids: Sequence[str] = ()) -> ReportSourceBundle:
@@ -116,6 +118,7 @@ class PrivateReportSourceResolver:
     def _resolve_comparators(
         self, manifest: Mapping[str, object], candidate_ids: Sequence[str]
     ) -> dict[str, ComparatorSource]:
+        """Memuat paper pembanding yang diizinkan oleh scope dan manifest sumber laporan."""
         if not candidate_ids:
             return {}
         raw_comparators = manifest.get("comparators")

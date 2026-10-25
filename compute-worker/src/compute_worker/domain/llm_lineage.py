@@ -53,13 +53,7 @@ class LlmCallLineageError(ValueError):
 
 @dataclass(frozen=True)
 class LlmCallLineageRecord:
-    """Metadata record for exactly one provider-call attempt.
-
-    `raw_payload_ref` is only a reference to separately governed encrypted
-    storage. The normal record itself contains hashes and references, never
-    prompt/response content. `reconciled_status` retains the known outcome of
-    an original UNKNOWN call while preserving its historical status.
-    """
+    """Metadata satu attempt provider yang hanya menyimpan hash dan referensi privat tanpa konten prompt atau respons."""
 
     call_id: UUID
     run_id: UUID
@@ -100,6 +94,7 @@ class LlmCallLineageRecord:
     reconciled_status: Optional[LlmCallStatus] = None
 
     def __post_init__(self) -> None:
+        """Memvalidasi field dan invariant LlmCallLineageRecord setelah objek dibentuk."""
         if self.attempt < 1:
             raise LlmCallLineageError("attempt must be >= 1")
         if self.retry_number < 0:
@@ -145,6 +140,7 @@ class InMemoryLlmCallLogRepository:
     """Deterministic repository used by unit tests and local replay."""
 
     def __init__(self) -> None:
+        """Menginisialisasi koleksi dan state internal InMemoryLlmCallLogRepository untuk satu instance."""
         self.records: dict[UUID, LlmCallLineageRecord] = {}
 
     def create(self, record: LlmCallLineageRecord) -> None:
@@ -174,13 +170,10 @@ class InMemoryLlmCallLogRepository:
 
 
 class FilesystemLlmCallLogRepository:
-    """Private durable lineage repository for the worker runtime.
-
-    Only redacted lineage metadata is written. Raw prompts and provider
-    responses remain outside this repository and are never serialized here.
-    """
+    """Repository lineage privat pada filesystem yang menyimpan metadata tersensor tanpa payload LLM mentah."""
 
     def __init__(self, root: str | os.PathLike[str]) -> None:
+        """Mengikat root untuk operasi FilesystemLlmCallLogRepository."""
         self._root = Path(root).resolve()
         self._root.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(self._root, 0o700)
@@ -223,10 +216,12 @@ class FilesystemLlmCallLogRepository:
         self._write(self._path(record.call_id), self._encode(record))
 
     def _path(self, call_id: UUID) -> Path:
+        """Menentukan lokasi record lineage privat dari identitas panggilan."""
         return self._root / f"{call_id}.json"
 
     @staticmethod
     def _encode(record: LlmCallLineageRecord) -> dict[str, object]:
+        """Mengubah record lineage menjadi payload JSON yang dapat dipersistensikan."""
         return {
             "call_id": str(record.call_id),
             "parent_call_id": str(record.parent_call_id) if record.parent_call_id else None,
@@ -269,7 +264,9 @@ class FilesystemLlmCallLogRepository:
 
     @staticmethod
     def _decode(value: dict[str, object]) -> LlmCallLineageRecord:
+        """Memulihkan record lineage bertipe dari payload JSON tersimpan."""
         def dt(key: str) -> datetime:
+            """Mengubah timestamp JSON opsional menjadi datetime untuk record lineage."""
             return datetime.fromisoformat(str(value[key]))
 
         reconciled = value.get("reconciled_status")
@@ -315,6 +312,7 @@ class FilesystemLlmCallLogRepository:
 
     @staticmethod
     def _write(path: Path, value: dict[str, object]) -> None:
+        """Menulis record lineage privat ke penyimpanan filesystem secara atomik."""
         payload = json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")
         with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent, prefix=".lineage-", delete=False) as handle:
             handle.write(payload)

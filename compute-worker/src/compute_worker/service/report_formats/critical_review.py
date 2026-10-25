@@ -1,8 +1,4 @@
-"""Kontrak, validator, renderer, dan parser Format 09 (Telaah Kritis).
-
-Format ini menilai klaim paper dengan rubrik tetap R1-R6 dan menulis telaah
-terstruktur sesuai docs/other-format/09_telaah_kritis.md.
-"""
+"""Kontrak, validator, renderer, dan parser Format 09 (Telaah Kritis)."""
 
 from __future__ import annotations
 
@@ -214,6 +210,7 @@ def validate_sections(payload: Any) -> dict[str, Any]:
 
 
 def _require_text_list(value: Any, label: str, minimum: int, maximum: int) -> list[str]:
+    """Memvalidasi daftar teks wajib pada kontrak telaah kritis."""
     if not isinstance(value, list) or not minimum <= len(value) <= maximum:
         raise SchemaValidationError(f"{label} harus memuat {minimum}-{maximum} butir")
     return [_require_text(item, f"{label} butir") for item in value]
@@ -283,6 +280,7 @@ def answer_index_findings(claims: Sequence[ReviewClaim], answers: Sequence[Revie
 
 
 def _escape_cell(text: str) -> str:
+    """Meng-escape pemisah tabel dan baris baru pada sel Markdown keluaran laporan."""
     return " ".join(text.split()).replace("|", "\\|")
 
 

@@ -23,6 +23,7 @@ class TranslationError(Exception):
     """Base error for bounded Azure Translator failures."""
 
     def __init__(self, message: str, *, retryable: bool, category: str) -> None:
+        """Menetapkan pesan dan metadata kegagalan TranslationError dari parameter konstruktor."""
         super().__init__(message)
         self.retryable = retryable
         self.category = category
@@ -32,6 +33,7 @@ class TranslationTimeoutError(TranslationError):
     """Azure request exceeded the approved timeout and may be retried once."""
 
     def __init__(self, message: str = "Azure Translator request timed out") -> None:
+        """Menetapkan pesan dan metadata kegagalan TranslationTimeoutError dari parameter konstruktor."""
         super().__init__(message, retryable=True, category="timeout")
 
 
@@ -39,6 +41,7 @@ class TranslationUpstreamError(TranslationError):
     """Azure returned a bounded transient upstream failure."""
 
     def __init__(self, message: str = "Azure Translator upstream failure") -> None:
+        """Menetapkan pesan dan metadata kegagalan TranslationUpstreamError dari parameter konstruktor."""
         super().__init__(message, retryable=True, category="upstream_error")
 
 
@@ -46,6 +49,7 @@ class TranslationQuotaError(TranslationError):
     """Azure quota/rate or local cost guard prevents another provider call."""
 
     def __init__(self, message: str = "Azure Translator quota or cost guard blocked the call") -> None:
+        """Menetapkan pesan dan metadata kegagalan TranslationQuotaError dari parameter konstruktor."""
         super().__init__(message, retryable=False, category="quota_or_cost_guard")
 
 
@@ -53,6 +57,7 @@ class TranslationCredentialError(TranslationError):
     """Azure credentials are invalid; retries would create a retry storm."""
 
     def __init__(self, message: str = "Azure Translator credentials are invalid") -> None:
+        """Menetapkan pesan dan metadata kegagalan TranslationCredentialError dari parameter konstruktor."""
         super().__init__(message, retryable=False, category="credential_error")
 
 
@@ -60,6 +65,7 @@ class TranslationMalformedDataError(TranslationError):
     """Azure response shape or item content failed contract validation."""
 
     def __init__(self, message: str = "Azure Translator returned malformed data") -> None:
+        """Menetapkan pesan dan metadata kegagalan TranslationMalformedDataError dari parameter konstruktor."""
         super().__init__(message, retryable=False, category="malformed_response")
 
 
@@ -140,11 +146,7 @@ def degraded_translation_result(
     status: TranslationStatus,
     translator_version: str = "azure-translator-v1",
 ) -> TranslationBatchResult:
-    """Build a redacted English fallback after a bounded provider failure.
-
-    The canonical English abstract is preserved and no provider payload or
-    credential is introduced into the owner-facing result.
-    """
+    """Membentuk fallback abstrak Inggris yang aman setelah kegagalan provider terjemahan berbatas."""
 
     degraded_items = [
         item.model_copy(

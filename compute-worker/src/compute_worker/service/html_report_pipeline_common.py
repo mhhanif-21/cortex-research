@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any, Mapping, TypeVar
+
+from pydantic import BaseModel
 
 from contracts.report_pipeline_v2 import (
     ContentPlanOutput,
     PipelineRunSummary,
     PipelineStage,
+    ProviderAttemptArtifact,
     QualityFindingV2,
     QualityResultOutput,
     ResearchSignalOutput,
@@ -69,6 +73,58 @@ class HtmlReportPipelineResult:
     failure_code: str | None = None
 
 
+class HtmlReportStageContractError(RuntimeError):
+    """Keluaran tahap tidak memenuhi tipe kontrak meskipun provider melaporkan sukses."""
+
+
+OutputT = TypeVar("OutputT", bound=BaseModel)
+
+
+@dataclass
+class HtmlReportRun:
+    """Menyimpan artefak terakhir dan telemetry satu run tanpa menyalin seluruh state."""
+
+    paper: NormalizedPaper
+    source_context: dict[str, object]
+    events: list[PipelineStageEvent] = field(default_factory=list)
+    attempts: list[ProviderAttemptArtifact] = field(default_factory=list)
+    effective_models: dict[PipelineStage, str] = field(default_factory=dict)
+    content_plan: ContentPlanOutput | None = None
+    structure_plan: StructurePlanOutput | None = None
+    section_bodies: SectionBodiesOutput | None = None
+    quality: QualityResultOutput | None = None
+    report: CanonicalMarkdownReport | None = None
+    signal: ResearchSignalOutput | None = None
+    content_payload: dict[str, Any] = field(default_factory=dict)
+    structure_payload: dict[str, Any] = field(default_factory=dict)
+    materialized_hash: str = ""
+    terminal_outcome: str | None = None
+
+    async def invoke(
+        self, graph, stage: PipelineStage, untrusted_input: Mapping[str, object],
+        output_type: type[OutputT],
+    ) -> tuple[OutputT | None, str | None]:
+        """Memanggil tahap dan memvalidasi tipe keluaran sambil memakai telemetry run bersama."""
+        output, failure = await graph._invoke_stage(
+            stage=stage,
+            request_payload=graph._prompt_registry.build_request(stage=stage, untrusted_input=untrusted_input),
+            validator=output_type.model_validate,
+            events=self.events, attempts=self.attempts, effective_models=self.effective_models,
+        )
+        if failure is None and not isinstance(output, output_type):
+            raise HtmlReportStageContractError(f"{stage} returned an unexpected output type")
+        return output, failure
+
+    def failure(self, graph, code: str) -> HtmlReportPipelineResult:
+        """Membentuk kegagalan dengan artefak terakhir tanpa mengulang pemetaan per cabang."""
+        return graph._failure_result(
+            self.events, self.attempts, self.effective_models, code,
+            content_plan=self.content_plan, structure_plan=self.structure_plan,
+            section_bodies=self.section_bodies, quality=self.quality,
+            report=self.report, signal=self.signal, terminal_outcome=self.terminal_outcome,
+        )
+
+
 def _source_context(paper: NormalizedPaper) -> dict[str, object]:
     """Build a data-only normalized source view for future prompt binding."""
 
@@ -107,6 +163,7 @@ def _source_context(paper: NormalizedPaper) -> dict[str, object]:
 
 
 def _quality_finding(*, code: str, category: str, message: str) -> QualityFindingV2:
+    """Membangun temuan quality gate dengan kode, target dan pesan yang konsisten."""
     return QualityFindingV2(
         finding_id=f"graph:{code.casefold()}",
         code=code,
@@ -117,6 +174,7 @@ def _quality_finding(*, code: str, category: str, message: str) -> QualityFindin
 
 
 def _safe_finding_payload(finding: QualityFindingV2) -> dict[str, object]:
+    """Mengambil metadata temuan kualitas yang aman untuk ringkasan kegagalan."""
     return {
         "finding_id": finding.finding_id,
         "code": finding.code,
@@ -127,12 +185,14 @@ def _safe_finding_payload(finding: QualityFindingV2) -> dict[str, object]:
 
 
 def _markdown_hash(markdown: str) -> str:
+    """Menghitung hash Markdown kanonik untuk provenance hasil laporan."""
     import hashlib
 
     return f"sha256:{hashlib.sha256(markdown.encode('utf-8')).hexdigest()}"
 
 
 def _preflight_failure_code(error: Exception) -> str:
+    """Memetakan kegagalan praeksekusi menjadi kode outcome publik yang aman."""
     if isinstance(error, GeminiCredentialError):
         return "PROVIDER_CREDENTIAL_UNAVAILABLE"
     if isinstance(error, GeminiApprovalError):
@@ -143,6 +203,7 @@ def _preflight_failure_code(error: Exception) -> str:
 
 
 def _provider_failure_code(error: Exception) -> str:
+    """Memetakan kegagalan provider ke kode outcome pipeline laporan."""
     if isinstance(error, GeminiProviderBudgetExceededError):
         return "PROVIDER_BUDGET_EXHAUSTED"
     if isinstance(error, GeminiProviderExhaustedError):

@@ -1,8 +1,4 @@
-"""Validator primitif bersama untuk keluaran JSON model empat format laporan.
-
-Setiap format memakai pesan error yang identik sehingga perilaku validasi tetap
-konsisten tanpa menduplikasi helper di masing-masing modul format.
-"""
+"""Validator primitif bersama untuk keluaran JSON model empat format laporan."""
 
 from __future__ import annotations
 

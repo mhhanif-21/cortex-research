@@ -69,6 +69,7 @@ class CheckpointControlService:
     """Validate and persist resume/restart/rerun control branches."""
 
     def __init__(self, store: CheckpointStore) -> None:
+        """Mengikat store untuk operasi CheckpointControlService."""
         self._store = store
 
     async def resume(
@@ -206,6 +207,7 @@ class CheckpointControlService:
         expected_tenant_id: Optional[UUID] = None,
         expected_user_id: Optional[UUID] = None,
     ) -> ReportRunState:
+        """Memuat checkpoint dan memverifikasi hash serta metadata scope run."""
         try:
             state = await self._store.load(checkpoint_ref)
         except (CheckpointMissingError, CheckpointCorruptError):
@@ -230,6 +232,7 @@ class CheckpointControlService:
 
     @staticmethod
     def _validate_next_node(state: ReportRunState) -> None:
+        """Memvalidasi node lanjutan checkpoint terhadap urutan graph yang didukung."""
         if state.next_node is None:
             raise CheckpointControlError("active checkpoint has no next_node")
         if state.next_node not in CONTROL_STATES:
@@ -237,6 +240,7 @@ class CheckpointControlService:
 
     @staticmethod
     def _validate_state_for_rerun(state: ReportRunState, state_name: str) -> None:
+        """Memeriksa kelayakan state checkpoint sebelum membuat cabang eksekusi ulang."""
         if state.lifecycle_status in _TERMINAL:
             raise CheckpointControlError("terminal checkpoint is immutable; use restart-report")
         if state_name == "6_persist":
@@ -244,6 +248,7 @@ class CheckpointControlService:
 
     @staticmethod
     def _require_confirmation(confirmed: bool) -> None:
+        """Menolak operasi checkpoint berisiko bila konfirmasi eksplisit belum diberikan."""
         if not confirmed:
             raise ConfirmationRequiredError("explicit confirmation is required before provider-consuming control")
 
@@ -256,6 +261,7 @@ class CheckpointControlService:
         rerun_from_state: Optional[str],
         parent_call_id: Optional[UUID],
     ) -> ReportRunState:
+        """Membentuk run turunan dengan lineage checkpoint dan budget yang sesuai."""
         now = datetime.now(timezone.utc)
         branched = replace(
             original,
@@ -302,6 +308,7 @@ class CheckpointControlService:
         *,
         original_run_id: Optional[UUID] = None,
     ) -> CheckpointControlPlan:
+        """Membangun rencana operasi checkpoint dari state dan keputusan kontrol."""
         return CheckpointControlPlan(
             operation=operation,
             status=status,

@@ -48,11 +48,13 @@ class InactivitySelector(Protocol):
 
 
 def _local_day_bounds(local_date: date) -> tuple[datetime, datetime]:
+    """Menghitung batas UTC dari satu tanggal kalender pada zona waktu akun."""
     start = datetime.combine(local_date, time.min, tzinfo=JAKARTA).astimezone(timezone.utc)
     return start, (start + timedelta(days=1))
 
 
 def _validated_quota(raw: Any) -> tuple[int, int]:
+    """Memvalidasi kuota inactivity agar berada dalam batas konfigurasi yang diizinkan."""
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -75,6 +77,7 @@ def _validated_quota(raw: Any) -> tuple[int, int]:
 
 
 def _json_mapping(raw: Any, label: str) -> Mapping[str, Any]:
+    """Mengurai nilai JSON menjadi pemetaan metadata yang dibutuhkan workflow inactivity."""
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -88,6 +91,7 @@ def _json_mapping(raw: Any, label: str) -> Mapping[str, Any]:
 def _validated_decisions(
     candidates: Sequence[InactivityCandidate], output: InactivitySelectionOutput, minimum: int, maximum: int
 ) -> tuple[InactivitySelectionDecision, ...]:
+    """Memvalidasi keputusan seleksi inactivity terhadap kandidat yang tersedia."""
     by_id = {candidate.paper_id for candidate in candidates}
     decisions = output.decisions
     if {item.paper_id for item in decisions} != by_id or len(decisions) != len(candidates):
@@ -106,6 +110,7 @@ def _validated_decisions(
 
 
 def _run_id_from_payload(payload_ref: str | None) -> UUID:
+    """Mengambil UUID run dari payload job inactivity yang tervalidasi."""
     prefix = "postgres://inactivity-generation/"
     if not payload_ref or not payload_ref.startswith(prefix):
         raise InactivityGenerationStateError("summary job payload is invalid")

@@ -57,6 +57,7 @@ class V2ReportJobHandler(JobHandler):
         source_loader_factory: Callable[[object], object] | None = None,
         asset_store_factory: Callable[[], object] | None = None,
     ) -> None:
+        """Mengikat pool_provider, worker_id, transport_factory, source_loader_factory, asset_store_factory untuk operasi V2ReportJobHandler."""
         if not worker_id.strip():
             raise ValueError("worker_id is required")
         self._pool_provider = pool_provider
@@ -148,6 +149,7 @@ class V2ReportJobHandler(JobHandler):
         await adapter.notify_report_failed(job)
 
     async def _get_service(self) -> V2ReportExecutionService:
+        """Mengambil layanan eksekusi laporan dari komposisi handler worker."""
         if self._service is None:
             pool = await self._pool_provider()
             self._notification_adapter = AsyncpgV2ReportNotificationAdapter(pool)
@@ -187,6 +189,7 @@ class V2ReportJobHandler(JobHandler):
         return self._service
 
     async def _get_notification_adapter(self) -> AsyncpgV2ReportNotificationAdapter:
+        """Mengambil adapter notifikasi outcome laporan yang terikat pada pool aktif."""
         if self._notification_adapter is None:
             pool = await self._pool_provider()
             self._notification_adapter = AsyncpgV2ReportNotificationAdapter(pool)
@@ -197,6 +200,7 @@ class V2ReportFailureNotifier:
     """Guard the generic LeaseManager hook so legacy jobs remain unchanged."""
 
     def __init__(self, handler: V2ReportJobHandler) -> None:
+        """Mengikat handler untuk operasi V2ReportFailureNotifier."""
         self._handler = handler
 
     async def notify_report_failed(self, job: Job) -> None:

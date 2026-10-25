@@ -158,12 +158,13 @@ def test_t01_v2_response_schema_is_available_for_each_graph_contract():
 
 
 @pytest.mark.asyncio
-async def test_t01_source_loader_is_tenant_scoped_and_keeps_original_source():
+@pytest.mark.parametrize("paper_status", ["processing", "report_ready"])
+async def test_t01_source_loader_is_tenant_scoped_and_keeps_original_source(paper_status):
     job = _job()
     paper_id = job.business_key.rsplit(":", 1)[-1]
 
     class Connection:
-        async def fetchrow(self, query, received_id, tenant_id, user_id):
+        async def fetchrow(self, query, received_id, tenant_id, user_id, pipeline_version):
             assert str(received_id) == paper_id
             assert tenant_id == job.tenant_id
             assert user_id == job.user_id
@@ -173,7 +174,8 @@ async def test_t01_source_loader_is_tenant_scoped_and_keeps_original_source():
                 "user_id": user_id,
                 "arxiv_id": "2401.12345",
                 "source_revision": "v1",
-                "status": "processing",
+                "status": paper_status,
+                "format_committed": False,
             }
 
     class Acquire:
@@ -202,11 +204,6 @@ async def test_t01_source_loader_is_tenant_scoped_and_keeps_original_source():
             assert source is not None
             return _paper()
 
-    class Assets:
-        async def materialize(self, paper):
-            assert paper.source_text.startswith("A source")
-            return {}
-
     class PdfAcquirer:
         async def acquire(self, identifier):
             raise PdfVisualError("pdf acquisition is not exercised in this unit test")
@@ -217,7 +214,6 @@ async def test_t01_source_loader_is_tenant_scoped_and_keeps_original_source():
         acquirer=acquirer,
         pdf_acquirer=PdfAcquirer(),
         normalizer=Normalizer(),
-        asset_materializer=Assets(),
     ).load(job)
 
     assert acquirer.identifiers == ["2401.12345v1"]
@@ -339,7 +335,7 @@ async def test_t01_source_loader_rejects_already_committed_report():
     paper_id = job.business_key.rsplit(":", 1)[-1]
 
     class Connection:
-        async def fetchrow(self, query, received_id, tenant_id, user_id):
+        async def fetchrow(self, query, received_id, tenant_id, user_id, pipeline_version):
             assert str(received_id) == paper_id
             return {
                 "id": received_id,
@@ -348,6 +344,7 @@ async def test_t01_source_loader_rejects_already_committed_report():
                 "arxiv_id": "2401.12345",
                 "source_revision": "v1",
                 "status": "report_ready",
+                "format_committed": True,
             }
 
     class Acquire:

@@ -1,8 +1,4 @@
-"""Skema respons provider Gemini untuk setiap kontrak keluaran tahap T08.
-
-Skema sengaja dibuat kecil dan berbentuk provider; Pydantic tetap menjadi
-validator otoritatif aplikasi setelah respons provider diterima.
-"""
+"""Skema respons provider Gemini untuk setiap kontrak keluaran tahap T08."""
 
 from __future__ import annotations
 
@@ -290,11 +286,7 @@ RESPONSE_SCHEMAS: dict[str, dict[str, object]] = {
 
 
 def response_schema_for(schema_id: str, schema_version: str) -> dict[str, object] | None:
-    """Return a defensive provider schema for the requested output contract.
-
-    Every T08 model-produced stage is bound here.  The orchestrator still
-    performs the authoritative strict validation after the provider response.
-    """
+    """Menyalin skema respons Gemini untuk kontrak tahap, dengan validasi akhir tetap dilakukan Pydantic."""
 
     if schema_version != "1.0":
         return None

@@ -17,20 +17,7 @@ from compute_worker.domain.report_run_types import (
 
 @dataclass(frozen=True)
 class ReportBudget:
-    """
-    Value object untuk melacak konsumsi LLM call dalam satu attempt.
-
-    Bersifat immutable (frozen=True): setiap perubahan menghasilkan
-    instance baru. Ini memastikan audit trail budget bisa ditelusuri
-    tanpa mutasi in-place yang bisa menyembunyikan bug.
-
-    Fields:
-        hard_call_cap: Batas keras LLM call — default 30 (FR-GEN-004).
-        llm_calls_actual: Jumlah call yang sudah benar-benar dieksekusi.
-        repair_remaining: Sisa siklus repair yang diizinkan (AID-002).
-        deadline_at: Batas waktu attempt ini. Melewati batas = timeout
-                             yang diperlakukan sebagai satu kegagalan (FR-GEN-018).
-    """
+    """Budget immutable untuk batas panggilan LLM, repair dan deadline dalam satu attempt laporan."""
 
     hard_call_cap: int
     llm_calls_actual: int
@@ -39,12 +26,7 @@ class ReportBudget:
 
     @classmethod
     def create(cls, started_at: datetime) -> "ReportBudget":
-        """
-        Factory untuk membuat budget baru di awal attempt.
-
-        Args:
-            started_at: Waktu attempt dimulai. Deadline = started_at + 30 menit.
-        """
+        """Membentuk budget attempt baru dengan batas panggilan, repair dan deadline dari waktu mulai."""
         return cls(
             hard_call_cap=HARD_CALL_CAP,
             llm_calls_actual=0,
@@ -64,12 +46,7 @@ class ReportBudget:
 
     @property
     def is_deadline_exceeded(self) -> bool:
-        """
-        True jika waktu saat ini sudah melewati deadline attempt.
-
-        Menggunakan timezone-aware comparison. Jika deadline tidak tz-aware,
-        diperlakukan sebagai UTC untuk menghindari ambiguitas.
-        """
+        """True jika waktu saat ini sudah melewati deadline attempt."""
         now = datetime.now(tz=timezone.utc)
         deadline = self.deadline_at
         if deadline.tzinfo is None:
@@ -77,12 +54,7 @@ class ReportBudget:
         return now > deadline
 
     def with_call_consumed(self) -> "ReportBudget":
-        """
-        Kembalikan budget baru dengan llm_calls_actual + 1.
-
-        Raises:
-            BudgetExhaustedError: jika hard_call_cap sudah tercapai.
-        """
+        """Kembalikan budget baru dengan llm_calls_actual + 1."""
         if self.is_exhausted:
             raise BudgetExhaustedError(
                 f"LLM call budget habis: {self.llm_calls_actual}/{self.hard_call_cap} "
@@ -91,11 +63,6 @@ class ReportBudget:
         return replace(self, llm_calls_actual=self.llm_calls_actual + 1)
 
     def with_repair_consumed(self) -> "ReportBudget":
-        """
-        Kembalikan budget baru dengan repair_remaining - 1.
-
-        Tidak melempar error jika repair_remaining sudah 0;
-        orchestrator yang memutuskan apakah melanjutkan atau mark failed.
-        """
+        """Kembalikan budget baru dengan repair_remaining - 1."""
         new_remaining = max(0, self.repair_remaining - 1)
         return replace(self, repair_remaining=new_remaining)

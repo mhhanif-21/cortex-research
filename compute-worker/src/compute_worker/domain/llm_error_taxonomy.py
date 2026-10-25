@@ -6,18 +6,7 @@ import enum
 
 
 class LlmErrorCode(str, enum.Enum):
-    """
-    Taxonomy error provider LLM sesuai AID-003 §5.
-
-    Setiap code memiliki retryability yang definitif sehingga handler
-    dapat membuat keputusan tanpa branching ad-hoc.
-
-    Mapping ke ReportRunStatus (AID-002):
-    - QUOTA_EXHAUSTED → ReportRunStatus.FAILED_QUOTA
-    - SECURITY_BLOCKED → ReportRunStatus.FAILED_TERMINAL
-    - TIMEOUT / RATE_LIMITED / UPSTREAM_5XX → ReportRunStatus.FAILED_RETRYABLE
-    - UNKNOWN → ReportRunStatus.RECONCILING sebelum retry
-    """
+    """Taxonomy error provider LLM sesuai AID-003 §5."""
     # Schema/validation — tidak retryable; dikembalikan ke repair gate
     VALIDATION_ERROR = "VALIDATION_ERROR"
 

@@ -243,3 +243,28 @@ async def test_all_fallback_models_exhaust_to_a_safe_terminal_error() -> None:
 
     assert len(error.value.attempts) == len(GEMINI_MODEL_FALLBACK_SEQUENCE)
     assert all(attempt.failure_kind == "http_408" for attempt in error.value.attempts)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 401, 403])
+async def test_fatal_http_status_never_advances_fallback(status):
+    """Input/auth fatal berhenti setelah satu panggilan tanpa menghabiskan urutan model."""
+    transport = SequenceTransport([GeminiStageResponse(status_code=status)])
+    client = _client(transport)
+    with pytest.raises(GeminiProviderFatalError) as error:
+        await client.invoke(stage="3_write", request_payload={"source": "safe"}, validator=_accept_payload)
+    assert len(transport.calls) == client.budget.used == len(error.value.attempts) == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelled_call_keeps_attempts_without_trying_another_model():
+    """Cancellation mempertahankan lineage panggilan aktual dan tidak dianggap fallback."""
+    from compute_worker.service.gemini_stage_fallback import GeminiStageCancelledError
+
+    transport = SequenceTransport([GeminiStageResponse(status_code=429), asyncio.CancelledError()])
+    client = _client(transport)
+    with pytest.raises(GeminiStageCancelledError) as error:
+        await client.invoke(stage="3_write", request_payload={"source": "safe"}, validator=_accept_payload)
+    assert len(transport.calls) == client.budget.used == 2
+    assert [item.failure_kind for item in error.value.attempts] == ["http_429", "cancelled"]
+    assert error.value.attempts[-1].status == "fatal_failure"

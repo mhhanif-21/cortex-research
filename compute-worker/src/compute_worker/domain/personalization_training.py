@@ -1,8 +1,4 @@
-"""Tipe domain dan komputasi metrik pipeline pelatihan personalisasi.
-
-Modul ini memuat kontrak dataset, pemisahan waktu, gerbang BIZ-016, serta
-fungsi metrik murni agar evaluasi sistem dapat diuji tanpa menyentuh jaringan.
-"""
+"""Tipe domain dan komputasi metrik pipeline pelatihan personalisasi."""
 
 from __future__ import annotations
 

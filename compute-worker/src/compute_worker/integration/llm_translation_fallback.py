@@ -1,9 +1,4 @@
-"""Adapter fallback translasi batch LLM Gemini untuk abstrak Inggris.
-
-Fallback ini hanya mengirim abstrak asli berbahasa Inggris ke provider LLM dan
-mengembalikan terjemahan Indonesia sebagai data presentasi; abstrak kanonik
-tidak pernah diubah. Referensi: FR-TRN-003, FR-TRN-008, IC-ML-001.
-"""
+"""Adapter fallback translasi batch LLM Gemini untuk abstrak Inggris."""
 
 from __future__ import annotations
 
@@ -55,6 +50,7 @@ class LlmFallbackTranslator:
         max_requests: int = DEFAULT_MAX_REQUESTS,
         translator_version: str = TRANSLATOR_VERSION,
     ) -> None:
+        """Mengikat transport, max_characters, max_requests, translator_version untuk operasi LlmFallbackTranslator."""
         if max_characters <= 0 or max_requests < 1:
             raise ValueError("LLM fallback bounds are invalid")
         if not translator_version.strip():

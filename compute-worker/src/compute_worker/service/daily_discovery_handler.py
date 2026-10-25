@@ -37,6 +37,7 @@ class DailyDiscoveryJobHandler(JobHandler):
         scorer_factory: Callable[[object], object] | None = None,
         transport_factory: Callable[[], object] | None = None,
     ) -> None:
+        """Mengikat pool_provider, arxiv_factory, ranker_factory, scorer_factory, transport_factory untuk operasi DailyDiscoveryJobHandler."""
         self._pool_provider = pool_provider
         self._arxiv_factory = arxiv_factory
         self._ranker_factory = ranker_factory
@@ -72,6 +73,7 @@ class DailyDiscoveryJobHandler(JobHandler):
             return JobOutcome.RETRYABLE
 
     async def _components(self) -> tuple[DailyDiscoveryService, GeminiRouteRouter]:
+        """Mengambil atau menyusun dependensi handler yang dipakai oleh satu eksekusi job."""
         if self._service is None or self._router is None:
             pool = await self._pool_provider()
             router = build_gemini_route_router(

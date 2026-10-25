@@ -286,6 +286,7 @@ class PromptRegistry:
     """Resolve and validate the immutable v0 prompt set."""
 
     def __init__(self, prompts: Iterable[PromptDefinition] = _BASELINE_PROMPTS) -> None:
+        """Mengikat prompts untuk operasi PromptRegistry."""
         self._prompts = tuple(prompts)
         self._by_id = {prompt.prompt_id: prompt for prompt in self._prompts}
         self._by_state = {prompt.state: prompt for prompt in self._prompts}

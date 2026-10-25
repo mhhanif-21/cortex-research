@@ -9,17 +9,19 @@ from uuid import uuid4
 
 import pytest
 
+from test_support.translation import RecordingTranslator
+
 from compute_worker.app import get_job_router
 from compute_worker.domain.arxiv import RawCandidate, SearchOutput
 from compute_worker.domain.arxiv_policy import build_search_plan, execute_search
 from compute_worker.domain.job import Job, JobStatus
-from compute_worker.domain.translation import TranslationBatchResult
 from compute_worker.integration.arxiv_adapter import ArxivLiveAdapter
 from compute_worker.job_runner import validate_worker_runtime_configuration
 from compute_worker.service.daily_discovery import AsyncpgDailyDiscoveryRepository, DailyDiscoveryService
 from compute_worker.service.daily_discovery_handler import DailyDiscoveryJobHandler
 from compute_worker.service.inactivity_generation_handler import InactivityGenerationJobHandler
 from support_database import create_test_pool
+from compute_worker.service.daily_ranking import GeminiDailyRanker
 
 
 FIXED_NOW = datetime(2026, 8, 30, 8, 0, tzinfo=timezone.utc)
@@ -135,6 +137,68 @@ async def test_daily_fetch_and_rank_are_idempotent_reallocate_quota_and_use_engl
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("provider_available", [True, False])
+async def test_production_ranker_deduplicates_source_and_preserves_provider_order(provider_available):
+    """Menguji ranker nyata tanpa skor buatan dan menolak publikasi saat provider gagal."""
+    from types import SimpleNamespace
+
+    class DuplicateArxiv(_ArxivRecorder):
+        """Mengulang kandidat dari boundary sumber untuk menguji deduplikasi SQL."""
+
+        async def search_arxiv(self, request):
+            """Mengembalikan duplikat persis dari respons sumber yang sama."""
+            result = await super().search_arxiv(request)
+            return result.model_copy(update={"candidates": result.candidates + result.candidates})
+
+    class RecordingRouter:
+        """Merekam boundary provider tanpa mengganti logika ranker produksi."""
+
+        def __init__(self):
+            self.payload = None
+
+        async def invoke(self, *, stage, request_payload, validator):
+            """Memvalidasi urutan respons atau menirukan provider yang tidak tersedia."""
+            self.payload = request_payload
+            assert stage == "daily_ranking"
+            if not provider_available:
+                raise RuntimeError("ranking provider unavailable")
+            identifiers = [item["candidate_id"] for item in request_payload["untrusted_input"]["candidates"]]
+            return SimpleNamespace(payload=validator({"ranked_candidate_ids": identifiers[::-1]}))
+
+    pool = await create_test_pool(os.environ["DATABASE_URL"])
+    try:
+        await _clean(pool)
+        job = _job()
+        await _seed(pool, job)
+        router = RecordingRouter()
+        service = DailyDiscoveryService(
+            repository=AsyncpgDailyDiscoveryRepository(pool), arxiv=DuplicateArxiv(),
+            ranker=GeminiDailyRanker(router),
+        )
+        await service.fetch(job, now=FIXED_NOW)
+        assert await pool.fetchval("SELECT count(*) FROM daily_discovery_candidates") == 3
+        if provider_available:
+            result = await service.rank(job, now=FIXED_NOW)
+            assert result.selected_count == 3
+            rows = await pool.fetch(
+                "SELECT paper.arxiv_id,item.rank FROM daily_list_items item "
+                "JOIN papers paper ON paper.id=item.paper_id ORDER BY item.rank"
+            )
+            assert [row["arxiv_id"] for row in rows] == ["2608.00003", "2608.00002", "2608.00001"]
+            assert [row["rank"] for row in rows] == [1, 2, 3]
+        else:
+            with pytest.raises(RuntimeError, match="provider unavailable"):
+                await service.rank(job, now=FIXED_NOW)
+            assert await pool.fetchval("SELECT count(*) FROM daily_lists") == 0
+            assert await pool.fetchval("SELECT status FROM daily_discovery_runs") == "fetched"
+        candidates = router.payload["untrusted_input"]["candidates"]
+        assert [item["abstract_en"] for item in candidates] == [f"English abstract {index}" for index in (1, 2, 3)]
+        assert all("abstract_id" not in item for item in candidates)
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
 async def test_inline_translation_chunks_large_batch_and_persists_indonesian(monkeypatch):
     pool = await create_test_pool(os.environ["DATABASE_URL"])
     try:
@@ -146,33 +210,8 @@ async def test_inline_translation_chunks_large_batch_and_persists_indonesian(mon
         )
         await service.fetch(job, now=FIXED_NOW)
 
-        class FakeTranslator:
-            max_characters = 20
-            max_requests = 10
 
-            def __init__(self):
-                self.calls: list[list[str]] = []
-
-            async def translate_batch(self, items):
-                self.calls.append([item.arxiv_id for item in items])
-                return TranslationBatchResult(
-                    items=[
-                        item.model_copy(
-                            update={
-                                "abstract_id": f"Terjemahan {item.arxiv_id}",
-                                "status": "azure_translate",
-                                "character_count": len(item.abstract_en),
-                            }
-                        )
-                        for item in items
-                    ],
-                    translator_version="test-v1",
-                    request_count=1,
-                    retry_count=0,
-                    total_character_count=sum(len(item.abstract_en) for item in items),
-                )
-
-        fake = FakeTranslator()
+        fake = RecordingTranslator(max_characters=20, max_requests=10)
         monkeypatch.setattr(
             "compute_worker.integration.azure_translator_adapter.adapter_from_environment",
             lambda: fake,

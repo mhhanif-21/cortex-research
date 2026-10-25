@@ -39,6 +39,7 @@ class _ReportQualityGateChecksMixin:
     def _deterministic_findings(
         self, candidate: ReportDraftOutput, context: QualityGateContext
     ) -> list[QualityFinding]:
+        """Mengumpulkan pelanggaran deterministik dari isi dan manifest laporan."""
         findings: list[QualityFinding] = []
         findings.extend(self._policy_findings(candidate))
         findings.extend(
@@ -171,6 +172,7 @@ class _ReportQualityGateChecksMixin:
         return findings
 
     def _policy_findings(self, candidate: ReportDraftOutput) -> list[QualityFinding]:
+        """Memeriksa kepatuhan laporan terhadap kebijakan kualitas dan sumber."""
         findings: list[QualityFinding] = []
         for pattern, label in _UNSAFE_MARKDOWN_PATTERNS:
             if pattern.search(candidate.markdown_content):
@@ -201,6 +203,7 @@ class _ReportQualityGateChecksMixin:
     def _signal_findings(
         self, signal: Optional[CompressedSignalOutput | Mapping[str, object]]
     ) -> list[QualityFinding]:
+        """Memvalidasi konsistensi compressed signal dengan artefak laporan."""
         if signal is None or isinstance(signal, CompressedSignalOutput):
             return []
         try:
@@ -222,6 +225,7 @@ class _ReportQualityGateChecksMixin:
     def _typed_signal(
         signal: Optional[CompressedSignalOutput | Mapping[str, object]]
     ) -> Optional[CompressedSignalOutput]:
+        """Memvalidasi payload sinyal menjadi model kontrak yang sesuai pipeline."""
         if signal is None:
             return None
         if isinstance(signal, CompressedSignalOutput):
@@ -229,6 +233,7 @@ class _ReportQualityGateChecksMixin:
         return CompressedSignalOutput.model_validate(signal)
 
     def _can_repair(self, findings: Sequence[QualityFinding], cycles: int) -> bool:
+        """Memeriksa apakah temuan masih dapat diperbaiki dalam budget attempt yang tersisa."""
         return (
             cycles < self._max_repair_cycles
             and self._repairer is not None
@@ -243,6 +248,7 @@ class _ReportQualityGateChecksMixin:
         findings: Sequence[QualityFinding],
         cycle: int,
     ) -> ReportDraftOutput | Mapping[str, object]:
+        """Menjalankan satu perbaikan laporan dengan temuan dan budget yang tervalidasi."""
         if typed_candidate is None:
             if isinstance(raw_candidate, ReportDraftOutput):
                 typed_candidate = raw_candidate
@@ -266,6 +272,7 @@ class _ReportQualityGateChecksMixin:
         repair_cycles: int,
         signal: Optional[CompressedSignalOutput | Mapping[str, object]],
     ) -> QualityGateResult:
+        """Membangun outcome terminal ketika quality gate tidak dapat dilanjutkan."""
         quality = ReportQualityOutput(
             passed=False,
             findings=list(findings),
@@ -285,14 +292,17 @@ class _ReportQualityGateChecksMixin:
     def _evidence_status(
         candidate: ReportDraftOutput, context: QualityGateContext
     ) -> str:
+        """Menentukan status kecukupan evidence dari manifest sumber terpercaya."""
         if not candidate.source_evidence_refs:
             return "missing"
         return "complete" if set(candidate.source_evidence_refs) <= set(context.evidence_by_id) else "partial"
 
     @staticmethod
     def _markdown_links(markdown: str) -> tuple[str, ...]:
+        """Mengumpulkan tautan Markdown untuk pemeriksaan kebijakan URL laporan."""
         return tuple(match.group(1).strip("<>") for match in _MARKDOWN_LINK_RE.finditer(markdown))
 
     @staticmethod
     def _error_path(location: Sequence[object]) -> str:
+        """Mengubah lokasi error validasi menjadi path temuan kualitas yang konsisten."""
         return ".".join(str(part) for part in location)

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timezone
+from dataclasses import replace
 from typing import Mapping, Protocol
 from uuid import uuid4
 
 from compute_worker.domain.job import Job, JobOutcome, JobExecutionResult
+from compute_worker.service.attempt_budget import bounded_report_attempt
+from compute_worker.service.report_provider_session import report_provider_session
 from compute_worker.domain.report_keys import require_report_paper_id
 from compute_worker.domain.router import JobContext
 from compute_worker.domain.v2_report_checkpoint import V2ReportCheckpoint
@@ -36,33 +38,23 @@ class V2ReportExecutionService:
         graph: HtmlSinglePaperReportGraph,
         artifact_writer: V2ArtifactWriter,
     ) -> None:
+        """Mengikat source_loader, graph, artifact_writer untuk operasi V2ReportExecutionService."""
         self._source_loader = source_loader
         self._graph = graph
         self._artifact_writer = artifact_writer
 
+    @bounded_report_attempt
     async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
         """Menjalankan alur eksekusi laporan v2 dari pemuatan sumber hingga draf."""
-        paper, controlled_asset_urls = await self._source_loader.load(job)
-        remaining_seconds = (context.deadline - datetime.now(timezone.utc)).total_seconds()
-        if remaining_seconds <= 0:
-            return JobExecutionResult.retryable_failure(failure_code="DEADLINE_EXCEEDED")
         provider = getattr(self._graph, "_provider", None)
         try:
-            if hasattr(provider, "prepare_job"):
-                await provider.prepare_job(job)
-            result = await asyncio.wait_for(
-                self._graph.execute(
+            async with report_provider_session(self._source_loader, provider, job, context) as source:
+                paper, controlled_asset_urls = source
+                result = await self._graph.execute(
                     paper=paper, controlled_asset_urls=dict(controlled_asset_urls)
-                ),
-                timeout=remaining_seconds,
-            )
+                )
         except TimeoutError:
-            # The queue records this as one retryable attempt; the graph has
-            # no opportunity to publish a partial result.
             return JobExecutionResult.retryable_failure(failure_code="PROVIDER_TIMEOUT")
-        finally:
-            if hasattr(provider, "release_job"):
-                provider.release_job(job)
         if result.status != "SUCCEEDED":
             # LeaseManager owns the persisted same-day retry window. A source
             # rejection is terminal for this job shape; provider, budget, and
@@ -97,9 +89,7 @@ class V2ReportExecutionService:
             created_at=now,
             updated_at=now,
         )
-        checkpoint = V2ReportCheckpoint(
-            **{**checkpoint.__dict__, "checkpoint_hash": checkpoint.compute_hash()}
-        )
+        checkpoint = replace(checkpoint, checkpoint_hash=checkpoint.compute_hash())
         publication = V2ReportPublication(
             tenant_id=job.tenant_id,
             user_id=job.user_id,

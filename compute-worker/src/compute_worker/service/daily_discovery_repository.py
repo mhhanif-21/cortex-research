@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID, uuid4
 
+from contracts.arxiv_catalog import resolve_category_metadata
 from compute_worker.domain.daily_discovery import (
     DiscoveryCandidate,
     DiscoveryTopicSlot,
@@ -25,7 +26,15 @@ class AsyncpgDailyDiscoveryRepository(DailyDiscoveryPublicationMixin):
     """All durable reads/writes for the two-job daily discovery workflow."""
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgDailyDiscoveryRepository."""
         self._pool = pool
+
+    async def timezone_for(self, job: Job) -> str | None:
+        """Membaca zona akun dari scope yang sama dengan scheduler dan counter."""
+        return await self._pool.fetchval(
+            "SELECT timezone FROM user_settings WHERE tenant_id=$1 AND user_id=$2",
+            job.tenant_id, job.user_id,
+        )
 
     async def get_or_create_run(self, job: Job, local_date: date) -> tuple[UUID, str]:
         """Mengambil atau membuat run penemuan harian untuk tanggal lokal tertentu."""
@@ -48,7 +57,7 @@ class AsyncpgDailyDiscoveryRepository(DailyDiscoveryPublicationMixin):
 
         slots = await self._pool.fetch(
             """
-            SELECT slot.id, category.name AS category_name, slot.rank, slot.historical_pointer_month
+            SELECT slot.id, category.name AS category_name, category.description, slot.rank, slot.historical_pointer_month
             FROM topic_slots slot JOIN categories category ON category.id=slot.category_id
             WHERE slot.tenant_id=$1 AND slot.user_id=$2 AND slot.is_active=true
               AND category.tenant_id=$1 AND category.user_id=$2 AND category.archived_at IS NULL
@@ -65,13 +74,16 @@ class AsyncpgDailyDiscoveryRepository(DailyDiscoveryPublicationMixin):
         )
         if not goal or not str(goal).strip():
             goal = DEFAULT_RESEARCH_GOAL
-        return [
-            DiscoveryTopicSlot(
+        result: list[DiscoveryTopicSlot] = []
+        for row in slots:
+            entry = resolve_category_metadata(str(row["category_name"]), row["description"])
+            result.append(DiscoveryTopicSlot(
                 id=UUID(str(row["id"])), category_name=str(row["category_name"]),
                 rank=int(row["rank"]), fallback_pointer_month=row["historical_pointer_month"],
-            )
-            for row in slots
-        ], str(goal)
+                category_key=entry[0] if entry else None,
+                arxiv_category=entry[2] if entry else None,
+            ))
+        return result, str(goal)
 
     async def candidates_for_ranking(self, *, job: Job, local_date: date) -> tuple[UUID, str, list[DiscoveryCandidate], str]:
         """Mengambil kandidat penemuan yang siap diperingkatkan beserta konteks run."""

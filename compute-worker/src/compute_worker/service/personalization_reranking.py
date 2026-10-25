@@ -23,6 +23,7 @@ class PersonalizedDailyRanker:
     """Use model-only daily ordering after its persisted BIZ-016 gate succeeds."""
 
     def __init__(self, *, scorer: PersonalizationScoringPort, fallback: Any) -> None:
+        """Mengikat scorer, fallback untuk operasi PersonalizedDailyRanker."""
         self._scorer = scorer
         self._fallback = fallback
 
@@ -61,6 +62,7 @@ class PersonalizedInactivitySelector:
     """Model-pre-rank candidates, then always retain Gemini as the final selector."""
 
     def __init__(self, *, scorer: PersonalizationScoringPort, final_selector: Any) -> None:
+        """Mengikat scorer, final_selector untuk operasi PersonalizedInactivitySelector."""
         self._scorer = scorer
         self._final_selector = final_selector
 

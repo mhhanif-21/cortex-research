@@ -8,6 +8,7 @@ from collections.abc import Callable
 from io import BytesIO
 
 from pypdf import PdfReader
+from compute_worker.integration.controlled_image_fetch import MAX_IMAGE_PIXELS, decode_image
 
 from compute_worker.integration.arxiv_pdf_visual_types import (
     AcquiredPdfSource,
@@ -32,6 +33,7 @@ class PdfFigureExtractor:
         max_asset_bytes: int = 4 * 1024 * 1024,
         reader_factory: Callable[[BytesIO], object] = PdfReader,
     ) -> None:
+        """Mengikat max_asset_bytes, reader_factory untuk operasi PdfFigureExtractor."""
         if max_asset_bytes < 1024:
             raise ValueError("max_asset_bytes must be at least 1024")
         self._max_asset_bytes = max_asset_bytes
@@ -53,14 +55,22 @@ class PdfFigureExtractor:
             PILImage = None
 
         for page_number, page in enumerate(reader.pages, start=1):
+            if page_number > 100 or len(figures) >= 24 or sum(len(item.payload) for item in figures) >= 16 * 1024 * 1024:
+                findings.append("pdf_visual_budget_exhausted")
+                break
             try:
                 page_text = page.extract_text() or ""
                 page_figures_before = len(figures)
 
                 if PILImage is not None and hasattr(page, "images") and page.images:
                     for img in page.images:
+                        if len(figures) >= 24 or sum(len(item.payload) for item in figures) >= 16 * 1024 * 1024:
+                            break
                         try:
                             pil_img = img.image
+                            if pil_img.width * pil_img.height > MAX_IMAGE_PIXELS:
+                                findings.append(f"page_{page_number}_unsafe_image_dimensions")
+                                continue
                             if pil_img.width < 50 or pil_img.height < 50:
                                 continue
                             if pil_img.mode in ("RGBA", "LA", "P"):
@@ -70,7 +80,7 @@ class PdfFigureExtractor:
                             buf = BytesIO()
                             pil_img.save(buf, format="JPEG", quality=90)
                             payload = buf.getvalue()
-                            if len(payload) > self._max_asset_bytes:
+                            if len(payload) > self._max_asset_bytes or sum(len(item.payload) for item in figures) + len(payload) > 16 * 1024 * 1024:
                                 findings.append(f"page_{page_number}_unsafe_image_size")
                                 continue
                             ordinal = len(figures) + 1
@@ -100,17 +110,28 @@ class PdfFigureExtractor:
                     resources = _resolve_pdf_object(page.get("/Resources")) or {}
                     xobjects = _resolve_pdf_object(resources.get("/XObject")) or {}
                     for _, reference in xobjects.items():
+                        if len(figures) >= 24 or sum(len(item.payload) for item in figures) >= 16 * 1024 * 1024:
+                            break
                         image = reference.get_object()
                         if str(image.get("/Subtype")) != "/Image":
+                            continue
+                        if not 0 < int(image.get("/Width", 0)) * int(image.get("/Height", 0)) <= MAX_IMAGE_PIXELS:
+                            findings.append(f"page_{page_number}_unsafe_image_dimensions")
                             continue
                         mime_type = _MIME_BY_FILTER.get(str(image.get("/Filter")))
                         if mime_type is None:
                             findings.append(f"page_{page_number}_unsupported_image_encoding")
                             continue
                         payload = image.get_data()
-                        if not payload or len(payload) > self._max_asset_bytes:
+                        if not payload or len(payload) > self._max_asset_bytes or sum(len(item.payload) for item in figures) + len(payload) > 16 * 1024 * 1024:
                             findings.append(f"page_{page_number}_unsafe_image_size")
                             continue
+                        if mime_type == "image/jpeg":
+                            try:
+                                payload = decode_image(payload, mime_type, max_bytes=self._max_asset_bytes)
+                            except (OSError, ValueError):
+                                findings.append(f"page_{page_number}_invalid_image_payload")
+                                continue
                         ordinal = len(figures) + 1
                         caption = _caption_for_page(page_text, ordinal)
                         figures.append(

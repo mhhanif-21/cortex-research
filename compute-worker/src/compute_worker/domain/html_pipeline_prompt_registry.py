@@ -117,6 +117,7 @@ class HtmlPipelinePromptRegistry:
     """Expose v2 prompts without changing the legacy prompt registry."""
 
     def __init__(self, prompts: tuple[HtmlPipelinePrompt, ...] = _PROMPTS) -> None:
+        """Mengikat prompts untuk operasi HtmlPipelinePromptRegistry."""
         self._by_stage = {prompt.stage: prompt for prompt in prompts}
         if set(self._by_stage) != {prompt.stage for prompt in _PROMPTS}:
             raise ValueError("HTML pipeline prompt registry is incomplete")

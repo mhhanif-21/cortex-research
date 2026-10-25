@@ -1,8 +1,4 @@
-"""Prompt Format 09 (Telaah Kritis) untuk seluruh tahap LLM.
-
-Modul ini memisahkan template panjang dari modul kontrak agar setiap file tetap
-di bawah batas baris dan mudah diuji secara terpisah.
-"""
+"""Prompt Format 09 (Telaah Kritis) untuk seluruh tahap LLM."""
 
 from __future__ import annotations
 
@@ -57,6 +53,7 @@ PAPER TEXT:
 
 
 def _rubric_block() -> str:
+    """Menyusun blok rubrik tetap untuk prompt telaah kritis."""
     return "\n".join(f"{code}: {question}" for code, question in zip(RUBRIC_CODES, RUBRIC_QUESTIONS))
 
 

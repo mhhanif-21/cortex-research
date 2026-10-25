@@ -26,24 +26,14 @@ class ReportContributionTag:
     tag_code: str
 
     def __post_init__(self) -> None:
+        """Memvalidasi field dan invariant ReportContributionTag setelah objek dibentuk."""
         if not self.dimension.strip() or not self.tag_code.strip():
             raise ArtifactValidationError("report tag dimension and code must be non-blank")
 
 
 @dataclass(frozen=True)
 class ValidatedReport:
-    """Complete report/signal outcome handed to `ArtifactWriter`.
-
-    Args:
-        tenant_id, user_id, paper_id, job_id: Scope and idempotency identity.
-        report: Canonical Markdown envelope from the contract package.
-        signal: Canonical signal envelope from the contract package.
-        tags: Precomputed contribution tags; this task does not infer taxonomy.
-        asset_refs: Renderer/object-storage references recorded in the job event.
-
-    The constructor enforces cross-envelope lineage and quality invariants so
-    the repository never has to guess whether two outputs belong together.
-    """
+    """Outcome laporan dan sinyal tervalidasi yang boleh diteruskan ke writer publikasi."""
 
     tenant_id: UUID
     user_id: UUID
@@ -55,6 +45,7 @@ class ValidatedReport:
     asset_refs: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        """Memvalidasi field dan invariant ValidatedReport setelah objek dibentuk."""
         self.validate()
 
     def validate(self) -> None:

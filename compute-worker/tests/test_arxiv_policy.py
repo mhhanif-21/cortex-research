@@ -156,13 +156,9 @@ async def test_policy_produces_exactly_ten_display_candidates():
 
 
 def test_all_owner_categories_map_to_canonical_arxiv_values():
+    from contracts.arxiv import SYSTEM_CATEGORIES
     assert {item.arxiv_category for item in ALLOWED_CATEGORIES.values()} == {
-        "cs.AI",
-        "cs.LG",
-        "cs.CL",
-        "cs.CV",
-        "cs.IR",
-        "stat.ML",
+        code for _name, code in SYSTEM_CATEGORIES.values()
     }
 
 

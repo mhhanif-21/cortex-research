@@ -52,12 +52,26 @@ class V2ArtifactWriterRepository(Protocol):
     ) -> JobOutcome:
         """Publish all v2 artifacts in one database transaction."""
 
+    async def uncommitted_assets(self, assets: tuple) -> tuple:
+        """Mengembalikan hanya aset tanpa manifest tersimpan sebelum kompensasi upload."""
+
 
 class AsyncpgV2ArtifactWriterRepository:
     """PostgreSQL adapter owning v2 report publication atomicity."""
 
     def __init__(self, pool) -> None:
+        """Mengikat pool untuk operasi AsyncpgV2ArtifactWriterRepository."""
         self._pool = pool
+
+    async def uncommitted_assets(self, assets: tuple) -> tuple:
+        """Melindungi aset committed ketika pembatalan terjadi di sekitar commit transaksi."""
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT object_key FROM report_private_assets WHERE object_key=ANY($1::text[])",
+                [asset.object_key for asset in assets],
+            )
+        committed = {row["object_key"] for row in rows}
+        return tuple(asset for asset in assets if asset.object_key not in committed)
 
     async def persist_success(
         self, publication: V2ReportPublication, job: Job, worker_id: str, now: datetime
@@ -79,6 +93,7 @@ class AsyncpgV2ArtifactWriterRepository:
     async def _duplicate_success(
         self, conn, job_id: UUID, publication: V2ReportPublication
     ) -> JobOutcome:
+        """Memverifikasi hasil sukses yang sudah tersimpan sebelum menerima publikasi ulang."""
         row = await conn.fetchrow(
             """
             SELECT r.content_hash, a.rendered_html_hash, a.pipeline_version

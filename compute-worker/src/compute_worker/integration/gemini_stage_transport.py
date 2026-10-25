@@ -124,6 +124,7 @@ class GeminiStageHttpTransport:
         api_key: str,
         client_factory: Callable[..., httpx.AsyncClient] | None = None,
     ) -> None:
+        """Mengikat api_key, client_factory untuk operasi GeminiStageHttpTransport."""
         self._api_key = api_key.strip()
         self._client_factory = client_factory or httpx.AsyncClient
 

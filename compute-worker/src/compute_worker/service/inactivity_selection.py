@@ -17,6 +17,7 @@ class GeminiInactivitySelector:
     """Select a configured quota without exposing raw prompts or chain-of-thought."""
 
     def __init__(self, router: GeminiRouteRouter) -> None:
+        """Mengikat router untuk operasi GeminiInactivitySelector."""
         self._router = router
 
     async def select(

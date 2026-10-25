@@ -12,7 +12,7 @@ from contracts.retry_configuration import (
 )
 
 DEFAULT_RETRY_DELAY_HOURS = 4
-DEFAULT_ATTEMPT_TIMEOUT_MINUTES = 35
+DEFAULT_ATTEMPT_TIMEOUT_MINUTES = 30
 BUSINESS_TIMEZONE = ZoneInfo("Asia/Jakarta")
 
 # Module constants preserved for backwards compatibility
@@ -53,12 +53,7 @@ def get_attempt_timeout_minutes() -> int:
 
 
 def _utc_business_day_bounds(now: datetime) -> tuple[datetime, datetime]:
-    """Return the UTC bounds of the product's current Asia/Jakarta day.
-
-    Queue timestamps remain UTC in PostgreSQL.  The retry policy is a business
-    rule, so the daily window must be calculated in the product timezone rather
-    than from the worker host's local timezone.
-    """
+    """Menghitung batas UTC tanggal kalender lokal yang dipakai kebijakan retry job."""
 
     if now.tzinfo is None:
         raise ValueError("retry-policy timestamps must be timezone-aware")

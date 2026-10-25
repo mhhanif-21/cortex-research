@@ -31,6 +31,7 @@ class SupabasePrivateModelArtifactStorage:
     """Production-only private Supabase Storage reader for activated artifacts."""
 
     def __init__(self, *, base_url: str, service_key: str, bucket: str) -> None:
+        """Mengikat base_url, service_key, bucket untuk operasi SupabasePrivateModelArtifactStorage."""
         if not base_url.startswith("https://") or not service_key.strip() or not bucket.strip():
             raise PersonalizationScoringError("private model Storage configuration is invalid")
         self._base_url = base_url.rstrip("/")
@@ -79,6 +80,7 @@ class AsyncpgPersonalizationRepository:
     """Tenant/user-scoped evidence, audit, and explanation persistence."""
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgPersonalizationRepository."""
         self._pool = pool
 
     async def active_model(self, job: Job) -> ActivePersonalizationModel | None:
@@ -247,6 +249,7 @@ class AsyncpgPersonalizationRepository:
         dimension: int,
         scored_at: datetime,
     ) -> list[dict[str, object]]:
+        """Membaca contoh terdekat untuk penjelasan skor dengan batas scope pemilik."""
         rows = await connection.fetch(
             """
             SELECT example.paper_revision_id,example.label_source,

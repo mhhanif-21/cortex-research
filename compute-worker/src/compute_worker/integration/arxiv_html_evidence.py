@@ -18,6 +18,7 @@ class _NoRedirectHandler(HTTPRedirectHandler):
         headers: object,
         newurl: str,
     ) -> None:
+        """Menerapkan kebijakan redirect HTTP pada boundary akuisisi sumber arXiv."""
         del request, fp, code, msg, headers, newurl
         return None
 
@@ -26,6 +27,7 @@ class _FullTextEvidenceParser(HTMLParser):
     """Mengumpulkan hanya bukti struktural minimal; parsing detail ada di Batch 3."""
 
     def __init__(self) -> None:
+        """Menginisialisasi koleksi dan state internal _FullTextEvidenceParser untuk satu instance."""
         super().__init__(convert_charrefs=True)
         self.has_html = False
         self.has_body = False
@@ -35,6 +37,7 @@ class _FullTextEvidenceParser(HTMLParser):
         self.text_characters = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Memproses tag pembuka HTML untuk memperbarui state parser paper."""
         normalized_tag = tag.lower()
         if normalized_tag == "html":
             self.has_html = True
@@ -51,4 +54,5 @@ class _FullTextEvidenceParser(HTMLParser):
             self.has_document_class = True
 
     def handle_data(self, data: str) -> None:
+        """Mengumpulkan teks HTML sesuai posisi dan state parser paper saat ini."""
         self.text_characters += len(data.strip())

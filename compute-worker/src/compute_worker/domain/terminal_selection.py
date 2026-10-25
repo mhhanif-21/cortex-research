@@ -24,12 +24,7 @@ class SelectionCommand:
 
 
 def parse_selection_command(raw: str, *, max_items: int = 10) -> SelectionCommand:
-    """Parse one bounded terminal command.
-
-    Numeric commands are one-based paper selections. ``change-category`` may
-    optionally include a category key; the owner script prompts when omitted.
-    Unknown or out-of-range input becomes ``invalid`` instead of raising.
-    """
+    """Mengurai perintah terminal berbatas untuk memilih satu kandidat paper."""
 
     normalized = raw.strip().lower()
     if normalized.isdecimal():
@@ -82,11 +77,7 @@ class TerminalSelectionSession:
         self._validate_batch(self.plan, self.output, self.translation)
 
     def select(self, one_based_index: int) -> TranslationBatchItem:
-        """Select one active paper and return its translation item.
-
-        Raises:
-            ValueError: If the selection is outside the active batch.
-        """
+        """Memilih satu paper aktif dan mengembalikan item terjemahan yang terikat identitasnya."""
 
         if not 1 <= one_based_index <= len(self.translation.items):
             raise ValueError(f"selection must be between 1 and {len(self.translation.items)}")

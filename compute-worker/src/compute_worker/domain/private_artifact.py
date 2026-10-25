@@ -1,8 +1,4 @@
-"""Private immutable artifact storage boundary.
-
-The domain exposes opaque references and integrity metadata only. Concrete
-storage adapters own the bytes, permissions, and persistence details.
-"""
+"""Boundary penyimpanan artefak privat immutable dengan referensi opak dan metadata integritas."""
 
 from __future__ import annotations
 

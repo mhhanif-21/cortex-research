@@ -21,11 +21,7 @@ async def insert_notification(
     created_at: datetime | None = None,
     notification_id: UUID | None = None,
 ) -> UUID:
-    """Menyisipkan satu notifikasi kanonik dan mengembalikan identifier barisnya.
-
-    Pemanggil menyediakan koneksi yang sudah berada di dalam transaksinya agar
-    semantik atomik setiap jalur notifikasi tetap sama.
-    """
+    """Menyisipkan satu notifikasi kanonik dan mengembalikan identifier barisnya."""
 
     row_id = notification_id or uuid4()
     created = created_at or datetime.now(timezone.utc)

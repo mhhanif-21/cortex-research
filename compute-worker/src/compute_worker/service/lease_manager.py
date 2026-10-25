@@ -1,6 +1,7 @@
 """Pengelola sewa pekerjaan dan loop eksekusi terbatas."""
 
 import logging
+import asyncio
 from datetime import datetime, timedelta, timezone
 import uuid
 from typing import Optional, Protocol
@@ -8,6 +9,8 @@ from typing import Optional, Protocol
 from compute_worker.repository.job_repository import WorkerJobRepository
 from compute_worker.domain.router import JobRouter, JobContext
 from compute_worker.domain.job import JobOutcome, JobExecutionResult
+from compute_worker.service.attempt_budget import SHUTDOWN_SECONDS, FINALIZATION_SECONDS, invocation_seconds, remaining_work_seconds
+from compute_worker.repository.job_retry_policy import get_attempt_timeout_minutes
 
 logger = logging.getLogger(__name__)
 
@@ -26,19 +29,19 @@ class LeaseManager:
         router: JobRouter,
         worker_id: str,
         report_notifier: Optional[ReportFailureNotifier] = None,
+        invocation_deadline: datetime | None = None,
     ):
+        """Mengikat repository, router, worker_id, report_notifier, invocation_deadline untuk operasi LeaseManager."""
         self.repository = repository
         self.router = router
         self.worker_id = worker_id
         self.report_notifier = report_notifier
+        self.invocation_deadline = invocation_deadline
 
     async def execute_bounded_loop(self, max_jobs: int = 5) -> int:
-        """
-        Runs a bounded execution loop to claim and process up to max_jobs jobs.
-        Returns the number of jobs processed.
-        We make it bounded to prevent unbound daemon loops and quota exhaustion.
-        """
+        """Memproses paling banyak max_jobs dalam invocation agar loop worker dan konsumsi kuota tetap berbatas."""
         processed_count = 0
+        invocation_end = self.invocation_deadline or datetime.now(timezone.utc) + timedelta(seconds=invocation_seconds())
         
         # 1. Reclaim any expired leases first (housekeeping)
         try:
@@ -56,6 +59,10 @@ class LeaseManager:
             job = None
             try:
                 now = datetime.now(timezone.utc)
+                required_seconds = get_attempt_timeout_minutes() * 60 + SHUTDOWN_SECONDS
+                if (invocation_end - now).total_seconds() < required_seconds:
+                    logger.info("Invocation budget exhausted before claim")
+                    break
                 job = await self.repository.claim_next(self.worker_id, now)
                 
                 if not job:
@@ -67,11 +74,15 @@ class LeaseManager:
                 context = JobContext(
                     worker_id=self.worker_id,
                     correlation_id=job.correlation_id or uuid.uuid4(),
-                    deadline=now + timedelta(minutes=30),
+                    deadline=job.lease_expires_at,
                 )
 
                 # Eksekusi job via router dengan context
-                result = await self.router.route_and_handle(job, context)
+                try:
+                    async with asyncio.timeout(remaining_work_seconds(context)):
+                        result = await self.router.route_and_handle(job, context)
+                except TimeoutError:
+                    result = JobExecutionResult.retryable_failure("DEADLINE_EXCEEDED")
                 
                 # Mark as complete (atomically records completion, safe failure_code and events)
                 if isinstance(result, JobExecutionResult):
@@ -81,7 +92,7 @@ class LeaseManager:
                     outcome = result
                     error_reason = "Handler returned FAILED outcome" if outcome == JobOutcome.FAILED else None
 
-                await self.repository.complete_atomically(job, outcome, error_reason)
+                completed = await self._complete(job, outcome, error_reason)
                 logger.info(
                     "Job execution outcome recorded",
                     extra={
@@ -93,11 +104,15 @@ class LeaseManager:
                         "correlation_id": str(job.correlation_id),
                     },
                 )
-                if outcome == JobOutcome.FAILED:
+                if completed and outcome == JobOutcome.FAILED:
                     await self._notify_report_failure(job)
                 
                 processed_count += 1
                 
+            except asyncio.CancelledError:
+                if job:
+                    await asyncio.shield(self._complete(job, JobOutcome.RETRYABLE, "WORKER_CANCELLED"))
+                raise
             except Exception:
                 logger.error(
                     "Exception during bounded loop execution",
@@ -108,12 +123,13 @@ class LeaseManager:
                 )
                 if job:
                     try:
-                        await self.repository.complete_atomically(
+                        completed = await self._complete(
                             job,
                             JobOutcome.FAILED,
                             "worker_exception",
                         )
-                        await self._notify_report_failure(job)
+                        if completed:
+                            await self._notify_report_failure(job)
                         processed_count += 1
                     except Exception:
                         logger.critical(
@@ -126,6 +142,16 @@ class LeaseManager:
                 # We could continue or break on unexpected error. We continue to try the next job.
 
         return processed_count
+
+    async def _complete(self, job, outcome, error_reason) -> bool:
+        """Membatasi penulisan hasil pada cadangan finalisasi dan sisa lease yang sah."""
+        remaining = (job.lease_expires_at - datetime.now(timezone.utc)).total_seconds()
+        if remaining <= 0:
+            return False
+        return await asyncio.wait_for(
+            self.repository.complete_atomically(job, outcome, error_reason),
+            timeout=min(FINALIZATION_SECONDS, remaining),
+        )
 
     async def _notify_report_failure(self, job) -> None:
         """Notify only report jobs and isolate notification failures after commit."""

@@ -53,11 +53,7 @@ class FindingCategory(str, enum.Enum):
 
 @dataclass(frozen=True)
 class QualityGateContext:
-    """Trusted manifests and run facts used by deterministic checks.
-
-    The LLM candidate cannot authorize its own evidence, figures, or links.
-    Those values must be supplied by the upstream extraction and Core layers.
-    """
+    """Manifest dan fakta runtime terpercaya untuk memeriksa evidence, visual dan tautan keluaran model."""
 
     evidence_by_id: Mapping[str, EvidenceReference] = field(default_factory=dict)
     authorized_figure_ids: frozenset[str] = frozenset()

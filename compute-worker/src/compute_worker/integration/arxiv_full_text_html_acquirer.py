@@ -42,6 +42,7 @@ class ArxivFullTextHtmlAcquirer:
         opener: Callable[..., object] | None = None,
         user_agent: str = "cortex-research/2.0 (+report-source-acquisition)",
     ) -> None:
+        """Mengikat timeout_seconds, max_bytes, max_redirects, opener, user_agent untuk operasi ArxivFullTextHtmlAcquirer."""
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
         if max_bytes < 1024:
@@ -62,6 +63,7 @@ class ArxivFullTextHtmlAcquirer:
         return await asyncio.to_thread(self._acquire_sync, normalized_identifier)
 
     def _acquire_sync(self, paper_identifier: str) -> AcquiredHtmlSource:
+        """Mengambil sumber arXiv secara sinkron dengan batas ukuran, timeout dan redirect."""
         attempts: list[HtmlAcquisitionAttempt] = []
         for source_mode in ("native_arxiv_html", "ar5iv_html"):
             requested_url = self._source_url(source_mode, paper_identifier)
@@ -90,6 +92,7 @@ class ArxivFullTextHtmlAcquirer:
         paper_identifier: str,
         requested_url: str,
     ) -> AcquiredHtmlSource:
+        """Mengambil HTML dari satu URL sumber arXiv dan memvalidasi responsnya."""
         current_url = requested_url
         redirects = 0
 
@@ -178,6 +181,7 @@ class ArxivFullTextHtmlAcquirer:
         paper_identifier: str,
         redirects: int,
     ) -> str:
+        """Memvalidasi tujuan redirect berikutnya sebelum mengakses sumber arXiv."""
         if redirects >= self._max_redirects:
             raise _SourceAcquisitionFailure("redirect_limit_exceeded")
         if not location:
@@ -200,6 +204,7 @@ class ArxivFullTextHtmlAcquirer:
         source_mode: SourceMode,
         paper_identifier: str,
     ) -> None:
+        """Menolak URL sumber di luar skema, host dan pola path arXiv yang diizinkan."""
         parsed = urlsplit(url)
         host = (parsed.hostname or "").lower()
         allowed_hosts = _NATIVE_HOSTS if source_mode == "native_arxiv_html" else _AR5IV_HOSTS
@@ -220,6 +225,7 @@ class ArxivFullTextHtmlAcquirer:
             raise _SourceAcquisitionFailure("unexpected_paper_identity")
 
     def _validated_content_type(self, headers: object | None) -> str:
+        """Memastikan tipe konten respons cocok untuk akuisisi HTML paper."""
         value = self._header_value(headers, "Content-Type")
         content_type = value.split(";", maxsplit=1)[0].strip().lower()
         if content_type not in _HTML_CONTENT_TYPES:
@@ -227,6 +233,7 @@ class ArxivFullTextHtmlAcquirer:
         return content_type
 
     def _read_bounded(self, response: object) -> bytes:
+        """Membaca respons sumber sampai batas byte dan menolak payload berukuran berlebihan."""
         headers = getattr(response, "headers", None)
         content_length = self._header_value(headers, "Content-Length")
         if content_length:
@@ -256,6 +263,7 @@ class ArxivFullTextHtmlAcquirer:
         return b"".join(chunks)
 
     def _decode_html(self, payload: bytes, headers: object | None) -> str:
+        """Mendekode byte HTML berdasarkan charset respons dengan penanganan kegagalan yang eksplisit."""
         content_type = self._header_value(headers, "Content-Type")
         match = re.search(r"charset=([A-Za-z0-9._-]+)", content_type, flags=re.IGNORECASE)
         charset = match.group(1) if match else "utf-8"
@@ -266,6 +274,7 @@ class ArxivFullTextHtmlAcquirer:
 
     @staticmethod
     def _validate_full_text_html(html: str) -> None:
+        """Memastikan dokumen HTML berisi bukti teks lengkap paper yang diperlukan."""
         parser = _FullTextEvidenceParser()
         try:
             parser.feed(html)
@@ -282,16 +291,19 @@ class ArxivFullTextHtmlAcquirer:
 
     @staticmethod
     def _location_from_headers(headers: object | None) -> str:
+        """Mengambil header lokasi redirect dari respons akuisisi HTML."""
         return ArxivFullTextHtmlAcquirer._header_value(headers, "Location")
 
     @staticmethod
     def _header_value(headers: object | None, name: str) -> str:
+        """Membaca nilai header respons tanpa bergantung pada kapitalisasi namanya."""
         get = getattr(headers, "get", None)
         value = get(name, "") if callable(get) else ""
         return str(value or "").strip()
 
     @staticmethod
     def _normalize_identifier(paper_identifier: str) -> str:
+        """Menormalisasi referensi arXiv ke identitas paper dan revisi yang didukung."""
         candidate = paper_identifier.strip()
         match = _IDENTIFIER_PATTERN.fullmatch(candidate)
         if match is None:
@@ -300,6 +312,7 @@ class ArxivFullTextHtmlAcquirer:
 
     @staticmethod
     def _source_url(source_mode: SourceMode, paper_identifier: str) -> str:
+        """Membangun URL sumber resmi arXiv dari identitas paper yang sudah tervalidasi."""
         host = "arxiv.org" if source_mode == "native_arxiv_html" else "ar5iv.labs.arxiv.org"
         encoded_identifier = quote(paper_identifier, safe="./")
         return f"https://{host}/html/{encoded_identifier}"

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from compute_worker.service.bounded_execution import run_blocking
+
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -32,6 +34,7 @@ class PersonalizationTrainingJobHandler(JobHandler):
         storage_factory: Callable[[], Any] | None = None,
         trainer: PersonalizationTrainer | None = None,
     ) -> None:
+        """Mengikat pool_provider, storage_factory, trainer untuk operasi PersonalizationTrainingJobHandler."""
         self._pool_provider = pool_provider
         self._storage_factory = storage_factory or SupabasePrivateModelArtifactStorage.from_environment
         self._trainer = trainer or PersonalizationTrainer()
@@ -53,7 +56,7 @@ class PersonalizationTrainingJobHandler(JobHandler):
         except Exception:
             return JobExecutionResult.retryable_failure("training_dataset_failed", "dataset build failed")
         try:
-            candidate = self._trainer.train(dataset)
+            candidate = await run_blocking(self._trainer.train, dataset)
             object_key = training_object_key(
                 tenant_id=job.tenant_id, user_id=job.user_id, artifact_hash=candidate.artifact_hash
             )
@@ -79,6 +82,7 @@ class PersonalizationTrainingJobHandler(JobHandler):
         )
 
     async def _build_dataset(self, *, job: Job, repository: AsyncpgPersonalizationTrainingRepository):
+        """Menyusun dataset personalisasi melalui builder pada boundary blocking berbatas."""
         return await PersonalizationDatasetBuilder(repository).build(job)
 
     async def _skip(
@@ -89,6 +93,7 @@ class PersonalizationTrainingJobHandler(JobHandler):
         repository: AsyncpgPersonalizationTrainingRepository,
         reason: str,
     ) -> JobExecutionResult:
+        """Mencatat pelatihan yang dilewati beserta alasan dan metrik yang aman."""
         try:
             await repository.record_skip(job=job, reason=reason, correlation_id=context.correlation_id)
             await repository.schedule_next_cycle(job=job, correlation_id=context.correlation_id)

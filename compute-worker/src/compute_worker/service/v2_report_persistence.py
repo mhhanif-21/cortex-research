@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import datetime, timezone
 from typing import Protocol
 
@@ -38,6 +40,7 @@ class V2ArtifactWriter:
         report_notifier: V2ReportCompletionNotifier | None = None,
         asset_store: PrivateReportAssetStore | None = None,
     ) -> None:
+        """Mengikat repository, worker_id, report_notifier, asset_store untuk operasi V2ArtifactWriter."""
         if not worker_id.strip():
             raise ValueError("worker_id is required")
         self._repository = repository
@@ -59,17 +62,20 @@ class V2ArtifactWriter:
             raise V2ArtifactValidationError("publication scope does not match job")
         publication.validate()
         assets = publication.private_assets()
-        if assets:
-            if self._asset_store is None:
-                raise V2ArtifactValidationError("private report asset store is required")
-            await self._asset_store.put_assets(assets)
         try:
+            if assets:
+                if self._asset_store is None:
+                    raise V2ArtifactValidationError("private report asset store is required")
+                await self._asset_store.put_assets(assets)
             outcome = await self._repository.persist_success(
                 publication, job, self._worker_id, now or datetime.now(timezone.utc)
             )
-        except Exception:
+        except BaseException:
             if assets and self._asset_store is not None:
-                await self._asset_store.delete_assets(assets)
+                try:
+                    await asyncio.shield(asyncio.wait_for(self._cleanup_assets(assets), timeout=10))
+                except Exception:
+                    logging.getLogger(__name__).warning("Private asset cleanup deferred", extra={"job_id": str(job.id)})
             raise
         if outcome == JobOutcome.SUCCEEDED and self._report_notifier:
             try:
@@ -84,6 +90,12 @@ class V2ArtifactWriter:
                     extra={"job_id": str(job.id)},
                 )
         return outcome
+
+    async def _cleanup_assets(self, assets) -> None:
+        """Membersihkan upload attempt ini sesudah memastikan tidak ada manifest committed."""
+        uncommitted = await self._repository.uncommitted_assets(assets)
+        if uncommitted:
+            await self._asset_store.delete_assets(uncommitted)
 
 
 __all__ = [

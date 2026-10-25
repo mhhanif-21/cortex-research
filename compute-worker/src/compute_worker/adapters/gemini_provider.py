@@ -34,6 +34,7 @@ RETRYABLE_HTTP_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 
 
 def _safe_endpoint(model: str) -> str:
+    """Memvalidasi endpoint Gemini agar memakai HTTPS dan host yang diizinkan."""
     endpoint = f"https://{GEMINI_HOST}/v1beta/models/{model}:generateContent"
     parsed = urlparse(endpoint)
     if parsed.scheme != "https" or parsed.hostname != GEMINI_HOST:
@@ -53,6 +54,7 @@ class GeminiAdapter(ReportGenerationPort):
         client_factory: Optional[Callable[..., httpx.AsyncClient]] = None,
         sleep: Callable[[float], Any] = asyncio.sleep,
     ) -> None:
+        """Mengikat api_key, model, timeout_seconds, client_factory, sleep untuk operasi GeminiAdapter."""
         self._api_key = api_key or os.getenv("GEMINI_API_KEY", "").strip()
         self._model = model or os.getenv("GEMINI_MODEL", DEFAULT_MODEL).strip()
         self._timeout = timeout_seconds

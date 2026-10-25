@@ -46,6 +46,7 @@ class _ReportStateGraphCheckpointMixin:
         source: Optional[ReportSourceBundle],
         source_ref: Optional[str],
     ) -> None:
+        """Menyimpan state graph pada checkpoint setelah tahap yang berhasil selesai."""
         if self._checkpoint_recorder is None:
             return
         next_nodes = {
@@ -123,6 +124,7 @@ class _ReportStateGraphCheckpointMixin:
         input_hash: str,
         output_hash: str,
     ) -> tuple[str, str]:
+        """Menyimpan artefak tahap yang dirujuk checkpoint sebelum pointer diperbarui."""
         if self._private_artifact_store is None:
             raise RuntimeError("private artifact store is unavailable for checkpoint persistence")
 
@@ -166,6 +168,7 @@ class _ReportStateGraphCheckpointMixin:
         finding_codes: Sequence[str],
         evidence_refs: Sequence[str],
     ) -> None:
+        """Mencatat hasil validasi tahap pada state graph untuk lineage dan quality gate."""
         if self._validation_recorder is not None:
             self._validation_recorder(
                 call_id,
@@ -181,6 +184,7 @@ class _ReportStateGraphCheckpointMixin:
         latency_ms: Optional[int] = None, validation_status: str = ValidationStatus.NOT_RUN.value,
         validation_finding_codes: Sequence[str] = (), evidence_refs: Sequence[str] = (), retry_number: int = 0,
     ) -> None:
+        """Menambahkan event transisi tahap pada histori run laporan."""
         events.append(
             StateEvent(
                 state=state, prompt_id=prompt.prompt_id, prompt_version=prompt.prompt_version,
@@ -198,6 +202,7 @@ class _ReportStateGraphCheckpointMixin:
     def _failed(
         call_count: int, events: list[StateEvent], failure: tuple[str, str]
     ) -> ReportGraphResult:
+        """Membentuk hasil graph gagal dengan state, budget dan lineage terakhir."""
         code, reason = failure
         retryable = {"TIMEOUT", "RATE_LIMITED", "UPSTREAM_5XX", "DEADLINE_EXCEEDED"}
         return ReportGraphResult(

@@ -27,6 +27,8 @@ async def setup_job(
     tenant_id = tenant_id or uuid.uuid4()
     user_id = user_id or uuid.uuid4()
     now = datetime.now(timezone.utc)
+    if status == "running" and lease_expires_at is None:
+        lease_expires_at = now + timedelta(minutes=35)
     
     async with pool.acquire() as conn:
         await conn.execute("""
@@ -34,6 +36,8 @@ async def setup_job(
             (job_id, tenant_id, user_id, job_type, business_key, status, next_attempt_at, lease_expires_at, priority, created_at, updated_at, version, attempt_count)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $9, 1, $10)
         """, job_id, tenant_id, user_id, job_type, business_key, status, next_attempt_at, lease_expires_at, now, attempt_count)
+        if status == "running":
+            await conn.execute("UPDATE job_queue SET lease_owner='fixture-owner' WHERE job_id=$1", job_id)
         if attempt_count:
             started_at = attempt_started_at or now
             for attempt_number in range(1, attempt_count + 1):
@@ -107,11 +111,11 @@ async def test_concurrent_claim_does_not_duplicate(repo, db_pool):
 async def test_heartbeat_renews_owned_lease(repo, db_pool):
     """TC-003: heartbeat renews owned lease"""
     now = datetime.now(timezone.utc)
-    # Expiring in the past initially
-    job_id = await setup_job(db_pool, status='running', lease_expires_at=now - timedelta(minutes=1))
+    job_id = await setup_job(db_pool)
+    job = await repo.claim_next("worker-1", now)
     
     until = now + timedelta(minutes=35)
-    await repo.renew_lease(job_id, until)
+    assert await repo.renew_lease(job, until)
     
     async with db_pool.acquire() as conn:
         row = await conn.fetchrow("SELECT heartbeat_at, lease_expires_at FROM job_queue WHERE job_id = $1", job_id)

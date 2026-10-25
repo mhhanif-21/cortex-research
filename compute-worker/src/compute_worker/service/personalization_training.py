@@ -1,9 +1,4 @@
-"""Pembentuk dataset dan pelatih model personalisasi berbasis data sistem.
-
-Modul ini mengubah baris training_examples yang tervalidasi menjadi snapshot
-kronologis, melatih regresi ridge deterministik, mengekspor ONNX, dan menghitung
-metrik evaluasi dari partisi evaluasi nyata tanpa angka yang dilaporkan sendiri.
-"""
+"""Pembentuk dataset dan pelatih model personalisasi berbasis data sistem."""
 
 from __future__ import annotations
 
@@ -51,6 +46,7 @@ class InsufficientPersonalizationData(PersonalizationTrainingError):
     """Menandai siklus latih yang dilewati karena data tidak layak secara tipikal."""
 
     def __init__(self, reason: str) -> None:
+        """Menetapkan pesan dan metadata kegagalan InsufficientPersonalizationData dari parameter konstruktor."""
         super().__init__(reason)
         self.reason = reason
 
@@ -59,6 +55,7 @@ class PersonalizationDatasetBuilder:
     """Membangun snapshot latih/evaluasi deterministik dari repositori sistem."""
 
     def __init__(self, repository: Any) -> None:
+        """Mengikat repository untuk operasi PersonalizationDatasetBuilder."""
         self._repository = repository
 
     async def build(self, job: Job, *, cutoff_at: datetime | None = None) -> PersonalizationDataset:
@@ -100,6 +97,7 @@ class PersonalizationDatasetBuilder:
 
     @staticmethod
     def _validate_rows(records: Sequence[Mapping[str, Any]]) -> tuple[list[TrainingExampleRow], dict[str, int]]:
+        """Memvalidasi label, waktu dan embedding sebelum membentuk dataset pelatihan."""
         rows: list[TrainingExampleRow] = []
         findings: dict[str, int] = {}
         for record in records:
@@ -172,7 +170,10 @@ class PersonalizationTrainer:
     def predict(self, payload: bytes, rows: Sequence[TrainingExampleRow]) -> tuple[float, ...]:
         """Menjalankan artefak ONNX atas vektor fitur evaluasi tanpa jaringan."""
 
-        session = ort.InferenceSession(payload, providers=["CPUExecutionProvider"])
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        session = ort.InferenceSession(payload, sess_options=options, providers=["CPUExecutionProvider"])
         input_name = session.get_inputs()[0].name
         matrix = np.asarray([row.vector for row in rows], dtype=np.float32)
         if matrix.ndim != 2 or matrix.shape[1] != SELF_HOSTED_EMBEDDING_DIMENSION:
@@ -188,6 +189,7 @@ class PersonalizationTrainer:
 
     @staticmethod
     def _export_onnx(rows: Sequence[TrainingExampleRow]) -> bytes:
+        """Mengekspor koefisien model terlatih menjadi graph ONNX yang dapat diinferensikan."""
         dimension = SELF_HOSTED_EMBEDDING_DIMENSION
         features = np.asarray([row.vector for row in rows], dtype=np.float64)
         targets = np.asarray([row.interest_score for row in rows], dtype=np.float64)

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import asyncio
+import logging
 import os
 import time
 from collections.abc import Callable
@@ -22,6 +24,7 @@ from compute_worker.service.gemini_stage_fallback import (
     DEFAULT_MAX_INPUT_CHARACTERS,
     DEFAULT_PROVIDER_REQUEST_CAP,
     GeminiStageFallbackClient,
+    GeminiStageCancelledError,
     GeminiStageTransport,
     ProviderRequestBudget,
     StageInvocationResult,
@@ -60,6 +63,7 @@ INACTIVITY_STAGE_ROUTE_KEYS: dict[PipelineStage, str] = {
     "inactivity_final_selection": "inactivity.final_selection"
 }
 _CURRENT_JOB_ID: ContextVar[UUID | None] = ContextVar("f134_model_route_job_id", default=None)
+CANCELLATION_LEDGER_TIMEOUT_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,7 @@ class AsyncpgModelRouteResolver:
     """Load complete persisted route tables with a bounded per-owner cache."""
 
     def __init__(self, pool: Any, *, ttl_seconds: float = 30.0) -> None:
+        """Mengikat pool, ttl_seconds untuk operasi AsyncpgModelRouteResolver."""
         if ttl_seconds <= 0:
             raise ValueError("model route cache TTL must be positive")
         self._pool = pool
@@ -111,6 +116,7 @@ class AsyncpgLlmRouteLedger:
     """Append redacted attempt and quota metadata after each logical call."""
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgLlmRouteLedger."""
         self._pool = pool
 
     async def record_attempts(
@@ -163,6 +169,7 @@ class GeminiRouteRouter:
         budget: ProviderRequestBudget,
         max_input_characters: int = DEFAULT_MAX_INPUT_CHARACTERS,
     ) -> None:
+        """Mengikat resolver, ledger, transport, api_key, live_approved, budget, max_input_characters untuk operasi GeminiRouteRouter."""
         self._resolver = resolver
         self._ledger = ledger
         self._transport = transport
@@ -260,10 +267,17 @@ class GeminiRouteRouter:
             raise RuntimeError("logical job binding is unavailable")
         try:
             result = await delegate.invoke(stage=stage, request_payload=request_payload, validator=validator)
-        except Exception as error:
-            await self._ledger.record_attempts(
-                job=job, snapshot=snapshot, attempts=tuple(getattr(error, "attempts", ()))
-            )
+        except (Exception, GeminiStageCancelledError) as error:
+            if isinstance(error, GeminiStageCancelledError):
+                try:
+                    async with asyncio.timeout(CANCELLATION_LEDGER_TIMEOUT_SECONDS):
+                        await self._ledger.record_attempts(job=job, snapshot=snapshot, attempts=error.attempts)
+                except Exception:
+                    logging.getLogger(__name__).warning("Cancelled provider attempt ledger could not be recorded")
+            else:
+                await self._ledger.record_attempts(
+                    job=job, snapshot=snapshot, attempts=tuple(getattr(error, "attempts", ()))
+                )
             raise
         await self._ledger.record_attempts(job=job, snapshot=snapshot, attempts=result.attempts)
         return result
@@ -286,6 +300,7 @@ def gemini_live_approved() -> bool:
 
 
 def _validated_models(value: object) -> tuple[str, str, str, str]:
+    """Memvalidasi urutan model terhadap allowlist route Gemini yang didukung."""
     decoded = json.loads(value) if isinstance(value, str) else value
     if not isinstance(decoded, list) or len(decoded) != 4 or set(decoded) != set(GEMINI_MODEL_IDS):
         raise RuntimeError("persisted model route violates the F134 allowlist")

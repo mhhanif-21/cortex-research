@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 from dataclasses import replace
-from io import BytesIO
-from urllib.request import Request, build_opener
 from uuid import UUID
 
 from compute_worker.domain.digests import sha256_bytes
@@ -26,7 +23,8 @@ from compute_worker.integration.arxiv_pdf_visual_extractor import (
     PdfFigureExtractor,
     PdfVisualError,
 )
-from compute_worker.integration.v2_asset_materializer import ControlledAssetMaterializer
+from compute_worker.integration.controlled_image_fetch import ControlledImageFetcher
+from compute_worker.service.bounded_execution import run_blocking
 from compute_worker.service.html_paper_normalizer import (
     HtmlPaperNormalizer,
     NormalizedPaper,
@@ -55,10 +53,11 @@ class AsyncpgV2NormalizedPaperLoader:
         pdf_acquirer: ArxivPdfAcquirer | None = None,
         pdf_figure_extractor: PdfFigureExtractor | None = None,
         normalizer: HtmlPaperNormalizer | None = None,
-        asset_materializer: ControlledAssetMaterializer | None = None,
+        image_fetcher: ControlledImageFetcher | None = None,
     ) -> None:
+        """Mengikat pool, acquirer, pdf_acquirer, pdf_figure_extractor, normalizer, image_fetcher untuk operasi AsyncpgV2NormalizedPaperLoader."""
         self._pool = pool
-        self._asset_materializer = asset_materializer
+        self._image_fetcher = image_fetcher or ControlledImageFetcher()
         self._acquirer = acquirer or ArxivFullTextHtmlAcquirer(
             timeout_seconds=float(os.getenv("REPORT_SOURCE_TIMEOUT_SECONDS", "20")),
             max_bytes=int(os.getenv("REPORT_SOURCE_MAX_BYTES", str(8 * 1024 * 1024))),
@@ -75,29 +74,36 @@ class AsyncpgV2NormalizedPaperLoader:
     async def load(self, job: Job) -> tuple[NormalizedPaper, dict[str, str]]:
         """Memuat paper ternormalisasi beserta aset terkontrol untuk job laporan v2."""
         paper_id = require_report_paper_id(job.business_key)
+        from contracts.report_formats import pipeline_version_from_business_key
+
+        pipeline_version = pipeline_version_from_business_key(job.business_key)
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
-                SELECT id, tenant_id, user_id, arxiv_id, source_revision, status
-                FROM papers
-                WHERE id = $1 AND tenant_id = $2 AND user_id = $3
+                SELECT p.id, p.tenant_id, p.user_id, p.arxiv_id, p.source_revision, p.status,
+                       EXISTS(SELECT 1 FROM reports r WHERE r.paper_id=p.id
+                         AND r.tenant_id=p.tenant_id AND r.user_id=p.user_id
+                         AND r.pipeline_version=$4 AND r.deleted_at IS NULL
+                         AND r.status='report_ready') AS format_committed
+                FROM papers p
+                WHERE p.id = $1 AND p.tenant_id = $2 AND p.user_id = $3
                 """,
                 paper_id,
                 job.tenant_id,
                 job.user_id,
+                pipeline_version,
             )
         if row is None:
             raise V2SourceStateError("paper is missing or outside the job scope")
-        # Paper yang sudah report_ready menandakan job duplikat; ini terminal
-        # agar tidak ada retry berkala yang tak pernah bisa berhasil.
-        if str(row["status"]).casefold() == "report_ready":
-            raise V2ReportAlreadyCommittedError("paper already has a committed report")
-        if str(row["status"]).casefold() != "processing":
-            raise V2SourceStateError("paper is not in processing state")
+        # Status paper mencakup semua format; hanya format job yang sudah tersimpan ditolak.
+        if row["format_committed"]:
+            raise V2ReportAlreadyCommittedError("paper already has a committed report for this format")
+        if str(row["status"]).casefold() not in {"processing", "report_ready"}:
+            raise V2SourceStateError("paper is not eligible for report generation")
 
         identifier = _source_identifier(row["arxiv_id"], row["source_revision"])
         acquired = await self._acquirer.acquire(identifier)
-        normalized = self._normalizer.normalize(acquired)
+        normalized = await run_blocking(self._normalizer.normalize, acquired)
         if normalized.paper_identifier != identifier:
             raise V2SourceStateError("normalized source identity does not match the queued paper")
         has_html_figures = any(
@@ -134,6 +140,8 @@ class AsyncpgV2NormalizedPaperLoader:
 
         report_id = report_id_for_job(job.id) if job is not None else None
         updated_visuals = []
+        asset_bytes = 0
+        asset_count = 0
         for visual in normalized.visual_manifest:
             if visual.kind != "figure":
                 updated_visuals.append(visual)
@@ -142,25 +150,18 @@ class AsyncpgV2NormalizedPaperLoader:
                 (a.asset_url for a in visual.assets if a.status == "approved" and a.asset_url),
                 None,
             )
-            if not asset_url:
+            if not asset_url or asset_count >= 24 or asset_bytes >= 16 * 1024 * 1024:
                 continue
             try:
-                payload, content_type = await asyncio.to_thread(self._fetch_html_asset, asset_url)
-                try:
-                    from PIL import Image
-
-                    img = Image.open(BytesIO(payload))
-                    if img.mode in ("RGBA", "LA", "P"):
-                        img = img.convert("RGB")
-                    elif img.mode not in ("RGB", "L"):
-                        img = img.convert("RGB")
-                    buf = BytesIO()
-                    img.save(buf, format="JPEG", quality=90)
-                    jpeg_payload = buf.getvalue()
-                except Exception:
-                    jpeg_payload = payload
+                jpeg_payload, _content_type = await run_blocking(
+                    self._image_fetcher.fetch, asset_url, normalized.source_url
+                )
+                asset_bytes += len(jpeg_payload)
+                if asset_bytes > 16 * 1024 * 1024:
+                    continue
+                asset_count += 1
                 asset_hash = sha256_bytes(jpeg_payload)
-                asset_id = str(asset_id_for_visual(report_id, visual.visual_id, asset_hash)) if report_id else None
+                asset_id = str(asset_id_for_visual(report_id, visual.visual_id, asset_hash, attempt_number=job.attempt_count)) if report_id else None
                 updated_visuals.append(
                     replace(
                         visual,
@@ -178,17 +179,6 @@ class AsyncpgV2NormalizedPaperLoader:
             visual_manifest=tuple(updated_visuals),
             all_visuals=tuple(updated_visuals),
         )
-
-    def _fetch_html_asset(self, url: str) -> tuple[bytes, str]:
-        req = Request(
-            url,
-            headers={"User-Agent": "CortexResearch/2.0", "Accept": "image/*"},
-            method="GET",
-        )
-        with build_opener().open(req, timeout=15.0) as resp:
-            data = resp.read()
-            ctype = resp.headers.get("Content-Type", "image/png").split(";")[0].strip()
-            return data, ctype
 
     async def _attach_original_pdf_visuals(
         self,
@@ -210,7 +200,7 @@ class AsyncpgV2NormalizedPaperLoader:
                 pdf_visual_limitations=("original_pdf_unavailable",),
             )
 
-        extraction = self._pdf_figure_extractor.extract(source)
+        extraction = await run_blocking(self._pdf_figure_extractor.extract, source)
         tables = tuple(visual for visual in normalized.visual_manifest if visual.kind == "table")
         source_section_id = normalized.reportable_outline[0].section_id
         report_id = report_id_for_job(job.id) if job is not None else None
@@ -219,7 +209,7 @@ class AsyncpgV2NormalizedPaperLoader:
         findings = extraction.findings + (("unsupported_pdf_visual_mime",) if rejected_count else ())
         status = "partial" if rejected_count and extraction.status == "complete" else extraction.status
         pdf_visuals = tuple(
-            _pdf_visual_record(figure, source_section_id, len(tables) + index, report_id)
+            _pdf_visual_record(figure, source_section_id, len(tables) + index, report_id, job.attempt_count if job else 0)
             for index, figure in enumerate(deliverable, start=1)
         )
         return replace(
@@ -253,6 +243,7 @@ def _pdf_visual_record(
     source_section_id: str,
     source_order: int,
     report_id=None,
+    attempt_number=0,
 ) -> VisualRecord:
     """Mengekspos hanya provenans PDF milik alat; pengiriman byte dimiliki T13."""
 
@@ -271,6 +262,6 @@ def _pdf_visual_record(
         asset_hash=figure.asset_hash,
         mime_type=figure.mime_type,
         asset_status="pending_durable_delivery",
-        asset_id=(str(asset_id_for_visual(report_id, figure.figure_id, figure.asset_hash)) if report_id else None),
+        asset_id=(str(asset_id_for_visual(report_id, figure.figure_id, figure.asset_hash, attempt_number=attempt_number)) if report_id else None),
         asset_payload=figure.payload,
     )

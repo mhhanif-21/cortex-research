@@ -1,8 +1,4 @@
-"""Pemeriksaan angka deterministik pengganti prompt verifikasi Format 07.
-
-Modul ini memastikan setiap angka keluaran berasal dari PAPER_TEXT tanpa
-memanggil LLM, termasuk toleransi pemisah ribuan LaTeX dan biasa.
-"""
+"""Pemeriksaan angka deterministik pengganti prompt verifikasi Format 07."""
 
 from __future__ import annotations
 

@@ -31,6 +31,7 @@ class InactivityGenerationJobHandler(JobHandler):
         scorer_factory: Callable[[object], object] | None = None,
         transport_factory: Callable[[], object] | None = None,
     ) -> None:
+        """Mengikat pool_provider, selector_factory, scorer_factory, transport_factory untuk operasi InactivityGenerationJobHandler."""
         self._pool_provider = pool_provider
         self._selector_factory = selector_factory
         self._scorer_factory = scorer_factory
@@ -70,6 +71,7 @@ class InactivityGenerationJobHandler(JobHandler):
             return JobOutcome.RETRYABLE
 
     async def _schedule_next_inactivity(self, job: Job) -> None:
+        """Mengantre jadwal inactivity berikutnya berdasarkan tanggal dan zona waktu akun."""
         pool = await self._pool_provider()
         async with pool.acquire() as conn:
             settings_row = await conn.fetchrow(
@@ -99,6 +101,7 @@ class InactivityGenerationJobHandler(JobHandler):
             )
 
     async def _components(self) -> tuple[AsyncpgInactivityRepository, InactivityGenerationService, GeminiRouteRouter]:
+        """Mengambil atau menyusun dependensi handler yang dipakai oleh satu eksekusi job."""
         if self._service is None or self._repository is None or self._router is None:
             pool = await self._pool_provider()
             router = build_gemini_route_router(

@@ -19,31 +19,7 @@ from compute_worker.domain.report_run_types import (
 
 @dataclass
 class ReportRun:
-    """
-    Entity utama yang merepresentasikan satu attempt generasi laporan.
-
-    Satu `report_run` adalah unit outcome atomik (BIZ-006):
-    - Harus menghasilkan laporan Markdown Indonesia DAN signal JSON
-    - Keduanya dipersist bersama dalam satu transaksi atomik 
-    - Jika salah satu gagal/tidak valid, seluruh run belum berhasil
-
-    Satu run boleh terdiri dari banyak LLM call (plan, extract, filter,
-    write, evaluate, repair, signal) tapi dibatasi max 30 call total.
-
-    Fields:
-        run_id: UUID unik untuk run ini.
-        job_id: UUID job di job_queue yang memiliki run ini.
-        tenant_id: Scope tenant untuk isolasi data.
-        user_id: User yang memiliki run ini.
-        paper_revision_id: "arxiv:{id}{revision}" — business key paper.
-        status: Lifecycle status saat ini.
-        attempt: Nomor attempt (dimulai dari 1). Mirror dari job.attempt_count.
-        budget: Budget LLM call untuk attempt ini.
-        created_at: Waktu run ini dibuat.
-        updated_at: Waktu terakhir state berubah.
-        parent_run_id: UUID run sebelumnya jika ini adalah re-drive (AID-002).
-                             None untuk run pertama.
-    """
+    """Entity utama yang merepresentasikan satu attempt generasi laporan."""
 
     run_id: UUID
     job_id: UUID
@@ -71,19 +47,7 @@ class ReportRun:
         started_at: datetime,
         parent_run_id: Optional[UUID] = None,
     ) -> "ReportRun":
-        """
-        Buat ReportRun baru dalam status ACTIVE dengan budget penuh.
-
-        Args:
-            run_id: UUID unik run baru ini.
-            job_id: UUID job yang memicu run ini.
-            tenant_id: Scope tenant.
-            user_id: Owner run.
-            paper_revision_id: Canonical ID paper (format: "arxiv:{id}{rev}").
-            attempt: Nomor attempt, dimulai dari 1.
-            started_at: Waktu attempt dimulai; dipakai menghitung deadline.
-            parent_run_id: UUID run sebelumnya untuk re-drive audit (opsional).
-        """
+        """Membentuk run laporan baru berstatus ACTIVE dengan scope dan budget awal yang lengkap."""
         budget = ReportBudget.create(started_at=started_at)
         return cls(
             run_id=run_id,
@@ -102,41 +66,13 @@ class ReportRun:
     # Budget operations
 
     def consume_llm_call(self, now: Optional[datetime] = None) -> "ReportRun":
-        """
-        Catat satu LLM call aktual dan kembalikan run baru dengan budget diperbarui.
-
-        Orchestrator memanggil ini sebelum setiap LLM call untuk memastikan
-        budget tidak dilampaui. Jika budget habis, BudgetExhaustedError dilempar
-        dan orchestrator harus menandai run sebagai FAILED_QUOTA.
-
-        Args:
-            now: Waktu saat ini (untuk updated_at). Default: datetime.now(UTC).
-
-        Returns:
-            ReportRun baru dengan llm_calls_actual + 1.
-
-        Raises:
-            BudgetExhaustedError: jika hard_call_cap sudah tercapai (FR-GEN-004).
-            InvalidStatusTransitionError: jika status sudah terminal.
-        """
+        """Catat satu LLM call aktual dan kembalikan run baru dengan budget diperbarui."""
         self._assert_not_terminal("consume_llm_call")
         new_budget = self.budget.with_call_consumed()
         return self._with_budget(new_budget, now)
 
     def consume_repair_cycle(self, now: Optional[datetime] = None) -> "ReportRun":
-        """
-        Catat satu repair cycle. Mengecek budget LLM juga (repair tetap pakai call).
-
-        Args:
-            now: Waktu saat ini untuk updated_at.
-
-        Returns:
-            ReportRun baru dengan repair_remaining - 1 dan llm_calls_actual + 1.
-
-        Raises:
-            BudgetExhaustedError: jika LLM call budget sudah habis.
-            InvalidStatusTransitionError: jika status sudah terminal.
-        """
+        """Catat satu repair cycle. Mengecek budget LLM juga (repair tetap pakai call)."""
         self._assert_not_terminal("consume_repair_cycle")
         budget_after_call = self.budget.with_call_consumed()
         budget_after_repair = budget_after_call.with_repair_consumed()
@@ -145,109 +81,43 @@ class ReportRun:
     # Lifecycle transitions
 
     def mark_succeeded(self, now: Optional[datetime] = None) -> "ReportRun":
-        """
-        Transisi ke SUCCEEDED.
-
-        Hanya boleh dipanggil setelah kedua output (Markdown + Signal JSON)
-        tervalidasi dan siap untuk atomic persist (, BIZ-006).
-
-        Raises:
-            InvalidStatusTransitionError: jika status sudah terminal.
-        """
+        """Transisi ke SUCCEEDED."""
         self._assert_not_terminal("mark_succeeded")
         return self._with_status(ReportRunStatus.SUCCEEDED, now)
 
     def mark_failed_retryable(
         self, reason: str, now: Optional[datetime] = None
     ) -> "ReportRun":
-        """
-        Transisi ke FAILED_RETRYABLE (kegagalan sementara).
-
-        Orchestrator menggunakan ini untuk kegagalan yang bisa di-retry
-        4 jam kemudian (FR-GEN-010), misalnya network error, schema mismatch
-        sementara, atau provider timeout yang belum mencapai batas attempt.
-
-        Args:
-            reason: Kode atau deskripsi singkat alasan kegagalan (tidak boleh
-                    memuat secret/chain-of-thought — SA-004).
-            now: Waktu saat ini untuk updated_at.
-
-        Raises:
-            InvalidStatusTransitionError: jika status sudah terminal.
-        """
+        """Transisi ke FAILED_RETRYABLE (kegagalan sementara)."""
         self._assert_not_terminal("mark_failed_retryable")
         return self._with_status(ReportRunStatus.FAILED_RETRYABLE, now)
 
     def mark_failed_quota(self, now: Optional[datetime] = None) -> "ReportRun":
-        """
-        Transisi ke FAILED_QUOTA saat LLM budget habis sebelum run selesai.
-
-        Berbeda dari FAILED_RETRYABLE: FAILED_QUOTA menandakan run tidak bisa
-        dilanjutkan pada attempt ini karena hard cap tercapai (FR-GEN-004, BIZ-008).
-        Orchestrator yang memutuskan apakah men-schedule retry berdasarkan
-        ketersediaan quota hari berikutnya.
-
-        Raises:
-            InvalidStatusTransitionError: jika status sudah terminal.
-        """
+        """Transisi ke FAILED_QUOTA saat LLM budget habis sebelum run selesai."""
         self._assert_not_terminal("mark_failed_quota")
         return self._with_status(ReportRunStatus.FAILED_QUOTA, now)
 
     def mark_failed_terminal(
         self, reason: str, now: Optional[datetime] = None
     ) -> "ReportRun":
-        """
-        Transisi ke FAILED_TERMINAL — run tidak akan di-retry secara otomatis.
-
-        Dipanggil ketika attempt ke-3 dalam sehari gagal (FR-GEN-011),
-        atau jika kegagalan bersifat permanen (misalnya paper tidak valid).
-        Status ini immutable: re-drive harus membuat ReportRun baru
-        dengan parent_run_id menunjuk ke run ini.
-
-        Args:
-            reason: Kode atau deskripsi singkat (tanpa secret/chain-of-thought).
-
-        Raises:
-            InvalidStatusTransitionError: jika status sudah terminal.
-        """
+        """Transisi ke FAILED_TERMINAL — run tidak akan di-retry secara otomatis."""
         self._assert_not_terminal("mark_failed_terminal")
         return self._with_status(ReportRunStatus.FAILED_TERMINAL, now)
 
     def mark_cancelled(self, now: Optional[datetime] = None) -> "ReportRun":
-        """
-        Transisi ke CANCELLED setelah Core mengirim cancel request.
-
-        Worker berhenti di safe point, menyimpan checkpoint final,
-        lalu memanggil ini untuk menutup run secara eksplisit.
-
-        Raises:
-            InvalidStatusTransitionError: jika status sudah terminal.
-        """
+        """Transisi ke CANCELLED setelah Core mengirim cancel request."""
         self._assert_not_terminal("mark_cancelled")
         return self._with_status(ReportRunStatus.CANCELLED, now)
 
     def mark_reconciling(self, now: Optional[datetime] = None) -> "ReportRun":
-        """
-        Transisi ke RECONCILING saat worker baru mengambil alih lease yang expired.
-
-        Worker baru memverifikasi status child call yang UNKNOWN_OUTCOME
-        sebelum melanjutkan. Setelah rekonsiliasi selesai, status kembali ke ACTIVE.
-
-        Raises:
-            InvalidStatusTransitionError: jika status sudah terminal.
-        """
+        """Transisi ke RECONCILING saat worker baru mengambil alih lease yang expired."""
         self._assert_not_terminal("mark_reconciling")
         return self._with_status(ReportRunStatus.RECONCILING, now)
 
     def mark_active_after_reconciliation(
         self, now: Optional[datetime] = None
     ) -> "ReportRun":
-        """
-        Kembali ke ACTIVE setelah rekonsiliasi berhasil.
-
-        Raises:
-            InvalidStatusTransitionError: jika status bukan RECONCILING atau sudah terminal.
-        """
+        """Kembali ke ACTIVE setelah rekonsiliasi berhasil."""
         if self.status != ReportRunStatus.RECONCILING:
             raise InvalidStatusTransitionError(
                 f"Tidak bisa kembali ke ACTIVE dari status {self.status!r}. "
@@ -258,12 +128,7 @@ class ReportRun:
     # Queries
 
     def is_terminal(self) -> bool:
-        """
-        True jika status sudah terminal dan tidak bisa bertransisi lagi.
-
-        Status terminal: SUCCEEDED, FAILED_TERMINAL, CANCELLED.
-        Re-drive pada run terminal harus membuat ReportRun baru (AID-002).
-        """
+        """True jika status sudah terminal dan tidak bisa bertransisi lagi."""
         return self.status in _TERMINAL_STATUSES
 
     def is_active(self) -> bool:
@@ -273,12 +138,7 @@ class ReportRun:
     # Private helpers
 
     def _assert_not_terminal(self, operation: str) -> None:
-        """
-        Pastikan run belum terminal sebelum melakukan operasi apa pun.
-
-        Keamanan: mencegah mutasi double pada run yang sudah selesai,
-        yang bisa menyebabkan data inconsistency di checkpoint atau DB.
-        """
+        """Pastikan run belum terminal sebelum melakukan operasi apa pun."""
         if self.is_terminal():
             raise InvalidStatusTransitionError(
                 f"Operasi '{operation}' tidak diizinkan: run {self.run_id!r} "

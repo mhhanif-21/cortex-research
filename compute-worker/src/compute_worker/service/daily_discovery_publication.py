@@ -7,7 +7,7 @@ import json
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Sequence
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
+from contracts.daily_scheduling import resolve_user_timezone
 
 from compute_worker.domain.arxiv import RawCandidate
 from compute_worker.domain.daily_discovery import (
@@ -19,7 +19,6 @@ from compute_worker.domain.job import Job
 from compute_worker.repository.job_enqueue import enqueue_job
 from compute_worker.service.daily_discovery_common import (
     DISCOVERY_ROUTE_VERSION,
-    JAKARTA,
     MAX_DAILY_OFFERS,
     DailyDiscoveryStateError,
     _parse_authors,
@@ -304,7 +303,7 @@ class DailyDiscoveryPublicationMixin:
                     "SELECT timezone, fetch_time FROM user_settings WHERE tenant_id = $1 AND user_id = $2",
                     job.tenant_id, job.user_id,
                 )
-                tz = ZoneInfo(settings_row["timezone"]) if settings_row and settings_row["timezone"] else JAKARTA
+                tz = resolve_user_timezone(settings_row["timezone"] if settings_row else None)
                 fetch_time = settings_row["fetch_time"] if settings_row and settings_row["fetch_time"] is not None else time(6, 0)
                 tomorrow_date = local_date + timedelta(days=1)
                 tomorrow_fetch_utc = datetime.combine(tomorrow_date, fetch_time, tzinfo=tz).astimezone(timezone.utc)

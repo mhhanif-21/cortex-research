@@ -30,6 +30,7 @@ class _NoRedirectHandler(HTTPRedirectHandler):
     """Menolak seluruh pengalihan agar setiap target divalidasi lebih dahulu."""
 
     def redirect_request(self, request, fp, code, msg, headers, newurl):
+        """Menerapkan kebijakan redirect HTTP pada boundary akuisisi sumber arXiv."""
         del request, fp, code, msg, headers, newurl
         return None
 
@@ -45,6 +46,7 @@ class ArxivPdfAcquirer:
         max_redirects: int = 3,
         opener: Callable[..., object] | None = None,
     ) -> None:
+        """Mengikat timeout_seconds, max_bytes, max_redirects, opener untuk operasi ArxivPdfAcquirer."""
         if timeout_seconds <= 0 or max_bytes < 1024 or max_redirects < 0:
             raise ValueError("invalid PDF acquisition limits")
         self._timeout_seconds = timeout_seconds
@@ -58,6 +60,7 @@ class ArxivPdfAcquirer:
         return await asyncio.to_thread(self._acquire_sync, identifier)
 
     def _acquire_sync(self, identifier: str) -> AcquiredPdfSource:
+        """Mengambil sumber arXiv secara sinkron dengan batas ukuran, timeout dan redirect."""
         requested_url = f"https://arxiv.org/pdf/{quote(identifier, safe='./')}.pdf"
         current_url = requested_url
         redirects = 0
@@ -109,6 +112,7 @@ class ArxivPdfAcquirer:
                 raise PdfVisualError("PDF source is temporarily unavailable") from exc
 
     def _next_redirect(self, current: str, location: str, identifier: str, redirects: int) -> str:
+        """Memvalidasi tujuan redirect berikutnya sebelum mengakses sumber arXiv."""
         if redirects >= self._max_redirects or not location:
             raise PdfVisualError("PDF redirect policy rejected the source")
         destination = urljoin(current, location)
@@ -117,6 +121,7 @@ class ArxivPdfAcquirer:
 
     @staticmethod
     def _normalize_identifier(value: str) -> str:
+        """Menormalisasi referensi arXiv ke identitas paper dan revisi yang didukung."""
         candidate = value.strip()
         if _PDF_IDENTIFIER.fullmatch(candidate) is None:
             raise PdfVisualError("PDF acquisition requires an explicit ArXiv revision")
@@ -124,6 +129,7 @@ class ArxivPdfAcquirer:
 
     @staticmethod
     def _validate_url(value: str, identifier: str) -> None:
+        """Menolak URL sumber di luar skema, host dan pola path arXiv yang diizinkan."""
         parsed = urlsplit(value)
         try:
             port = parsed.port
@@ -141,6 +147,7 @@ class ArxivPdfAcquirer:
             raise PdfVisualError("PDF URL is outside the ArXiv source allowlist")
 
     def _read_bounded(self, response: object, headers: object | None) -> bytes:
+        """Membaca respons sumber sampai batas byte dan menolak payload berukuran berlebihan."""
         length = self._header(headers, "Content-Length")
         if length:
             try:
@@ -169,6 +176,7 @@ class ArxivPdfAcquirer:
 
     @staticmethod
     def _content_type(headers: object | None) -> str:
+        """Membaca dan menormalisasi tipe konten pada respons PDF arXiv."""
         value = ArxivPdfAcquirer._header(headers, "Content-Type").split(";", 1)[0].strip().lower()
         if value not in _PDF_CONTENT_TYPES:
             raise PdfVisualError("PDF content type is not allowed")
@@ -176,5 +184,6 @@ class ArxivPdfAcquirer:
 
     @staticmethod
     def _header(headers: object | None, name: str) -> str:
+        """Membaca satu header respons HTTP dengan pencocokan nama tanpa peka kapitalisasi."""
         get = getattr(headers, "get", None)
         return str(get(name, "") if callable(get) else "").strip()

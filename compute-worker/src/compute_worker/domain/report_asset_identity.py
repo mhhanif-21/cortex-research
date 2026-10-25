@@ -15,10 +15,11 @@ def report_id_for_job(job_id: UUID) -> UUID:
     return uuid5(_REPORT_NAMESPACE, str(job_id))
 
 
-def asset_id_for_visual(report_id: UUID, visual_id: str, asset_hash: str) -> UUID:
-    """Bind a logical asset ID to exactly one report visual and byte hash."""
+def asset_id_for_visual(report_id: UUID, visual_id: str, asset_hash: str, *, attempt_number: int = 0) -> UUID:
+    """Mengikat aset ke byte dan attempt agar cleanup usang tidak menghapus aset penggantinya."""
 
-    return uuid5(_ASSET_NAMESPACE, f"{report_id}:{visual_id}:{asset_hash}")
+    identity = f"{report_id}:{visual_id}:{asset_hash}"
+    return uuid5(_ASSET_NAMESPACE, f"{identity}:attempt:{attempt_number}" if attempt_number else identity)
 
 
 def core_asset_path(report_id: UUID, asset_id: UUID) -> str:

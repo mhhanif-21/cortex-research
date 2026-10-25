@@ -22,6 +22,7 @@ DEFAULT_REMINDER_TIME = time(20, 0)
 
 
 def _resolve_user_timezone(tz_name: str | None) -> ZoneInfo:
+    """Memilih zona waktu akun yang tervalidasi untuk jadwal pengingat."""
     if not tz_name or not tz_name.strip():
         return ZoneInfo(DEFAULT_TIMEZONE)
     try:
@@ -34,6 +35,7 @@ class DailyReminderJobHandler(JobHandler):
     """Handles daily_reminder evaluation, notification persistence, and rescheduling."""
 
     def __init__(self, pool_provider: Callable[[], Awaitable[Any]]) -> None:
+        """Mengikat pool_provider untuk operasi DailyReminderJobHandler."""
         self._pool_provider = pool_provider
 
     async def handle(self, job: Job, context: JobContext) -> JobOutcome:

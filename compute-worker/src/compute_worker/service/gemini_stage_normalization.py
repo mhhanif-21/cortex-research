@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 
 def _normalize_structure_plan(decoded_dict: dict[str, Any], untrusted_input: Any) -> None:
+    """Menormalisasi struktur rencana provider ke bentuk kontrak laporan kanonik."""
     decoded_dict.setdefault("heading_policy", "source_english_exact")
     if not isinstance(untrusted_input, Mapping):
         return
@@ -96,6 +97,7 @@ def _normalize_structure_plan(decoded_dict: dict[str, Any], untrusted_input: Any
 
 
 def _normalize_section_bodies(decoded_dict: dict[str, Any], untrusted_input: Any) -> None:
+    """Menormalisasi isi bagian provider ke kontrak body laporan yang tervalidasi."""
     if not isinstance(untrusted_input, Mapping):
         return
 

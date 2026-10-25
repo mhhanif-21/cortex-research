@@ -1,8 +1,4 @@
-"""Fasad adapter REST/XML Arxiv live untuk batas penerimaan.
-
-Adapter hanya untuk Arxiv, memakai endpoint HTTPS allowlist, melakukan GET
-terbatas dengan retry, dan mengubah hanya entri Atom tervalidasi menjadi kandidat.
-"""
+"""Fasad adapter REST/XML Arxiv live untuk batas penerimaan."""
 
 from __future__ import annotations
 
@@ -61,6 +57,7 @@ class ArxivLiveAdapter(
         max_text_characters: int = DEFAULT_MAX_TEXT_CHARACTERS,
         artifact_store: PrivateArtifactStore | None = None,
     ) -> None:
+        """Mengikat api_url, user_agent, timeout_seconds, max_retries, min_request_interval_seconds, opener, sleeper, clock, jitter, max_pdf_bytes, max_text_characters, artifact_store untuk operasi ArxivLiveAdapter."""
         if not _is_allowlisted_https_url(api_url):
             raise ValueError("Arxiv API URL must use an allowlisted HTTPS host")
         if timeout_seconds <= 0 or max_retries < 0 or min_request_interval_seconds < 0:

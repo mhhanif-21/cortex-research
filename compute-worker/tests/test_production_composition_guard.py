@@ -88,3 +88,34 @@ async def test_application_reuses_one_pool_and_clears_it_on_shutdown(monkeypatch
 
     assert pool.close_calls == 1
     assert worker_app._db_pool is None
+
+
+def test_production_composition_does_not_import_legacy_graph():
+    """Proses Python baru menolak import closure legacy saat router production dibangun."""
+    import subprocess
+    import sys
+
+    script = '''
+import importlib.abc
+import sys
+blocked = {
+    "compute_worker.service.report_state_graph",
+    "compute_worker.service.report_checkpoint_control",
+    "compute_worker.adapters.gemini_provider",
+    "compute_worker.integration.filesystem_checkpoint_store",
+}
+class Guard(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in blocked:
+            raise AssertionError("legacy import in production: " + fullname)
+sys.meta_path.insert(0, Guard())
+from compute_worker.service.handler_registry import build_job_router
+async def pool():
+    return None
+router = build_job_router(pool, worker_id="production-import-test", runtime_mode="production")
+assert "report_generation_v2" in router._handlers
+assert "report_generation" not in router._handlers
+assert not blocked.intersection(sys.modules)
+'''
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

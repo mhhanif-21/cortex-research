@@ -1,11 +1,4 @@
-"""Docker-local publication boundary for.
-
-The graph keeps provider output in memory. This module publishes only the
-validated, user-facing report and signal plus a redacted status/notification
-manifest into the private Docker volume. A status manifest is the final
-publication pointer; report and signal artifacts may be orphaned after a
-failed write, but they are never advertised as a successful outcome.
-"""
+"""Publikasi laporan lokal privat dengan manifest status sebagai pointer akhir setelah artefak tervalidasi tersimpan."""
 
 from __future__ import annotations
 

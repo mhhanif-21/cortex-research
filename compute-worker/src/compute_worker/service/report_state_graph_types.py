@@ -64,6 +64,7 @@ class ReportGraphResult:
 
 @dataclass
 class _GraphState:
+    """State antara graph laporan yang menyimpan artefak tahap dan metadata eksekusinya."""
     plan: Optional[ResearchPlanOutput] = None
     keywords: Optional[SearchKeywordOutput] = None
     filters: list[CandidateFilterOutput] = field(default_factory=list)

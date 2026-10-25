@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 class ArxivError(Exception):
     """Base exception for Arxiv adapter errors."""
     def __init__(self, message: str, retryable: bool):
+        """Menetapkan pesan dan metadata kegagalan ArxivError dari parameter konstruktor."""
         super().__init__(message)
         self.retryable = retryable
 
@@ -18,24 +19,28 @@ class ArxivTimeoutError(ArxivError):
     """Kesalahan timeout panggilan arXiv yang layak dicoba ulang."""
 
     def __init__(self, message: str = "Arxiv API request timed out"):
+        """Menetapkan pesan dan metadata kegagalan ArxivTimeoutError dari parameter konstruktor."""
         super().__init__(message, retryable=True)
 
 class ArxivRateLimitError(ArxivError):
     """Kesalahan pembatasan laju arXiv yang layak dicoba ulang."""
 
     def __init__(self, message: str = "Arxiv API rate limit exceeded"):
+        """Menetapkan pesan dan metadata kegagalan ArxivRateLimitError dari parameter konstruktor."""
         super().__init__(message, retryable=True)
 
 class ArxivUpstreamError(ArxivError):
     """Kesalahan 5xx dari hulu arXiv yang layak dicoba ulang."""
 
     def __init__(self, message: str = "Arxiv API upstream 5xx error"):
+        """Menetapkan pesan dan metadata kegagalan ArxivUpstreamError dari parameter konstruktor."""
         super().__init__(message, retryable=True)
 
 class ArxivMalformedDataError(ArxivError):
     """Kesalahan data arXiv cacat yang bersifat terminal."""
 
     def __init__(self, message: str = "Arxiv API returned malformed data"):
+        """Menetapkan pesan dan metadata kegagalan ArxivMalformedDataError dari parameter konstruktor."""
         super().__init__(message, retryable=False) # Validation error, terminal
 
 # DTOs

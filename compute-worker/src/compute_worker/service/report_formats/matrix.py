@@ -1,8 +1,4 @@
-"""Kontrak, prompt, validator, dan gate deterministik Format 03 (Tabel Matriks Aspek).
-
-Format ini mengisi 19 aspek tetap lalu menambahkan satu baris "Catatan saya"
-langsung dari PAPER_TEXT sesuai docs/other-format/03_tabel_matriks_aspek.md.
-"""
+"""Kontrak, prompt, validator, dan gate deterministik Format 03 (Tabel Matriks Aspek)."""
 
 from __future__ import annotations
 

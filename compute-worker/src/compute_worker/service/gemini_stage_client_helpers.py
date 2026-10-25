@@ -25,12 +25,14 @@ class _GeminiStageFallbackClientHelpersMixin:
 
     @staticmethod
     def _latency_ms(started: float) -> int:
+        """Menghitung latensi dalam milidetik dari clock monotonic satu panggilan provider."""
         return max(0, int((time.monotonic() - started) * 1000))
 
     @staticmethod
     def _exception_failure_kind(exc: GeminiStageError) -> str:
         # Specialised transport exceptions have already been caught as a
         # direct condition; this conservative mapping avoids raw exception text.
+        """Mengelompokkan pengecualian transport provider ke jenis kegagalan fallback."""
         if isinstance(exc, GeminiCredentialError):
             return "credential_unavailable"
         if isinstance(exc, GeminiApprovalError):
@@ -52,6 +54,7 @@ class _GeminiStageFallbackClientHelpersMixin:
         http_status: int | None = None,
         output_hash: str | None = None,
     ) -> ProviderAttemptArtifact:
+        """Membangun metadata attempt gagal tanpa menyimpan prompt atau respons mentah."""
         fallback_eligible = failure_kind in {
             "timeout",
             "http_408",
@@ -84,6 +87,7 @@ class _GeminiStageFallbackClientHelpersMixin:
         latency_ms: int,
         response: GeminiStageResponse,
     ) -> ProviderAttemptArtifact | None:
+        """Memetakan status HTTP provider ke keputusan sukses, fatal atau fallback yang diizinkan."""
         finish_reason = (response.finish_reason or "").strip().casefold()
         if response.status_code == 408:
             failure_kind = "http_408"

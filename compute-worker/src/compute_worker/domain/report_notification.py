@@ -14,12 +14,7 @@ REPORT_FAILED_EVENT = "report_failed"
 
 @dataclass(frozen=True)
 class ReportNotificationDetails:
-    """Scoped paper identity needed to build a report notification.
-
-    The title and Arxiv ID come from the canonical paper row.  Keeping them in
-    a small input DTO prevents the notification factory from querying storage or
-    accidentally receiving raw report, signal, prompt, or provider data.
-    """
+    """Identitas paper dan scope pemilik untuk menyusun notifikasi outcome laporan."""
 
     tenant_id: UUID
     user_id: UUID
@@ -30,6 +25,7 @@ class ReportNotificationDetails:
     report_id: Optional[UUID] = None
 
     def __post_init__(self) -> None:
+        """Memvalidasi field dan invariant ReportNotificationDetails setelah objek dibentuk."""
         if not self.arxiv_id.strip():
             raise ValueError("arxiv_id is required")
         if not self.title.strip():
@@ -79,6 +75,7 @@ class ReportNotificationFactory:
         body: str,
         deep_link: Optional[str],
     ) -> Notification:
+        """Membangun notifikasi laporan dengan identitas paper dan scope pemilik tervalidasi."""
         notification_id = uuid5(
             cls._NAMESPACE,
             f"cortex-research:{event_type}:{details.job_id}",

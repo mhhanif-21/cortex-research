@@ -35,6 +35,7 @@ class _ReportStateGraphStatesMixin:
         call_state: Callable[..., Awaitable[tuple[Optional[BaseModel], Optional[tuple[str, str]]]]],
         current_call_count: Callable[[], int],
     ) -> tuple[bool, Optional[tuple[str, str]]]:
+        """Menjalankan tahap kandidat laporan dan memperbarui state graph secara berurutan."""
         ids = tuple(candidate_ids)[:MAX_FILTER_CALLS]
         for candidate_id in ids:
             comparator = candidate_sources.get(candidate_id)

@@ -62,6 +62,7 @@ class SafeReportHtmlRenderer:
         emitted_visual_ids: list[str] = []
 
         def flush_paragraph() -> None:
+            """Menyelesaikan buffer paragraf Markdown ke elemen HTML yang telah di-escape."""
             if paragraph_lines:
                 text = " ".join(line.strip() for line in paragraph_lines).strip()
                 if text:
@@ -101,6 +102,7 @@ class SafeReportHtmlRenderer:
 
     @staticmethod
     def _validate_canonical_input(report: CanonicalMarkdownReport, paper: NormalizedPaper) -> None:
+        """Memvalidasi masukan renderer sesuai rencana dan manifest laporan kanonik."""
         if report.pipeline_version != "html_single_paper_v2" or paper.pipeline_version != report.pipeline_version:
             raise ReportRenderError("renderer accepts only matching html_single_paper_v2 artifacts")
         expected_headings = [(1, paper.title)] + [
@@ -123,6 +125,7 @@ class SafeReportHtmlRenderer:
 
     @staticmethod
     def _render_visual(visual: VisualRecord, controlled_asset_urls: dict[str, str]) -> str:
+        """Merender visual dengan referensi aset dan caption yang lolos validasi."""
         visual_id = html.escape(visual.visual_id, quote=True)
         caption = html.escape(visual.caption, quote=False)
         if visual.kind == "table":
@@ -164,6 +167,7 @@ class SafeReportHtmlRenderer:
         paper: NormalizedPaper,
         expected_visual_ids: tuple[str, ...],
     ) -> None:
+        """Memeriksa HTML hasil render terhadap allowlist tag, atribut dan referensi aset."""
         content = rendered.html_content
         if _FORBIDDEN_HTML.search(content):
             raise ReportRenderError("rendered HTML contains forbidden active content")
@@ -182,6 +186,7 @@ class SafeReportHtmlRenderer:
 
 
 def _is_controlled_asset_url(value: str) -> bool:
+    """Memeriksa apakah URL visual berasal dari rute aset privat yang dikendalikan aplikasi."""
     try:
         parsed = urlsplit(value)
     except ValueError:

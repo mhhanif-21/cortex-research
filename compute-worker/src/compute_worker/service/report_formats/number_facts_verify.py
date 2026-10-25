@@ -1,8 +1,4 @@
-"""Gate deterministik Format 07: struktur bagian, angka sumber, dan rekonsiliasi.
-
-Modul ini memastikan keluaran final hanya memuat angka yang ada di FACT SHEET
-atau teks tabel asli, dan setiap nilai baris muncul di keluaran.
-"""
+"""Gate deterministik Format 07: struktur bagian, angka sumber, dan rekonsiliasi."""
 
 from __future__ import annotations
 

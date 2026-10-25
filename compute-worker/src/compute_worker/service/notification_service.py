@@ -14,16 +14,13 @@ logger = logging.getLogger(__name__)
 class NotificationService:
     """Layanan pengiriman notifikasi beserta kebijakan percobaan ulang."""
     def __init__(self, repository: NotificationRepository, push_port: PushDeliveryPort):
+        """Mengikat repository, push_port untuk operasi NotificationService."""
         self.repository = repository
         self.push_port = push_port
         self.MAX_ATTEMPTS = 3
 
     async def dispatch_notification(self, notification: Notification) -> None:
-        """
-        Dispatches a notification by first persisting it to ensure fallback existence, 
-        and then attempting best-effort push delivery.
-        Provider failures do not crash or propagate upstream.
-        """
+        """Menyimpan notifikasi sebelum mencoba push agar kegagalan provider tidak menggagalkan outcome domain."""
         
         # 1. Validation (SA-003)
         if not notification.correlation_id:

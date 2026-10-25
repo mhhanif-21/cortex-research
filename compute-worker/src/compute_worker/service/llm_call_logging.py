@@ -49,6 +49,7 @@ def redact_metadata(metadata: Mapping[str, object]) -> dict[str, object]:
     """Recursively redact sensitive metadata before normal-log persistence."""
 
     def redact_value(key: str, value: object) -> object:
+        """Menyensor nilai metadata bersarang sebelum record panggilan LLM disimpan."""
         normalized_key = key.lower().replace("-", "_")
         if any(part in normalized_key for part in _SENSITIVE_KEY_PARTS):
             return REDACTED_VALUE
@@ -77,6 +78,7 @@ class LlmCallLogger:
         repository: LlmCallLogRepository,
         redaction_version: str = REDACTION_VERSION,
     ) -> None:
+        """Mengikat repository, redaction_version untuk operasi LlmCallLogger."""
         self._repository = repository
         self._redaction_version = redaction_version
 
@@ -208,12 +210,7 @@ class LlmCallLogger:
         output_hash: Optional[str] = None,
         completed_at: Optional[datetime] = None,
     ) -> LlmCallLineageRecord:
-        """Reconcile only an UNKNOWN provider outcome.
-
-        Known FAILED outcomes, including RATE_LIMITED and UPSTREAM_5XX, are
-        already terminal lineage records and must remain unchanged before a
-        bounded retry.
-        """
+        """Merekonsiliasi outcome UNKNOWN tanpa mengubah histori attempt dengan kegagalan yang sudah diketahui."""
         record = self._get(call_id)
         if record.status is not LlmCallStatus.UNKNOWN:
             return record
@@ -244,12 +241,14 @@ class LlmCallLogger:
         return updated
 
     def _get(self, call_id: UUID) -> LlmCallLineageRecord:
+        """Mengambil record lineage berdasarkan identitas panggilan yang sedang direkonsiliasi."""
         record = self._repository.get(call_id)
         if record is None:
             raise KeyError(f"unknown call_id: {call_id}")
         return record
 
     def _transition(self, call_id: UUID, **changes: object) -> LlmCallLineageRecord:
+        """Menerapkan transisi status record lineage melalui repository yang terikat."""
         record = self._get(call_id)
         updated = replace(record, **changes)
         self._repository.replace(updated)
@@ -266,6 +265,7 @@ class LoggedReportGenerationPort(ReportGenerationPort):
         *,
         provider_name: str,
     ) -> None:
+        """Mengikat provider, logger, provider_name untuk operasi LoggedReportGenerationPort."""
         self._provider = provider
         self._logger = logger
         self._provider_name = provider_name
@@ -334,6 +334,7 @@ class LoggedReportGenerationPort(ReportGenerationPort):
 
     @staticmethod
     def _elapsed_ms(started_monotonic: float) -> int:
+        """Menghitung waktu eksekusi panggilan LLM dalam milidetik."""
         return max(0, int((time.monotonic() - started_monotonic) * 1000))
 
 

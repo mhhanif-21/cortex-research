@@ -37,6 +37,7 @@ class LocalReportOutcomeWriter:
         *,
         clock: Optional[Callable[[], datetime]] = None,
     ) -> None:
+        """Mengikat artifact_store, clock untuk operasi LocalReportOutcomeWriter."""
         self._artifact_store = artifact_store
         self._clock = clock or (lambda: datetime.now(timezone.utc))
 
@@ -116,6 +117,7 @@ class LocalReportOutcomeWriter:
         details: ReportNotificationDetails,
         status_ref: str,
     ) -> LocalReportPublication:
+        """Menyimpan artefak laporan sukses sebelum mempublikasikan pointer status akhirnya."""
         report_payload = result.report.markdown_content.encode("utf-8")  # type: ignore[union-attr]
         signal_payload = _canonical_json(result.signal.model_dump(mode="json"))  # type: ignore[union-attr]
         report = self._put(
@@ -169,6 +171,7 @@ class LocalReportOutcomeWriter:
         details: ReportNotificationDetails,
         status_ref: str,
     ) -> LocalReportPublication:
+        """Menyimpan outcome kegagalan lokal tanpa mengiklankan artefak sebagai hasil sukses."""
         notification_ref = None
         notification_id = None
         notification_event = None
@@ -193,6 +196,7 @@ class LocalReportOutcomeWriter:
         )
 
     def _put_notification(self, *, key: str, notification: Any) -> PrivateArtifactRecord:
+        """Menyimpan manifest notifikasi lokal untuk outcome laporan yang bersangkutan."""
         payload = _canonical_json(notification.model_dump(mode="json"))
         return self._put_json(
             key=key,
@@ -213,6 +217,7 @@ class LocalReportOutcomeWriter:
         allow_existing: bool = False,
         notification_identity: Any = None,
     ) -> PrivateArtifactRecord:
+        """Menyerialkan payload JSON kanonik ke artefak publikasi privat."""
         return self._put(
             key=key,
             payload=payload,
@@ -232,6 +237,7 @@ class LocalReportOutcomeWriter:
         allow_existing: bool = False,
         notification_identity: Any = None,
     ) -> PrivateArtifactRecord:
+        """Menulis satu artefak privat dengan metadata integritas dan referensi hasilnya."""
         ref = f"private://{key}"
         try:
             existing = self._artifact_store.read(ref)
@@ -266,6 +272,7 @@ class LocalReportOutcomeWriter:
         )
 
     def _read_existing_publication(self, status_ref: str) -> Optional[LocalReportPublication]:
+        """Memeriksa manifest publikasi lokal yang sudah ada sebelum menulis ulang outcome."""
         try:
             payload = self._artifact_store.read(status_ref)
         except PrivateArtifactError:
@@ -291,6 +298,7 @@ class LocalReportOutcomeWriter:
 
     @staticmethod
     def _status_payload(publication: LocalReportPublication, source: ReportSourceBundle) -> bytes:
+        """Membangun manifest status lokal dari outcome dan referensi artefak yang sah."""
         return _canonical_json(
             {
                 "schema_id": "s5a-t10-local-report-outcome",
@@ -313,16 +321,20 @@ class LocalReportOutcomeWriter:
 
     @staticmethod
     def _artifact_key(job_id: UUID, run_id: UUID, name: str) -> str:
+        """Membangun kunci artefak lokal dari run dan jenis payload publikasi."""
         return f"s5a/t10/{job_id}/{run_id}/{name}"
 
     @classmethod
     def _status_key(cls, job_id: UUID, run_id: UUID) -> str:
+        """Membangun kunci manifest status untuk satu run laporan lokal."""
         return cls._artifact_key(job_id, run_id, "status.json")
 
     @classmethod
     def _status_ref(cls, job_id: UUID, run_id: UUID) -> str:
+        """Menghasilkan referensi manifest status yang dapat dimuat ulang secara privat."""
         return f"private://{cls._status_key(job_id, run_id)}"
 
 
 def _canonical_json(value: Any) -> bytes:
+    """Menyerialkan JSON deterministik untuk penulisan artefak dan pemeriksaan hash."""
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")

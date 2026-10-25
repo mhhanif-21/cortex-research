@@ -15,6 +15,8 @@ class DiscoveryTopicSlot(BaseModel):
 
     id: UUID
     category_name: str
+    category_key: str | None = None
+    arxiv_category: str | None = None
     rank: int = Field(ge=1, le=10)
     fallback_pointer_month: date | None = None
 

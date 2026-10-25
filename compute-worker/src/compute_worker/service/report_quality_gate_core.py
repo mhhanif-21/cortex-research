@@ -37,6 +37,7 @@ class ReportQualityGate(_ReportQualityGateChecksMixin):
         repairer: Optional[TargetedRepairPort] = None,
         max_repair_cycles: int = MAX_REPAIR_CYCLES,
     ) -> None:
+        """Mengikat semantic_checker, repairer, max_repair_cycles untuk operasi ReportQualityGate."""
         if max_repair_cycles < 0:
             raise ValueError("max_repair_cycles must not be negative")
         self._semantic_checker = semantic_checker
@@ -122,6 +123,7 @@ class ReportQualityGate(_ReportQualityGateChecksMixin):
     def _validate_candidate(
         self, candidate: ReportDraftOutput | Mapping[str, object]
     ) -> tuple[Optional[ReportDraftOutput], list[QualityFinding]]:
+        """Memvalidasi struktur kandidat laporan sebelum menjalankan seluruh pemeriksaan kualitas."""
         if isinstance(candidate, ReportDraftOutput):
             return candidate, []
         try:

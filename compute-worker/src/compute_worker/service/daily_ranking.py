@@ -13,6 +13,7 @@ class GeminiDailyRanker:
     """Rank original-English candidates through the persisted ``daily.ranking`` route."""
 
     def __init__(self, router: GeminiRouteRouter) -> None:
+        """Mengikat router untuk operasi GeminiDailyRanker."""
         self._router = router
 
     async def rank(

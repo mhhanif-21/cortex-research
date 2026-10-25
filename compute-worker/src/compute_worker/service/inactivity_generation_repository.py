@@ -6,6 +6,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 from uuid import UUID, uuid4
+from persistence.report_admission import lock_report_account, ensure_report_capacity
 
 from compute_worker.domain.inactivity_generation import (
     InactivityCandidate,
@@ -14,7 +15,6 @@ from compute_worker.domain.inactivity_generation import (
 )
 from compute_worker.domain.job import Job
 from compute_worker.repository.job_enqueue import enqueue_job
-from compute_worker.repository.notification_writer import insert_notification
 from compute_worker.service.inactivity_report_jobs import (
     enqueue_report_job,
     resolve_default_pipeline_version,
@@ -30,13 +30,14 @@ from compute_worker.service.inactivity_generation_support import (
     _validated_decisions,
     _validated_quota,
 )
-from compute_worker.service.inactivity_generation_summary_persistence import persist_inactivity_summary
+from compute_worker.service.inactivity_generation_summary_persistence import persist_inactivity_summary, notify_inactivity_selection
 
 
 class AsyncpgInactivityRepository:
-    """Tenant-scoped PostgreSQL state. No app-open or last-seen field is read."""
+    """Persistensi seleksi inactivity dalam scope akun berdasarkan daftar dan jadwal tersimpan."""
 
     def __init__(self, pool: Any, stale_after: timedelta | None = None) -> None:
+        """Mengikat pool, stale_after untuk operasi AsyncpgInactivityRepository."""
         self._pool = pool
         self._stale_after = stale_after if stale_after is not None else DEFAULT_RUN_STALE_AFTER
 
@@ -219,6 +220,7 @@ class AsyncpgInactivityRepository:
         decided_at = datetime.now(timezone.utc)
         async with self._pool.acquire() as connection:
             async with connection.transaction():
+                await lock_report_account(connection, job.tenant_id, job.user_id)
                 run = await connection.fetchrow(
                     """SELECT status FROM inactivity_generation_runs
                        WHERE id=$1 AND tenant_id=$2 AND user_id=$3 FOR UPDATE""",
@@ -233,6 +235,7 @@ class AsyncpgInactivityRepository:
                     return InactivityRunResult(local_date=local_date, selected_count=int(count or 0), already_completed=True)
                 if str(run["status"]) != RUNNING:
                     raise InactivityGenerationStateError("inactivity run has an unknown state")
+                await ensure_report_capacity(connection, job.tenant_id, job.user_id, units=len(selected))
                 daily_list = await connection.fetchrow(
                     """SELECT id, expires_at, available_at, finalized_at, finalized_by
                        FROM daily_lists WHERE tenant_id=$1 AND user_id=$2 AND local_date=$3
@@ -311,27 +314,7 @@ class AsyncpgInactivityRepository:
                     correlation_id=job.correlation_id,
                     conflict="nothing",
                 )
-                # Notify user immediately so they know which papers the LLM selected
-                # before the full report is generated (Bug #4 transparency fix).
-                if selected:
-                    titles = [c.title for c in candidates if any(d.paper_id == c.paper_id and d.selected for d in decisions)]
-                    if len(titles) == 1:
-                        notif_title = "LLM memilih 1 paper untuk Anda"
-                        notif_body = f"'{titles[0][:70]}' dipilih secara otomatis dari daftar {local_date.isoformat()}."
-                    elif len(titles) <= 3:
-                        joined = ", ".join(f"'{t[:30]}'" for t in titles)
-                        notif_title = f"LLM memilih {len(titles)} paper untuk Anda"
-                        notif_body = f"{joined} dipilih dari daftar {local_date.isoformat()}."
-                    else:
-                        first = titles[0][:50]
-                        notif_title = f"LLM memilih {len(titles)} paper untuk Anda"
-                        notif_body = f"Termasuk '{first}' dan {len(titles) - 1} paper lainnya dari daftar {local_date.isoformat()}."
-                    await insert_notification(
-                        connection, tenant_id=job.tenant_id, user_id=job.user_id,
-                        event_type="inactivity_papers_selected", title=notif_title,
-                        body=notif_body, deep_link=f"/daily-lists/{local_date.isoformat()}",
-                        correlation_id=job.correlation_id,
-                    )
+                await notify_inactivity_selection(connection, job, local_date, candidates, decisions)
                 await connection.execute(
                     """UPDATE daily_lists SET finalized_at=$1, finalized_by='llm', updated_at=$1
                        WHERE id=$2 AND tenant_id=$3 AND user_id=$4 AND finalized_at IS NULL""",

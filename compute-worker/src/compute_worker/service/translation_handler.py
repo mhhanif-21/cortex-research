@@ -23,14 +23,7 @@ LOGGER = logging.getLogger(__name__)
 
 
 class TranslationJobHandler(JobHandler):
-    """Claims and translates untranslated paper abstracts via Azure Translator.
-
-    Args:
-        pool_provider: Async callable yang mengembalikan pool database.
-        translator_factory: Factory adapter Azure utama opsional.
-        fallback_translator_factory: Factory fallback LLM opsional; default dari
-            konfigurasi environment Gemini.
-    """
+    """Menerjemahkan abstrak yang belum tersedia melalui Azure dengan fallback Gemini opsional yang dibatasi konfigurasi."""
 
     def __init__(
         self,
@@ -39,6 +32,7 @@ class TranslationJobHandler(JobHandler):
         translator_factory: Callable[[], object] | None = None,
         fallback_translator_factory: Callable[[], object] | None = None,
     ) -> None:
+        """Mengikat pool_provider, translator_factory, fallback_translator_factory untuk operasi TranslationJobHandler."""
         self._pool_provider = pool_provider
         self._translator_factory = translator_factory
         self._fallback_translator_factory = fallback_translator_factory or llm_fallback_from_environment

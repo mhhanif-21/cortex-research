@@ -1,7 +1,6 @@
 """Mixin eksekusi orkestrasi state graph report."""
 
 from __future__ import annotations
-
 import json
 from datetime import datetime
 from typing import Optional, Sequence, Type
@@ -58,6 +57,7 @@ class _ReportStateGraphExecuteMixin(_ReportStateGraphStatesMixin):
         deadline_at: Optional[datetime] = None,
         source_ref: Optional[str] = None,
     ) -> ReportGraphResult:
+        """Menjalankan graph laporan dengan checkpoint, budget dan penanganan kegagalan per tahap."""
         if source is not None:
             paper_text = source.paper_text
             evidence_refs = source.evidence_refs
@@ -90,6 +90,7 @@ class _ReportStateGraphExecuteMixin(_ReportStateGraphStatesMixin):
             *,
             comparator: Optional[ComparatorSource] = None,
         ) -> tuple[Optional[BaseModel], Optional[tuple[str, str]]]:
+            """Menggabungkan state panggilan provider terbaru ke snapshot run graph."""
             nonlocal call_count
             prompt = self._registry.get(state_key)
             retry_number = 0

@@ -117,6 +117,7 @@ class HtmlReportMaterializer:
         reportable_ids: set[str],
         visual_ids: set[str],
     ) -> None:
+        """Memvalidasi rencana konten sebelum materialisasi laporan dan visual."""
         if any(
             section_id not in reportable_ids
             for finding in content_plan.key_findings
@@ -134,6 +135,7 @@ class HtmlReportMaterializer:
         finding_ids: set[str],
         planned_visual_ids: set[str],
     ) -> None:
+        """Memvalidasi struktur bagian dan referensi visual sebelum laporan dirender."""
         structure_ids = tuple(section.source_section_id for section in structure_plan.report_sections)
         if structure_ids != reportable_ids:
             raise ReportMaterializationError(

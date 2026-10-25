@@ -1,8 +1,4 @@
-"""Verifikasi V generik dan pemeriksaan angka untuk seluruh format keluaran.
-
-Modul ini menyediakan template, validator, dan helper angka bersama sehingga
-setiap format cukup menyiapkan parser fixed_output dan gate strukturnya sendiri.
-"""
+"""Verifikasi V generik dan pemeriksaan angka untuk seluruh format keluaran."""
 
 from __future__ import annotations
 

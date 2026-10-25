@@ -1,8 +1,4 @@
-"""Parser dan pembangun ulang Markdown Format 09 (Telaah Kritis).
-
-Modul ini memisahkan parsing fixed_output V dari modul kontrak agar file tetap
-di bawah batas baris dan mudah diuji terpisah.
-"""
+"""Parser dan pembangun ulang Markdown Format 09 (Telaah Kritis)."""
 
 from __future__ import annotations
 
@@ -30,12 +26,14 @@ from compute_worker.service.report_formats.critical_review import (
 
 
 def _split_table_row(line: str) -> list[str]:
+    """Memecah baris tabel Markdown menjadi sel sesuai aturan parser format."""
     if not line.startswith("|") or not line.endswith("|"):
         raise CriticalReviewFormatGateError(f"baris tabel tidak valid: {line}")
     return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line[1:-1])]
 
 
 def _bullets(lines: Sequence[str]) -> list[str]:
+    """Membaca daftar bullet dari satu bagian keluaran telaah kritis."""
     items: list[str] = []
     for line in lines:
         stripped = line.strip()

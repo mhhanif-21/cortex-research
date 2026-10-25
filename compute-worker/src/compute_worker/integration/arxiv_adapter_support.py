@@ -40,6 +40,7 @@ class _AllowlistedRedirectHandler(HTTPRedirectHandler):
     """Menolak pengalihan di luar batas HTTPS Arxiv yang disetujui."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """Menerapkan kebijakan redirect HTTP pada boundary akuisisi sumber arXiv."""
         if not _is_allowlisted_https_url(newurl):
             raise URLError("redirect target is outside the Arxiv HTTPS allowlist")
         return super().redirect_request(req, fp, code, msg, headers, newurl)

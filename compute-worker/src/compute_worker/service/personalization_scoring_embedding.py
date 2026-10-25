@@ -51,6 +51,7 @@ class AsyncpgEnglishEmbeddingCache:
     """PostgreSQL cache that recomputes only after original text or model version changes."""
 
     def __init__(self, pool: Any, embedder: SelfHostedEnglishAbstractEmbedding) -> None:
+        """Mengikat pool, embedder untuk operasi AsyncpgEnglishEmbeddingCache."""
         self._pool = pool
         self._embedder = embedder
 

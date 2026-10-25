@@ -1,8 +1,4 @@
-"""Tipe domain, konstanta, dan port untuk personalization scoring.
-
-Modul ini memuat kontrak data bersama agar modul implementasi dapat dipecah
-tanpa mengubah perilaku scoring maupun tanda tangan fungsi publik.
-"""
+"""Tipe domain, konstanta, dan port untuk personalization scoring."""
 
 from __future__ import annotations
 

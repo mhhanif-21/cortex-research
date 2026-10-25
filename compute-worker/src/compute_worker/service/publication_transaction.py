@@ -1,10 +1,4 @@
-"""Basis transaksi terkunci untuk publikasi laporan atomik seluruh writer produksi.
-
-Writer artefak, format non-v2, dan v2 memakai kerangka yang sama: kunci baris job,
-validasi lease, kunci baris paper, bangun payload lewat callback, lalu finalisasi
-paper, exclusion, job, attempt, dan event dalam satu transaksi PostgreSQL.
-Perbedaan semantik yang sah antar writer dinyatakan eksplisit pada spesifikasi.
-"""
+"""Basis transaksi terkunci untuk publikasi laporan atomik seluruh writer produksi."""
 
 from __future__ import annotations
 
@@ -20,11 +14,7 @@ from compute_worker.domain.job import Job, JobOutcome
 
 @dataclass(frozen=True)
 class PublicationMessages:
-    """Teks error eksplisit per writer agar pesan lama tetap identik.
-
-    Placeholder yang didukung: {status} pada pesan status job/paper dan
-    {affected} pada pesan kegagalan jumlah baris yang terpengaruh.
-    """
+    """Teks error eksplisit per writer agar pesan lama tetap identik."""
 
     job_missing: str
     job_scope: str
@@ -76,21 +66,17 @@ async def run_publication_transaction(
     duplicate_success: DuplicateSuccessCallback,
     build_event_payload: EventPayloadBuilder,
 ) -> JobOutcome:
-    """Menjalankan satu transaksi publikasi terkunci dengan payload dari callback.
-
-    Raises:
-        Exception: error state bertipe `spec.state_error` atau error database
-            apa pun yang memicu rollback seluruh tulisan transaksi.
-    """
+    """Menjalankan satu transaksi publikasi terkunci dengan payload dari callback."""
 
     async with pool.acquire() as conn:
         async with conn.transaction():
             job_row = await conn.fetchrow(
-                "SELECT * FROM job_queue WHERE job_id = $1 FOR UPDATE",
+                "SELECT *, clock_timestamp() AS lease_clock FROM job_queue WHERE job_id = $1 FOR UPDATE",
                 job.id,
             )
             if job_row is None:
                 raise spec.state_error(spec.messages.job_missing)
+            now = max(now, job_row["lease_clock"])
 
             status = str(job_row["status"])
             if status == "succeeded":
@@ -249,13 +235,14 @@ async def _mark_job_succeeded(
             updated_at = $2, version = version + 1
         WHERE job_id = $1 AND tenant_id = $3 AND user_id = $4
           AND status = 'running' AND lease_owner = $5
-          AND lease_expires_at > $2
+          AND lease_expires_at > GREATEST($2, clock_timestamp()) AND attempt_count = $6
         """,
         job.id,
         now,
         tenant_id,
         user_id,
         worker_id,
+        job.attempt_count,
     )
     _assert_affected(updated, "job terminal update", spec)
 
@@ -309,7 +296,7 @@ def _assert_job_scope_and_lease(
     status = str(row["status"])
     if status != "running":
         raise spec.state_error(spec.messages.job_not_running.format(status=status))
-    if row["lease_owner"] != worker_id:
+    if row["lease_owner"] != worker_id or row["attempt_count"] != job.attempt_count:
         raise spec.state_error(spec.messages.lease_owner)
     if row["lease_expires_at"] is None or row["lease_expires_at"] <= now:
         raise spec.state_error(spec.messages.lease_expired)

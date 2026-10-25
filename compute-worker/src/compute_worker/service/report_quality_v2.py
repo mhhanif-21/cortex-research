@@ -157,6 +157,7 @@ class V2DeterministicQualityGate:
         reportable_ids: tuple[str, ...],
         source_by_id: dict[str, object],
     ) -> list[QualityFindingV2]:
+        """Mencocokkan sumber, rencana dan body laporan untuk menemukan referensi tidak sah."""
         findings: list[QualityFindingV2] = []
         structure_ids = tuple(section.source_section_id for section in structure_plan.report_sections)
         if structure_ids != reportable_ids:
@@ -217,6 +218,7 @@ class V2DeterministicQualityGate:
         expected_section_ids: tuple[str, ...],
         expected_visual_ids: tuple[str, ...],
     ) -> list[QualityFindingV2]:
+        """Memeriksa Markdown kanonik terhadap struktur dan ketentuan renderer laporan."""
         findings: list[QualityFindingV2] = []
         lines = report.markdown_content.splitlines()
         headings = [
@@ -265,6 +267,7 @@ class V2DeterministicQualityGate:
         evaluator_findings: Sequence[QualityFindingV2],
         source_section_ids: set[str],
     ) -> list[QualityFindingV2]:
+        """Memverifikasi target temuan evaluator mengacu pada bagian atau visual yang tersedia."""
         findings: list[QualityFindingV2] = []
         for finding in evaluator_findings:
             if any(section_id not in source_section_ids for section_id in finding.repairable_section_ids):
@@ -277,6 +280,7 @@ class V2DeterministicQualityGate:
 
 
 def _finding(*, code: str, category: str, message: str) -> QualityFindingV2:
+    """Membangun temuan kualitas deterministik dengan lokasi dan kode pelanggaran."""
     return QualityFindingV2(
         finding_id=f"deterministic:{code.casefold()}",
         code=code,
@@ -287,6 +291,7 @@ def _finding(*, code: str, category: str, message: str) -> QualityFindingV2:
 
 
 def _hash_markdown(markdown: str) -> str:
+    """Menghitung hash isi Markdown untuk identitas artefak laporan."""
     return f"sha256:{hashlib.sha256(markdown.encode('utf-8')).hexdigest()}"
 
 

@@ -6,6 +6,8 @@ import asyncio
 import logging
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
+from compute_worker.service.attempt_budget import invocation_seconds
 
 from contracts.runtime_guard import (
     ProductionBindingConfigurationError,
@@ -24,11 +26,7 @@ MAX_ALLOWED_WAKE_JOBS = 100
 
 
 def validate_worker_runtime_configuration() -> None:
-    """Fail closed when production selects a test provider or repository.
-
-    The Worker keeps test doubles injectable through the router in test mode.
-    Production requires explicit non-test identifiers before opening its pool.
-    """
+    """Menolak provider dan repository test pada mode production sebelum worker membuka pool database."""
 
     mode = os.getenv("WORKER_RUNTIME_MODE", "local")
     try:
@@ -77,15 +75,7 @@ def validate_worker_runtime_configuration() -> None:
 
 
 def read_max_wake_jobs() -> int:
-    """Read and validate the bounded batch size from the runtime environment.
-
-    Returns:
-        A non-negative batch size no greater than the safety ceiling.
-
-    Raises:
-        ValueError: If ``MAX_WAKE_JOBS`` is not an integer or exceeds the
-            bounded worker safety ceiling.
-    """
+    """Membaca ukuran batch worker yang tidak negatif dan tidak melebihi batas aman invocation."""
 
     raw_value = os.getenv("MAX_WAKE_JOBS", str(DEFAULT_MAX_WAKE_JOBS))
     try:
@@ -101,17 +91,10 @@ def read_max_wake_jobs() -> int:
 
 
 async def run_once() -> int:
-    """Run one bounded worker batch and close the database pool.
-
-    Returns:
-        Number of jobs processed by the bounded invocation.
-
-    Raises:
-        RuntimeError: If the database connection string is absent.
-        ValueError: If the configured batch size is outside the safety bound.
-    """
+    """Memproses satu batch worker berbatas lalu menutup pool dan mengembalikan jumlah job yang diproses."""
 
     validate_worker_runtime_configuration()
+    invocation_deadline = datetime.now(timezone.utc) + timedelta(seconds=invocation_seconds())
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
         raise RuntimeError("DATABASE_URL environment variable is not set")
@@ -124,6 +107,7 @@ async def run_once() -> int:
         await reconcile_active_schedules(pool)
         repository = WorkerJobRepository(pool)
         async def pool_provider():
+            """Menyediakan pool database aktif bagi handler pada komposisi worker."""
             return pool
 
         router = get_job_router(pool_provider=pool_provider, worker_id=worker_id)
@@ -132,6 +116,7 @@ async def run_once() -> int:
             router,
             worker_id,
             report_notifier=getattr(router, "report_notifier", None),
+            invocation_deadline=invocation_deadline,
         )
         return await lease_manager.execute_bounded_loop(max_jobs=max_jobs)
     finally:

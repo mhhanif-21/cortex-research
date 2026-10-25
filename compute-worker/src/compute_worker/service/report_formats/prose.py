@@ -1,8 +1,4 @@
-"""Kontrak, prompt, validator, dan gate deterministik Format 01 (Narasi Prosa).
-
-Format ini menghasilkan lima paragraf prosa berbahasa Indonesia langsung dari
-PAPER_TEXT sesuai docs/other-format/01_narasi_prosa.md.
-"""
+"""Kontrak, prompt, validator, dan gate deterministik Format 01 (Narasi Prosa)."""
 
 from __future__ import annotations
 
@@ -138,6 +134,7 @@ def validate_outline(payload: Any) -> dict[str, Any]:
 
 
 def _validate_prose_text(text: Any, label: str) -> str:
+    """Memvalidasi jumlah dan isi paragraf narasi sesuai bagian format prosa."""
     if not isinstance(text, str) or not text.strip():
         raise SchemaValidationError(f"{label} harus string tidak kosong")
     if FORBIDDEN_LINE_RE.search(text):
@@ -148,6 +145,7 @@ def _validate_prose_text(text: Any, label: str) -> str:
 
 
 def _normalize_prose_paragraph(entry: Any, index: int) -> dict[str, str]:
+    """Menormalisasi whitespace dan baris paragraf sebelum validasi narasi prosa."""
     item = _require_mapping(entry, f"prose paragraf {index}")
     label = normalize_label(_require_text(item.get("label"), f"prose paragraf {index} label"))
     if label != PARAGRAPH_LABELS[index - 1]:
@@ -171,6 +169,7 @@ def validate_prose_part(expected_labels: Sequence[str]) -> Any:
     """Membuat validator paragraf sebagian untuk mode pecah dua panggilan."""
 
     def validator(payload: Any) -> dict[str, Any]:
+        """Memvalidasi keluaran JSON provider menggunakan kontrak bagian prosa yang dipilih."""
         source = _require_mapping(payload, "prose Format 01")
         paragraphs = source.get("paragraphs")
         if not isinstance(paragraphs, list) or len(paragraphs) != len(expected_labels):

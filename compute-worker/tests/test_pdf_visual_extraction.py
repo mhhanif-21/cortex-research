@@ -6,6 +6,7 @@ from io import BytesIO
 
 import pytest
 from pypdf import PdfWriter
+from PIL import Image
 
 from contracts.report_pipeline_v2 import ContentPlanOutput, SectionBodiesOutput, StructurePlanOutput
 from compute_worker.integration.arxiv_pdf_visual_extractor import (
@@ -54,6 +55,14 @@ def _blank_pdf() -> bytes:
     writer.add_blank_page(width=100, height=100)
     output = BytesIO()
     writer.write(output)
+    return output.getvalue()
+
+
+def _jpeg(color="white") -> bytes:
+    """Membuat JPEG sah agar uji PDF memeriksa decoder gambar produksi."""
+    output = BytesIO()
+    with Image.new("RGB", (16, 16), color) as image:
+        image.save(output, format="JPEG")
     return output.getvalue()
 
 
@@ -169,13 +178,13 @@ async def test_original_pdf_acquisition_rejects_oversize_and_arbitrary_redirects
 
 def test_pdf_fixture_statuses_cover_normal_no_figure_corrupt_partial_and_multiple() -> None:
     normal = PdfFigureExtractor(
-        reader_factory=lambda stream, strict: _Reader([_Page([_ImageObject(b"jpeg-1")])])
+        reader_factory=lambda stream, strict: _Reader([_Page([_ImageObject(_jpeg())])])
     ).extract(_pdf_source())
     multiple = PdfFigureExtractor(
-        reader_factory=lambda stream, strict: _Reader([_Page([_ImageObject(b"jpeg-1"), _ImageObject(b"jpeg-2")])])
+        reader_factory=lambda stream, strict: _Reader([_Page([_ImageObject(_jpeg()), _ImageObject(_jpeg("black"))])])
     ).extract(_pdf_source())
     partial = PdfFigureExtractor(
-        reader_factory=lambda stream, strict: _Reader([_Page([_ImageObject(b"jpeg-1"), _ImageObject(b"raw" , supported=False)])])
+        reader_factory=lambda stream, strict: _Reader([_Page([_ImageObject(_jpeg()), _ImageObject(b"raw" , supported=False)])])
     ).extract(_pdf_source())
     no_figure = PdfFigureExtractor().extract(_pdf_source(_blank_pdf()))
     corrupt = PdfFigureExtractor().extract(_pdf_source(b"%PDF-corrupt"))
@@ -188,13 +197,23 @@ def test_pdf_fixture_statuses_cover_normal_no_figure_corrupt_partial_and_multipl
     assert corrupt.status == "failed"
 
 
+def test_pdf_bad_image_does_not_hide_following_valid_image() -> None:
+    """JPEG rusak ditolak dan gambar sah berikutnya tetap dapat dikirim."""
+    result = PdfFigureExtractor(
+        reader_factory=lambda stream, strict: _Reader([_Page([_ImageObject(b"invalid JPEG"), _ImageObject(_jpeg())])])
+    ).extract(_pdf_source())
+    assert result.status == "partial" and len(result.figures) == 1
+    with Image.open(BytesIO(result.figures[0].payload)) as image:
+        assert image.format == "JPEG"
+
+
 @pytest.mark.asyncio
 async def test_loader_attaches_only_pdf_tool_owned_figure_ids_and_preserves_partial_limitation() -> None:
     source = _pdf_source(b"%PDF-fake")
     extraction = PdfVisualExtractionResult(
         status="partial",
         figures=PdfFigureExtractor(
-            reader_factory=lambda stream, strict: _Reader([_Page([_ImageObject(b"jpeg-1")])])
+            reader_factory=lambda stream, strict: _Reader([_Page([_ImageObject(_jpeg())])])
         ).extract(source).figures,
         findings=("page_2_extraction_failed",),
     )

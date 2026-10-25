@@ -26,6 +26,7 @@ _HASH_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 def _feature_contract(
     model: ActivePersonalizationModel,
 ) -> tuple[ModelFeatureContract | None, str | None]:
+    """Memvalidasi kesesuaian kontrak fitur embedding dengan model personalisasi."""
     manifest = model.manifest
     input_dimension = _positive_int(manifest.get("input_dimension"))
     output_dimension = _positive_int(manifest.get("output_dimension"))
@@ -53,6 +54,7 @@ def _bounded_scores(
     raw_scores: Sequence[float],
     accuracy: float | None,
 ) -> tuple[PersonalizationScore, ...]:
+    """Memvalidasi skor inferensi agar tetap finite dan berada pada rentang yang sah."""
     if len(raw_scores) != len(candidates):
         raise PersonalizationScoringError("ONNX output count is invalid")
     bounded = tuple(max(1.0, min(10.0, float(value))) for value in raw_scores)
@@ -70,6 +72,7 @@ def _bounded_scores(
 
 
 def _mapping(value: Any) -> Mapping[str, Any] | None:
+    """Mengubah nilai JSON tersimpan menjadi pemetaan konfigurasi model."""
     if isinstance(value, str):
         try:
             value = json.loads(value)
@@ -79,6 +82,7 @@ def _mapping(value: Any) -> Mapping[str, Any] | None:
 
 
 def _optional_float(value: Any) -> float | None:
+    """Mengubah nilai numerik opsional menjadi float yang tervalidasi."""
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -89,20 +93,24 @@ def _optional_float(value: Any) -> float | None:
 
 
 def _positive_int(value: Any) -> int | None:
+    """Memvalidasi dimensi atau batas konfigurasi sebagai bilangan bulat positif."""
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
 def _last_dimension(shape: Sequence[Any]) -> int | None:
+    """Membaca dimensi fitur terakhir dari bentuk tensor model."""
     if not shape:
         return None
     return _positive_int(shape[-1])
 
 
 def _vector_literal(vector: Sequence[float]) -> str:
+    """Menyerialkan vektor numerik ke literal pgvector untuk query database."""
     return "[" + ",".join(format(value, ".9g") for value in vector) + "]"
 
 
 def _parse_vector(value: Any, expected_dimension: int) -> tuple[float, ...] | None:
+    """Memulihkan vektor numerik dari nilai pgvector atau representasi tersimpan."""
     if isinstance(value, str):
         normalized = value.strip().removeprefix("[").removesuffix("]")
         parts = [] if not normalized else normalized.split(",")

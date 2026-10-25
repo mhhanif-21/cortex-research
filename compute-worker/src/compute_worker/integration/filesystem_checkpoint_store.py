@@ -27,15 +27,10 @@ from compute_worker.integration.private_artifact_store import FilesystemPrivateA
 
 
 class FilesystemCheckpointStore(CheckpointStore):
-    """Persist checkpoints and active pointers below the private Docker volume.
-
-    A checkpoint object is immutable and content-addressed by its validated
-    state hash. The active pointer is mutable metadata, but it is replaced
-    atomically while holding a per-job lock so readers never observe a partial
-    JSON document.
-    """
+    """Menyimpan checkpoint dan pointer aktif secara privat pada volume Docker dengan pemeriksaan integritas."""
 
     def __init__(self, root: str | os.PathLike[str], artifact_store: PrivateArtifactStore) -> None:
+        """Mengikat root, artifact_store untuk operasi FilesystemCheckpointStore."""
         self._root = Path(root).resolve()
         self._root.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(self._root, 0o700)
@@ -124,10 +119,12 @@ class FilesystemCheckpointStore(CheckpointStore):
         return state
 
     def _pointer_path(self, job_id: UUID) -> Path:
+        """Menentukan lokasi pointer checkpoint aktif untuk identitas run yang tervalidasi."""
         return self._pointer_root / f"{job_id}.json"
 
     @contextmanager
     def _locked_pointer(self, job_id: UUID) -> Iterator[None]:
+        """Mengunci pointer checkpoint selama pemeriksaan dan pembaruan atomik."""
         lock_path = self._pointer_root / f"{job_id}.lock"
         with lock_path.open("a+", encoding="utf-8") as handle:
             os.chmod(lock_path, 0o600)
@@ -141,6 +138,7 @@ class FilesystemCheckpointStore(CheckpointStore):
 
     @staticmethod
     def _atomic_json_write(path: Path, value: dict[str, object]) -> None:
+        """Menyimpan JSON melalui file sementara sebelum mengganti target secara atomik."""
         payload = json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")
         temporary: Path | None = None
         try:

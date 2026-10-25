@@ -31,6 +31,7 @@ class AsyncpgPersonalizationTrainingRepository(PersonalizationTrainingPromotionM
     """Query dataset terisolasi owner dan promosi kandidat model secara atomik."""
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgPersonalizationTrainingRepository."""
         self._pool = pool
 
     async def fetch_candidate_rows(
@@ -137,6 +138,7 @@ class AsyncpgPersonalizationTrainingRepository(PersonalizationTrainingPromotionM
         )
 
     def _manifest(self, candidate: TrainedCandidate) -> dict[str, object]:
+        """Membangun manifest model dari hasil pelatihan dan metadata kontrak fiturnya."""
         return {
             "artifact_id": ARTIFACT_ID,
             "artifact_version": f"1.0.0-{candidate.dataset.source_hash.removeprefix('sha256:')[:12]}",

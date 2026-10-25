@@ -25,6 +25,7 @@ class AsyncpgNotificationRepository(NotificationRepository):
     """Persist the in-app fallback event without requiring a push provider."""
 
     def __init__(self, pool) -> None:
+        """Mengikat pool untuk operasi AsyncpgNotificationRepository."""
         self._pool = pool
 
     async def save_notification(self, notification: Notification) -> None:
@@ -103,6 +104,7 @@ class AsyncpgV2ReportNotificationDetailsProvider:
     """Resolve only canonical paper identity for safe report notifications."""
 
     def __init__(self, pool) -> None:
+        """Mengikat pool untuk operasi AsyncpgV2ReportNotificationDetailsProvider."""
         self._pool = pool
 
     async def for_completion(
@@ -150,6 +152,7 @@ class AsyncpgV2ReportNotificationDetailsProvider:
 
     @staticmethod
     def _details(row, job: Job, *, report_id: UUID | None) -> ReportNotificationDetails:
+        """Membaca judul dan identitas paper untuk notifikasi laporan scoped."""
         return ReportNotificationDetails(
             tenant_id=job.tenant_id,
             user_id=job.user_id,
@@ -165,6 +168,7 @@ class AsyncpgV2ReportNotificationAdapter:
     """Use the existing report notification service after durable outcomes."""
 
     def __init__(self, pool) -> None:
+        """Mengikat pool untuk operasi AsyncpgV2ReportNotificationAdapter."""
         notification_service = NotificationService(
             AsyncpgNotificationRepository(pool),
             PersistOnlyPushDelivery(),

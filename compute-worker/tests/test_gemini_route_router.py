@@ -95,3 +95,64 @@ def test_worker_production_route_composition_has_no_test_double_binding() -> Non
     assert "GeminiRouteRouter(" in router
     assert "AsyncpgModelRouteResolver(" in router
     assert not any(marker in handler + router for marker in ("Fake", "Mock", "InMemory"))
+
+
+@pytest.mark.asyncio
+async def test_cancelled_route_records_actual_attempt_before_releasing_job():
+    """Ledger cancellation memakai snapshot akun yang tepat dan tidak mengirim fallback."""
+    import asyncio
+
+    job = _job()
+    ledger = _Ledger()
+    calls = []
+
+    async def transport(model, payload, timeout):
+        """Memicu cancellation pada batas jaringan provider pertama."""
+        calls.append(model)
+        raise asyncio.CancelledError()
+
+    router = GeminiRouteRouter(
+        resolver=_Resolver(tuple(ModelRouteSnapshot(key, GEMINI_MODEL_IDS, 7) for key in MODEL_ROUTE_KEYS)),
+        ledger=ledger, transport=transport, api_key="test-key",
+        live_approved=True, budget=ProviderRequestBudget(4),
+    )
+    await router.prepare_job(job)
+    with pytest.raises(asyncio.CancelledError):
+        await router.invoke(stage="3_write", request_payload={}, validator=lambda value: value)
+    assert len(calls) == router.budget.used == 1
+    assert ledger.records[0]["job"] == job
+    assert ledger.records[0]["attempts"][0].failure_kind == "cancelled"
+    router.release_job(job)
+    assert not router._jobs and not router._job_snapshots and not router._budgets
+
+
+@pytest.mark.asyncio
+async def test_cancellation_ledger_timeout_preserves_cancellation(monkeypatch):
+    """Ledger yang macet tidak menahan cancellation atau memicu panggilan provider baru."""
+    import asyncio
+    from unittest.mock import AsyncMock
+    from types import SimpleNamespace
+    import compute_worker.service.gemini_route_router as route_module
+
+    monkeypatch.setattr(route_module, "CANCELLATION_LEDGER_TIMEOUT_SECONDS", 0.01)
+    job = _job()
+
+    async def cancelled_transport(*args):
+        """Membatalkan request provider yang sudah dihitung pada budget."""
+        raise asyncio.CancelledError()
+
+    async def blocked_ledger(**kwargs):
+        """Menggantikan I/O database yang berhenti merespons saat cancellation."""
+        await asyncio.Event().wait()
+
+    router = GeminiRouteRouter(
+        resolver=_Resolver(tuple(ModelRouteSnapshot(key, GEMINI_MODEL_IDS, 7) for key in MODEL_ROUTE_KEYS)),
+        ledger=SimpleNamespace(record_attempts=blocked_ledger),
+        transport=AsyncMock(side_effect=cancelled_transport), api_key="test-key",
+        live_approved=True, budget=ProviderRequestBudget(4),
+    )
+    await router.prepare_job(job)
+    with pytest.raises(asyncio.CancelledError):
+        await router.invoke(stage="3_write", request_payload={}, validator=lambda value: value)
+    assert router.budget.used == router._transport.await_count == 1
+    router.release_job(job)

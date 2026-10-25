@@ -34,6 +34,7 @@ class ReportNotificationService:
         notification_service: NotificationService,
         details_provider: ReportNotificationDetailsProvider,
     ) -> None:
+        """Mengikat notification_service, details_provider untuk operasi ReportNotificationService."""
         self._notification_service = notification_service
         self._details_provider = details_provider
 

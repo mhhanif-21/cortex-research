@@ -52,6 +52,7 @@ class FullTextHtmlUnavailableError(RuntimeError):
     llm_requests_used = 0
 
     def __init__(self, attempts: tuple[HtmlAcquisitionAttempt, ...]) -> None:
+        """Menetapkan pesan dan metadata kegagalan FullTextHtmlUnavailableError dari parameter konstruktor."""
         self.attempts = attempts
         failure_summary = ", ".join(
             f"{attempt.source_mode}:{attempt.failure_kind}" for attempt in attempts
@@ -68,6 +69,7 @@ class _SourceAcquisitionFailure(RuntimeError):
         *,
         http_status: int | None = None,
     ) -> None:
+        """Menetapkan pesan dan metadata kegagalan _SourceAcquisitionFailure dari parameter konstruktor."""
         self.failure_kind = failure_kind
         self.http_status = http_status
         super().__init__(failure_kind)

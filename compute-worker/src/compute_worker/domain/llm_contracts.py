@@ -16,27 +16,7 @@ from compute_worker.domain.llm_error_taxonomy import LlmErrorCode, is_retryable
 
 @dataclass(frozen=True)
 class LlmCallContext:
-    """
-    Konteks tracing untuk satu LLM call.
-
-    Digunakan untuk menulis ToolCallRecord (AID-003 §8) dan menghubungkan
-    setiap call ke run/job/node yang memicunya. Tidak mengandung konten
-    prompt atau paper (SA-004).
-
-    Fields:
-        run_id: UUID ReportRun yang memicu call ini.
-        job_id: UUID job di job_queue (IC-JOB-001 source of truth).
-        node_id: ID node graph yang membuat call (misal "1_plan").
-        call_id: UUID unik untuk satu call attempt ini.
-        tenant_id: Scope tenant (untuk RLS dan audit).
-        user_id: Owner laporan.
-        attempt: Nomor attempt job (1-indexed).
-        prompt_version: Versi prompt template yang digunakan.
-        model_version: Versi/identifier model Gemini.
-        schema_version: Versi schema output yang diharapkan.
-        input_hash: SHA-256 dari input konten (bukan prompt penuh).
-        fixture_id: Opsional — diisi saat menggunakan fake/replay provider.
-    """
+    """Konteks lineage satu panggilan LLM dengan scope dan hash input tanpa konten prompt atau paper."""
     run_id: UUID
     job_id: UUID
     node_id: str
@@ -62,26 +42,7 @@ class LlmCallContext:
 
 @dataclass(frozen=True)
 class LlmRequest:
-    """
-    Request ke provider LLM untuk satu node call.
-
-    Memisahkan system_instruction (versioned, trusted) dari user_content
-    (paper content, untrusted) sesuai AID-001 §1 dan SA-004.
-
-    LLM tidak boleh:
-    - Mengakses HTTP, DB, filesystem, atau object storage langsung (AID-003 §1)
-    - Memodifikasi system instruction berdasarkan user_content
-    - Membuat tool calls di luar allowlist
-
-    Fields:
-        system_instruction: Versioned system prompt dari prompt registry.
-                             Tidak mengandung user content atau paper text.
-        user_content: Input untrusted dari paper/kandidat.
-                             Dipisahkan dari system instruction.
-        schema_id: ID schema output yang diharapkan.
-        schema_version: Versi schema output.
-        context: Tracing context (bukan prompt content).
-    """
+    """Permintaan LLM yang memisahkan instruksi sistem terpercaya dari konten paper tidak terpercaya."""
     system_instruction: str
     user_content: str
     schema_id: str
@@ -102,16 +63,7 @@ class LlmRequest:
         return payload.encode("utf-8")
 
     def compute_input_hash(self) -> str:
-        """
-        Hitung SHA-256 dari konten input untuk lineage tracking.
-
-        Mencakup system_instruction + user_content + schema_id + schema_version
-        agar hash mencerminkan perubahan apapun pada input.
-        Sort-key tidak diperlukan karena ini string concat deterministik.
-
-        Returns:
-            String "sha256:{hex}".
-        """
+        """Hitung SHA-256 dari konten input untuk lineage tracking."""
         digest = hashlib.sha256(self.canonical_input_bytes()).hexdigest()
         return f"sha256:{digest}"
 
@@ -120,28 +72,7 @@ class LlmRequest:
 
 @dataclass(frozen=True)
 class LlmResponse:
-    """
-    Response sukses dari provider LLM.
-
-    raw_text mengandung output teks dari model. Schema validation
-    dilakukan SETELAH LlmResponse diterima oleh node handler — bukan di
-    dalam provider (IC-LLM-001: "schema validation after every response").
-
-    Jika raw_text tidak lolos schema validation, node handler
-    mengembalikannya ke repair gate (tahap 4b) atau terminal gate.
-
-    SA-004: raw_text adalah owner-only encrypted content.
-    Tidak boleh masuk ke normal logs. Provider hanya menyimpan hash.
-
-    Fields:
-        raw_text: Output teks mentah dari provider.
-        output_hash: SHA-256 dari raw_text (untuk lineage/replay).
-        schema_validated: False saat baru diterima; True setelah node handler
-                          menjalankan validate_structured_output tool.
-        latency_ms: Latensi call dalam milliseconds.
-        model: Identifier model yang menghasilkan response.
-        finish_reason: Alasan provider berhenti (stop, length, safety, dll.).
-    """
+    """Respons mentah LLM beserta hash dan latensi yang tetap memerlukan validasi kontrak setelah diterima."""
     raw_text: str
     output_hash: str
     schema_validated: bool
@@ -158,19 +89,7 @@ class LlmResponse:
         finish_reason: str = "stop",
         schema_validated: bool = False,
     ) -> "LlmResponse":
-        """
-        Factory method yang otomatis menghitung output_hash dari raw_text.
-
-        Args:
-            raw_text: Output teks dari provider.
-            latency_ms: Latensi call.
-            model: Model identifier.
-            finish_reason: Alasan berhenti (default "stop").
-            schema_validated: Apakah schema sudah divalidasi (default False).
-
-        Returns:
-            LlmResponse dengan output_hash terisi.
-        """
+        """Membentuk respons LLM beserta hash output yang dihitung dari teks mentahnya."""
         digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
         output_hash = f"sha256:{digest}"
         return cls(
@@ -187,37 +106,14 @@ class LlmResponse:
 
 @dataclass(frozen=True)
 class LlmError:
-    """
-    Error dari provider LLM dengan taxonomy yang definitif.
-
-    Menggunakan error taxonomy AID-003 §5 sehingga handler dapat membuat
-    keputusan retry/terminal tanpa branching ad-hoc di setiap node.
-
-    SA-004: message harus di-redact sebelum logging — tidak boleh mengandung
-    konten paper, prompt, atau data user yang bisa mengungkap informasi sensitif.
-
-    Fields:
-        code: LlmErrorCode yang definitif.
-        message: Pesan error yang sudah di-redact (aman untuk log).
-        retryable: True jika call dapat di-retry dalam run yang sama.
-                   Derivasi dari code via is_retryable.
-    """
+    """Kesalahan provider dengan kode, pesan tersensor dan kebijakan retry yang ditentukan taksonomi."""
     code: LlmErrorCode
     message: str
     retryable: bool
 
     @classmethod
     def from_code(cls, code: LlmErrorCode, message: str = "") -> "LlmError":
-        """
-        Factory yang otomatis mengisi retryable berdasarkan error taxonomy.
-
-        Args:
-            code: LlmErrorCode yang sesuai.
-            message: Pesan error yang sudah di-redact.
-
-        Returns:
-            LlmError dengan retryable=True/False sesuai taxonomy.
-        """
+        """Membentuk error LLM dengan retryability yang diturunkan dari kode taksonomi kegagalan."""
         return cls(
             code=code,
             message=message,
@@ -228,24 +124,7 @@ class LlmError:
 # Port abstrak
 
 class ReportGenerationPort(ABC):
-    """
-    Port abstrak untuk satu LLM call dalam workflow generasi laporan.
-
-    Contract penting (IC-LLM-001):
-    1. TIDAK ADA provider fallback. Jika Gemini gagal, kembalikan LlmError
-       dengan code yang sesuai. Handler yang memutuskan apakah retry atau terminal.
-    2. Schema validation dilakukan setelah setiap response — tapi itu tanggung
-       jawab node handler, bukan port ini.
-    3. Full prompt/response adalah owner-only encrypted — port tidak log konten ini.
-    4. Setiap call hanya satu attempt. Retry logic ada di node handler.
-
-    Implementasi konkret:
-    - FakeLlmProvider / ReplayLlmProvider (paket test, untuk test/CI)
-    - GeminiAdapter (future, butuh API key dari -M01)
-
-    Groq tidak digunakan untuk report generation (CDR--001).
-    Groq hanya digunakan untuk ranking LLM (sprint lain).
-    """
+    """Port satu attempt LLM laporan tanpa fallback provider atau pencatatan payload mentah."""
 
     @property
     def model_version(self) -> Optional[str]:
@@ -258,17 +137,4 @@ class ReportGenerationPort(ABC):
         self,
         request: LlmRequest,
     ) -> Union[LlmResponse, LlmError]:
-        """
-        Kirim satu LLM call dan kembalikan response atau error.
-
-        Args:
-            request: LlmRequest dengan system instruction, user content,
-                     schema info, dan tracing context.
-
-        Returns:
-            LlmResponse jika provider berhasil mengembalikan output.
-            LlmError jika terjadi error (timeout, quota, validation, dll.)
-
-        Tidak melempar exception — semua error path dikembalikan sebagai
-        LlmError dengan code yang definitif.
-        """
+        """Mengirim satu attempt LLM dan mengembalikan respons atau error bertipe tanpa melempar kegagalan provider."""

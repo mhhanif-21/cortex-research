@@ -158,6 +158,7 @@ class NormalizedPaper:
 
 @dataclass
 class _SectionBuilder:
+    """State sementara judul dan teks satu bagian selama parsing HTML paper."""
     section_id: str
     heading: str
     source_heading_level: int
@@ -170,14 +171,17 @@ class _SectionBuilder:
 
 
 def _normalize_space(value: str) -> str:
+    """Menggabungkan whitespace berulang menjadi spasi tunggal pada teks paper."""
     return " ".join(value.split())
 
 
 def _heading_key(value: str) -> str:
+    """Menormalisasi judul bagian untuk pencocokan heading dan aturan pengecualian."""
     return _normalize_space(value).casefold().rstrip(":")
 
 
 def _direct_exclusion_reason(heading: str) -> str | None:
+    """Menentukan alasan bagian HTML harus dikeluarkan dari teks sumber laporan."""
     key = _heading_key(heading)
     if key in {"keywords", "index terms"}:
         return "keyword_metadata"
@@ -191,6 +195,7 @@ def _direct_exclusion_reason(heading: str) -> str | None:
 
 
 def _sanitize_asset_url(source_url: str, source_path: str) -> AssetReference:
+    """Menormalisasi URL aset dan menolak skema atau lokasi yang tidak didukung."""
     candidate = source_path.strip()
     if not candidate:
         return AssetReference(source_path=source_path, asset_url=None, status="missing")

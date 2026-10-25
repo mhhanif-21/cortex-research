@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timezone
 from typing import Any, Mapping, Protocol
 from uuid import UUID
 
 from compute_worker.domain.job import Job, JobExecutionResult, JobOutcome
+from compute_worker.service.attempt_budget import bounded_report_attempt
+from compute_worker.service.report_provider_session import report_provider_session
 from compute_worker.domain.report_keys import require_report_paper_id
 from compute_worker.domain.router import JobContext
 from compute_worker.service.html_paper_normalizer import NormalizedPaper
@@ -37,6 +38,7 @@ class FormatReportExecutionService:
         artifact_writer: AsyncpgFormatArtifactWriter,
         worker_id: str,
     ) -> None:
+        """Mengikat source_loader, provider, artifact_writer, worker_id untuk operasi FormatReportExecutionService."""
         if not worker_id.strip():
             raise ValueError("worker_id wajib diisi")
         self._source_loader = source_loader
@@ -44,28 +46,21 @@ class FormatReportExecutionService:
         self._artifact_writer = artifact_writer
         self._worker_id = worker_id
 
+    @bounded_report_attempt
     async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
         """Menjalankan satu format report dan menulis artefaknya dalam satu transaksi."""
 
         pipeline_version = _pipeline_version(job.business_key)
         paper_id = _paper_id(job.business_key)
-        paper, _controlled = await self._source_loader.load(job)
-        remaining_seconds = (context.deadline - datetime.now(timezone.utc)).total_seconds()
-        if remaining_seconds <= 0:
-            return JobExecutionResult.retryable_failure(failure_code="DEADLINE_EXCEEDED")
-        paper_text, _table_text = build_paper_text(paper)
-        await self._provider.prepare_job(job)
         try:
-            artifacts = await asyncio.wait_for(
-                get_format_generator(pipeline_version)(
+            async with report_provider_session(self._source_loader, self._provider, job, context) as source:
+                paper, _controlled = source
+                paper_text, _table_text = build_paper_text(paper)
+                artifacts = await get_format_generator(pipeline_version)(
                     provider=self._provider, paper_text=paper_text
-                ),
-                timeout=remaining_seconds,
-            )
+                )
         except TimeoutError:
             return JobExecutionResult.retryable_failure(failure_code="PROVIDER_TIMEOUT")
-        finally:
-            self._provider.release_job(job)
         publication = FormatPublication(
             tenant_id=job.tenant_id,
             user_id=job.user_id,

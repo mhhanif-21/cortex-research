@@ -71,20 +71,7 @@ def is_allowlisted_azure_translator_endpoint(endpoint: str) -> bool:
 
 
 class AzureTranslatorAdapter(TranslationProviderPort):
-    """Call Azure Translator Text with a bounded `en` to `id` batch.
-
-    Args:
-        endpoint: HTTPS Azure Translator endpoint.
-        api_key: Server-side Azure subscription key; never rendered.
-        region: Optional Azure region header value.
-        timeout_seconds: Per-request timeout, capped by the owner script.
-        max_retries: Bounded retry count for timeout and 5xx only.
-        max_characters: Local fail-closed character budget.
-        max_requests: Local request budget; T04 uses one batch request.
-        opener: Injectable urlopen-compatible function for deterministic tests.
-        sleeper: Injectable sleep function for retry tests.
-        jitter: Injectable bounded jitter function for deterministic tests.
-    """
+    """Mengirim batch terjemahan abstrak Inggris ke Indonesia dengan batas ukuran dan jumlah permintaan."""
 
     def __init__(
         self,
@@ -101,6 +88,7 @@ class AzureTranslatorAdapter(TranslationProviderPort):
         sleeper: Callable[[float], None] = time.sleep,
         jitter: Callable[[float, float], float] = uniform,
     ) -> None:
+        """Mengikat endpoint, api_key, region, timeout_seconds, max_retries, max_characters, max_requests, translator_version, opener, sleeper, jitter untuk operasi AzureTranslatorAdapter."""
         if not is_allowlisted_azure_translator_endpoint(endpoint):
             raise ValueError("Azure Translator endpoint must be an allowlisted Azure HTTPS endpoint")
         if not api_key.strip():
@@ -279,12 +267,14 @@ def adapter_from_environment() -> AzureTranslatorAdapter:
     """Build the live adapter from server-side environment configuration."""
 
     def required(name: str) -> str:
+        """Membaca nilai environment wajib untuk konfigurasi adapter terjemahan."""
         value = os.getenv(name, "").strip()
         if not value or value.startswith("replace-with-"):
             raise RuntimeError(f"required translation configuration is missing: {name}")
         return value
 
     def bounded_int(name: str, default: int, minimum: int = 0) -> int:
+        """Memvalidasi bilangan konfigurasi adapter terhadap batas yang ditentukan."""
         raw = os.getenv(name, str(default))
         try:
             value = int(raw)

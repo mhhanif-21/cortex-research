@@ -1,8 +1,4 @@
-"""Gate deterministik Format 09: struktur telaah, skor rubrik, dan angka FACT SHEET.
-
-Modul ini memastikan tabel klaim konsisten dengan hitungan skor kode, seksi
-telaah mematuhi aturan penanda, dan tidak ada angka di luar sumber.
-"""
+"""Gate deterministik Format 09: struktur telaah, skor rubrik, dan angka FACT SHEET."""
 
 from __future__ import annotations
 

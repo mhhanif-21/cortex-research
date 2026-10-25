@@ -25,6 +25,7 @@ class SupabasePrivateReportAssetStore:
         bucket: str,
         client_factory: Callable[[], httpx.AsyncClient] | None = None,
     ) -> None:
+        """Mengikat base_url, service_key, bucket, client_factory untuk operasi SupabasePrivateReportAssetStore."""
         if not base_url.startswith("https://") or not service_key.strip() or not _BUCKET.fullmatch(bucket):
             raise V2ArtifactStateError("private Supabase Storage configuration is invalid")
         self._base_url = base_url.rstrip("/")

@@ -59,6 +59,7 @@ class AsyncpgFormatArtifactWriter:
     """Menulis laporan format dan artefaknya dalam satu transaksi PostgreSQL."""
 
     def __init__(self, pool) -> None:
+        """Mengikat pool untuk operasi AsyncpgFormatArtifactWriter."""
         self._pool = pool
 
     async def persist_success(
@@ -84,6 +85,7 @@ class AsyncpgFormatArtifactWriter:
     async def _duplicate_success(
         self, conn, job_id: UUID, publication: FormatPublication
     ) -> JobOutcome:
+        """Memverifikasi hasil sukses yang sudah tersimpan sebelum menerima publikasi ulang."""
         row = await conn.fetchrow(
             """
             SELECT r.content_hash, a.pipeline_version

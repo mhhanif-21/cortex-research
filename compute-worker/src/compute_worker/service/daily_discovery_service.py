@@ -7,13 +7,14 @@ import logging
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from contracts.arxiv import resolve_catalog_entry
+from contracts.daily_scheduling import resolve_user_timezone
 from compute_worker.domain.arxiv import ArxivPort, RawCandidate, SearchInput
 from compute_worker.domain.daily_discovery import DailyDiscoveryResult, DiscoveryCandidate
 from compute_worker.domain.job import Job
 from compute_worker.service.daily_discovery_common import (
-    JAKARTA,
     MAX_DAILY_OFFERS,
     MAX_FALLBACK_WINDOWS,
     DailyDiscoveryStateError,
@@ -23,33 +24,51 @@ from compute_worker.service.daily_discovery_repository import AsyncpgDailyDiscov
 
 
 class DailyDiscoveryService:
-    """Separates Arxiv retrieval from the durable, idempotent ranking publication."""
+    """Memisahkan pengambilan arXiv dan publikasi ranking harian yang idempoten."""
 
     def __init__(self, *, repository: AsyncpgDailyDiscoveryRepository, arxiv: ArxivPort, ranker: DailyRankingPort) -> None:
+        """Mengikat repositori, pencarian sumber, dan pemeringkat pada satu layanan."""
         self._repository = repository
         self._arxiv = arxiv
         self._ranker = ranker
 
     @staticmethod
-    def local_date(now: datetime | None = None) -> date:
-        """Menghitung tanggal lokal Jakarta dari waktu yang sadar zona waktu."""
+    def local_date(now: datetime | None = None, user_timezone: str | None = None) -> date:
+        """Menghitung tanggal zona akun dengan resolver yang sama seperti scheduler."""
         value = now or datetime.now(timezone.utc)
         if value.tzinfo is None:
             raise ValueError("daily discovery clock must be timezone-aware")
-        return value.astimezone(JAKARTA).date()
+        return value.astimezone(resolve_user_timezone(user_timezone)).date()
+
+    async def _calendar(self, job: Job, now: datetime | None) -> tuple[date, ZoneInfo]:
+        """Mempertahankan tanggal target job meskipun fetch/ranking melewati tengah malam."""
+        tz_name = await self._repository.timezone_for(job)
+        zone = resolve_user_timezone(tz_name)
+        current = self.local_date(now, tz_name)
+        prefix = "daily_fetch:" if job.type == "daily_fetch" else "daily-discovery:"
+        if job.business_key and job.business_key.startswith(prefix):
+            try:
+                current = date.fromisoformat(job.business_key.removeprefix(prefix))
+            except ValueError as exc:
+                raise DailyDiscoveryStateError("daily job target date is invalid") from exc
+        return current, zone
 
     async def fetch(self, job: Job, *, now: datetime | None = None) -> DailyDiscoveryResult:
         """Mengambil kandidat seluruh slot dengan degradasi terisolasi per slot."""
 
-        local_date = self.local_date(now)
+        local_date, zone = await self._calendar(job, now)
         run_id, status = await self._repository.get_or_create_run(job, local_date)
         if status in {"fetched", "ranked"}:
             return DailyDiscoveryResult(local_date=local_date, selected_count=0, already_completed=True)
         slots, _ = await self._repository.discovery_context(job)
         utc_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        local_day_start = datetime.combine(local_date, time.min, tzinfo=JAKARTA).astimezone(timezone.utc)
+        local_day_start = datetime.combine(local_date, time.min, tzinfo=zone).astimezone(timezone.utc)
+        day_end = datetime.combine(local_date + timedelta(days=1), time.min, tzinfo=zone).astimezone(timezone.utc)
+        utc_now = min(utc_now, day_end)
         for slot in slots:
-            entry = resolve_catalog_entry(slot.category_name)
+            entry = (slot.category_key, slot.category_name, slot.arxiv_category) if (
+                slot.category_key and slot.arxiv_category
+            ) else resolve_catalog_entry(slot.category_name)
             if entry is None:
                 # Satu kategori tak terpetakan hanya menggagalkan slotnya sendiri.
                 logging.getLogger(__name__).warning(
@@ -85,7 +104,7 @@ class DailyDiscoveryService:
     async def rank(self, job: Job, *, now: datetime | None = None) -> DailyDiscoveryResult:
         """Memeringkat kandidat tersisa lalu mempublikasikan daftar harian idempoten."""
 
-        local_date = self.local_date(now)
+        local_date, _ = await self._calendar(job, now)
         run_id, status, candidates, goal = await self._repository.candidates_for_ranking(job=job, local_date=local_date)
         if status == "ranked":
             return DailyDiscoveryResult(local_date=local_date, selected_count=0, already_completed=True)

@@ -11,13 +11,49 @@ from compute_worker.service.html_paper_normalizer_models import (
     VisualKind,
     VisualRecord,
     _normalize_space,
+    _sanitize_asset_url,
 )
 
 
 class _PaperHtmlParserVisualMixin:
     """Menangani container figure/table, baris tabel, dan capture formula."""
 
+    def _handle_visual_start(self, tag: str, attrs: Mapping[str, str]) -> None:
+        """Mengolah tag visual aktif tanpa mencampur state heading dan dokumen."""
+        if tag == "figure":
+            self._visual["nested_figure_depth"] = int(self._visual["nested_figure_depth"]) + 1
+        elif tag in {"figcaption", "caption"}:
+            if int(self._visual["nested_figure_depth"]) == 0:
+                self._visual["caption_depth"] = int(self._visual["caption_depth"]) + 1
+        elif tag == "img":
+            assets = self._visual["assets"]
+            if not isinstance(assets, list):
+                raise HtmlNormalizationError("visual asset accumulator is invalid")
+            assets.append(_sanitize_asset_url(self._source_url, attrs.get("src", "")))
+        elif tag == "svg":
+            self._visual["has_inline_svg"] = True
+        elif tag == "tr":
+            self._finish_table_row()
+            self._visual["row"] = []
+        elif tag in {"td", "th"}:
+            if self._visual["row"] is None:
+                self._visual["row"] = []
+            self._visual["cell"] = {
+                "parts": [],
+                "colspan": self._positive_span(attrs.get("colspan")),
+                "rowspan": self._positive_span(attrs.get("rowspan")),
+            }
+        elif tag == "math":
+            target: list[str] | None = None
+            if int(self._visual["caption_depth"]) > 0:
+                target = self._visual["caption_parts"]
+            elif self._visual["cell"] is not None:
+                target = self._visual["cell"]["parts"]
+            if target is not None:
+                self._start_math(attrs, target)
+
     def _start_visual(self, tag: str, attrs: Mapping[str, str]) -> None:
+        """Membuka state figure atau tabel baru beserta metadata sumbernya."""
         class_names = set(attrs.get("class", "").split())
         kind: VisualKind = "table" if tag == "table" or "ltx_table" in class_names else "figure"
         visual_id = attrs.get("id") or f"{kind}-{len(self._visual_records) + 1}"
@@ -40,12 +76,14 @@ class _PaperHtmlParserVisualMixin:
 
     @staticmethod
     def _positive_span(value: str | None) -> int:
+        """Membaca atribut bentang sel tabel sebagai bilangan positif yang aman."""
         try:
-            return max(1, int(value or "1"))
+            return min(100, max(1, int(value or "1")))
         except ValueError:
             return 1
 
     def _finish_table_row(self) -> None:
+        """Menyelesaikan satu baris tabel dan memasukkannya ke manifest visual."""
         if self._visual is None or self._visual["row"] is None:
             return
         row = self._visual["row"]
@@ -80,6 +118,8 @@ class _PaperHtmlParserVisualMixin:
                 if cell["rowspan"] > 1:
                     pending[column] = (cell["rowspan"] - 1, value)
             cursor += cell["colspan"]
+        if max(occupied, default=0) > 255 or len(self._visual["rows"]) >= 1024:
+            raise HtmlNormalizationError("visual table exceeds structural limits")
         if occupied:
             rows = self._visual["rows"]
             if not isinstance(rows, list):
@@ -88,6 +128,7 @@ class _PaperHtmlParserVisualMixin:
         self._visual["row"] = None
 
     def _finish_visual(self) -> None:
+        """Menyelesaikan visual aktif beserta caption, provenance dan isi tabelnya."""
         if self._visual is None:
             raise HtmlNormalizationError("visual state is missing")
         self._finish_table_row()
@@ -121,6 +162,7 @@ class _PaperHtmlParserVisualMixin:
         self._visual = None
 
     def _start_math(self, attrs: Mapping[str, str], target: list[str]) -> None:
+        """Membuka state pembacaan rumus dari elemen matematika HTML."""
         self._math_capture = {
             "depth": 1,
             "raw": [],
@@ -133,6 +175,7 @@ class _PaperHtmlParserVisualMixin:
         }
 
     def _continue_math(self, tag: str, attrs: Mapping[str, str]) -> None:
+        """Memperbarui state nested elemen matematika saat rumus sedang dibaca."""
         if self._math_capture is None:
             raise HtmlNormalizationError("math capture state is missing")
         self._math_capture["depth"] = int(self._math_capture["depth"]) + 1
@@ -143,6 +186,7 @@ class _PaperHtmlParserVisualMixin:
             self._math_capture["annotation_depth"] = self._math_capture["depth"]
 
     def _finish_math(self, tag: str) -> bool:
+        """Menyelesaikan rumus matematika dan menambahkan provenance sumbernya."""
         if self._math_capture is None:
             raise HtmlNormalizationError("math capture state is missing")
         capture = self._math_capture

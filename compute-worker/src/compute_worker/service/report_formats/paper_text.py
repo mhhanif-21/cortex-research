@@ -1,8 +1,4 @@
-"""Fondasi PAPER_TEXT produksi untuk seluruh format keluaran.
-
-Modul ini menyusun teks paper dari model `NormalizedPaper` yang sudah bersih
-dari References dan menempelkan teks tabel reportable secara deterministik.
-"""
+"""Fondasi PAPER_TEXT produksi untuk seluruh format keluaran."""
 
 from __future__ import annotations
 

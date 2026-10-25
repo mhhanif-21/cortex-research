@@ -65,8 +65,4 @@ class PushDeliveryPort(ABC):
     
     @abstractmethod
     async def send_push(self, notification: Notification) -> bool:
-        """
-        Attempts to push a notification.
-        Raises an exception or returns False on failure.
-        Returns True on success.
-        """
+        """Mengirim push dan mengembalikan status sukses; kegagalan dapat berupa False atau pengecualian provider."""

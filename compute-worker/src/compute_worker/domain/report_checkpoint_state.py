@@ -18,31 +18,7 @@ from compute_worker.domain.report_run import ReportRunStatus
 
 @dataclass
 class ReportRunState:
-    """
-    Snapshot state lengkap dari sebuah ReportRun pada titik checkpoint tertentu.
-
-    Ini adalah model yang di-serialize ke JSON dan disimpan di object storage.
-    Tidak menyimpan: API key, secret, full prompt, raw chain-of-thought,
-    atau full paper text yang sudah tersedia sebagai source artifact (AID-002 §3).
-
-    Fields:
-        state_schema_version: Versi schema untuk evolusi (AID-002 §8).
-        run_id: UUID run yang sedang di-checkpoint.
-        job_id: UUID job di job_queue yang memiliki run ini.
-        tenant_id: Scope tenant untuk RLS (AID-002 §8).
-        user_id: User owner run.
-        paper_revision_id: Canonical paper ID ("arxiv:{id}{rev}") — business key.
-        current_node: Node/tahap terakhir yang berhasil diselesaikan.
-        next_node: Node pertama yang akan dieksekusi saat resume.
-        lifecycle_status: Status lifecycle run saat checkpoint dibuat.
-        attempt: Nomor attempt (mirror dari job.attempt_count).
-        checkpoint_seq: Sequence number checkpoint (inkrement setiap save).
-        checkpoint_hash: SHA-256 dari serialized state (dipakai validasi).
-        budget: Budget LLM call saat checkpoint disimpan.
-        created_at: Waktu run pertama kali dibuat.
-        updated_at: Waktu checkpoint ini disimpan.
-        parent_run_id: UUID run sebelumnya jika ini re-drive (opsional).
-    """
+    """Snapshot run untuk resume checkpoint yang memuat scope, budget dan pointer artefak tanpa kredensial."""
 
     state_schema_version: str
     run_id: UUID
@@ -87,13 +63,7 @@ class ReportRunState:
     # Serialization helpers
 
     def to_dict(self) -> Dict[str, Any]:
-        """
-        Konversi ke dictionary yang aman untuk JSON serialization.
-
-        UUID dan datetime dikonversi ke string agar JSON serializable.
-        Field `checkpoint_hash` TIDAK disertakan dalam hash computation
-        (hash dihitung dari semua field lain).
-        """
+        """Mengubah state ke JSON dengan UUID/waktu berupa string dan mengecualikan hash checkpoint."""
         return {
             "state_schema_version": self.state_schema_version,
             "run_id": str(self.run_id),
@@ -134,16 +104,7 @@ class ReportRunState:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ReportRunState":
-        """
-        Buat ReportRunState dari dictionary (hasil JSON deserialization).
-
-        Args:
-            data: Dictionary dengan keys sesuai to_dict.
-
-        Raises:
-            CheckpointVersionMismatchError: jika state_schema_version tidak kompatibel.
-            KeyError/ValueError: jika field wajib hilang atau tipe tidak valid.
-        """
+        """Buat ReportRunState dari dictionary (hasil JSON deserialization)."""
         version = data.get("state_schema_version")
         if version != CHECKPOINT_SCHEMA_VERSION:
             raise CheckpointVersionMismatchError(
@@ -194,21 +155,7 @@ class ReportRunState:
 
     @classmethod
     def compute_hash(cls, state_dict: Dict[str, Any]) -> str:
-        """
-        Hitung SHA-256 hash dari state dictionary.
-
-        Hash dihitung dari semua field KECUALI `checkpoint_hash` itu sendiri
-        (untuk menghindari circular reference).
-
-        Menggunakan `sort_keys=True` agar output JSON deterministik
-        terlepas dari insert order dict di Python versi manapun.
-
-        Args:
-            state_dict: Dictionary dari to_dict tanpa field checkpoint_hash.
-
-        Returns:
-            String hex SHA-256, format "sha256:{hex}".
-        """
+        """Menghitung hash SHA-256 JSON kanonik dengan mengecualikan field checkpoint_hash itu sendiri."""
         # Kecualikan hash field sendiri dari komputasi
         payload = {k: v for k, v in state_dict.items() if k != "checkpoint_hash"}
         serialized = json.dumps(payload, sort_keys=True, ensure_ascii=False)
@@ -220,10 +167,5 @@ class ReportRunState:
         return self.compute_hash(self.to_dict())
 
     def is_hash_valid(self) -> bool:
-        """
-        True jika self.checkpoint_hash cocok dengan hash yang dihitung ulang.
-
-        Dipakai oleh Worker saat load checkpoint untuk mendeteksi korupsi
-        atau tampering (AID-002 §2.1: "hash/metadata-nya tidak cocok").
-        """
+        """True jika self.checkpoint_hash cocok dengan hash yang dihitung ulang."""
         return self.checkpoint_hash == self.compute_own_hash()

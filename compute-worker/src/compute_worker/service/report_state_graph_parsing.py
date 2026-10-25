@@ -74,6 +74,7 @@ class _ReportStateGraphParsingMixin:
         checkpoint_recorder: Optional[CheckpointRecorder] = None,
         private_artifact_store: Optional[PrivateArtifactStore] = None,
     ) -> None:
+        """Mengikat provider, prompt_registry, model_version, validation_recorder, reconciliation_recorder, clock, provider_name, max_retries_per_call, checkpoint_recorder, private_artifact_store untuk operasi _ReportStateGraphParsingMixin."""
         self._provider = provider
         self._registry = prompt_registry or PromptRegistry()
         provider_model_version = getattr(provider, "model_version", None)
@@ -111,13 +112,7 @@ class _ReportStateGraphParsingMixin:
         response: LlmResponse,
         trusted_evidence: Sequence[EvidenceReference] = (),
     ) -> tuple[BaseModel, tuple[str, ...]]:
-        """Validate a provider payload and attach trusted runtime metadata.
-
-        Providers may return the stage payload directly because the provider
-        response schema and prompt boundary describe model-owned data only.
-        A canonical envelope is still accepted for replay compatibility, but
-        its lineage/evidence fields are validated instead of trusted blindly.
-        """
+        """Memvalidasi payload provider dan menautkan metadata runtime; evidence keluaran model tidak dipercaya langsung."""
 
         envelope_type = CanonicalWorkflowEnvelope[schema_type]  # type: ignore[index]
         if not isinstance(payload, dict):
@@ -180,6 +175,7 @@ class _ReportStateGraphParsingMixin:
 
     @staticmethod
     def _decode_provider_json(raw_text: str) -> object:
+        """Mengurai keluaran provider menjadi JSON sebelum validasi kontrak tahap."""
         text = raw_text.strip()
         if text.startswith("```"):
             lines = text.splitlines()
@@ -254,6 +250,7 @@ class _ReportStateGraphParsingMixin:
     def _normalize_evidence(
         refs: Sequence[str | EvidenceReference], paper_text: str
     ) -> tuple[EvidenceReference, ...]:
+        """Menormalisasi evidence provider terhadap manifest sumber yang dipercaya runtime."""
         if all(isinstance(ref, EvidenceReference) for ref in refs):
             return tuple(refs)  # type: ignore[arg-type]
         normalized: list[EvidenceReference] = []
@@ -285,6 +282,7 @@ class _ReportStateGraphParsingMixin:
 
     @staticmethod
     def _escape_untrusted(value: str) -> str:
+        """Mengodekan konten paper agar tetap diperlakukan sebagai input tidak terpercaya."""
         return _DELIMITER_RE.sub(lambda match: match.group(0).replace("<", "&lt;"), value)
 
     @classmethod
@@ -297,6 +295,7 @@ class _ReportStateGraphParsingMixin:
         metadata_text: str,
         comparator: Optional[ComparatorSource],
     ) -> str:
+        """Menyusun payload input tahap dari state graph tanpa mencampur instruksi sistem."""
         parts = [
             "TRUSTED_WORKFLOW_CONTEXT\n" + json.dumps(trusted_context, sort_keys=True, ensure_ascii=False),
             "WORKFLOW_STATE_INPUT\n" + content,

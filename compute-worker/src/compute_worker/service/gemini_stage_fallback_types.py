@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 import hashlib
 import logging
+import asyncio
 from typing import Any, Generic, TypeVar
 
 from contracts.report_pipeline_v2 import (
@@ -78,6 +79,7 @@ class GeminiProviderFatalError(GeminiStageError):
         failure_kind: str,
         attempts: tuple[ProviderAttemptArtifact, ...],
     ) -> None:
+        """Menetapkan pesan dan metadata kegagalan GeminiProviderFatalError dari parameter konstruktor."""
         super().__init__(f"Gemini stage failed directly: {failure_kind}")
         self.failure_kind = failure_kind
         self.attempts = attempts
@@ -87,6 +89,7 @@ class GeminiProviderExhaustedError(GeminiStageError):
     """Every configured model returned a fallback-eligible failure."""
 
     def __init__(self, attempts: tuple[ProviderAttemptArtifact, ...]) -> None:
+        """Menetapkan pesan dan metadata kegagalan GeminiProviderExhaustedError dari parameter konstruktor."""
         super().__init__("Gemini stage exhausted the configured fallback sequence")
         self.attempts = attempts
 
@@ -95,7 +98,17 @@ class GeminiProviderBudgetExceededError(GeminiStageError):
     """The shared request budget stopped a call before it was sent."""
 
     def __init__(self, attempts: tuple[ProviderAttemptArtifact, ...]) -> None:
+        """Menetapkan pesan dan metadata kegagalan GeminiProviderBudgetExceededError dari parameter konstruktor."""
         super().__init__("Gemini provider request budget is exhausted")
+        self.attempts = attempts
+
+
+class GeminiStageCancelledError(asyncio.CancelledError):
+    """Meneruskan cancellation beserta lineage panggilan yang benar-benar sudah dikirim."""
+
+    def __init__(self, attempts: tuple[ProviderAttemptArtifact, ...]) -> None:
+        """Menyimpan metadata aman tanpa mengubah cancellation menjadi kegagalan fallback."""
+        super().__init__("Gemini stage cancelled")
         self.attempts = attempts
 
 
@@ -132,6 +145,7 @@ class ProviderRequestBudget:
     """One shared cap; every actual model call consumes exactly one slot."""
 
     def __init__(self, cap: int = DEFAULT_PROVIDER_REQUEST_CAP) -> None:
+        """Mengikat cap untuk operasi ProviderRequestBudget."""
         if cap <= 0:
             raise ValueError("provider request cap must be positive")
         self._cap = cap
@@ -166,4 +180,5 @@ def timeout_for_stage(stage: PipelineStage) -> float:
 
 
 def _hash_body(body: str) -> str:
+    """Menghitung hash payload provider untuk lineage tanpa menyimpan kontennya."""
     return f"sha256:{hashlib.sha256(body.encode('utf-8')).hexdigest()}"

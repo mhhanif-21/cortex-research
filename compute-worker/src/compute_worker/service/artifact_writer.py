@@ -31,11 +31,7 @@ class ReportCompletionNotifier(Protocol):
 
 
 class ArtifactWriter:
-    """Validate and delegate one atomic report completion.
-
-    The worker lease is checked by the transaction adapter against the locked
-    database row, not trusted from a stale `Job` object supplied by the caller.
-    """
+    """Memvalidasi outcome laporan sebelum mendelegasikan publikasi atomik ke repository produksi."""
 
     def __init__(
         self,
@@ -43,6 +39,7 @@ class ArtifactWriter:
         worker_id: str,
         report_notifier: Optional[ReportCompletionNotifier] = None,
     ) -> None:
+        """Mengikat repository, worker_id, report_notifier untuk operasi ArtifactWriter."""
         if not worker_id.strip():
             raise ValueError("worker_id is required")
         self._repository = repository
@@ -56,14 +53,7 @@ class ArtifactWriter:
         *,
         now: Optional[datetime] = None,
     ) -> JobOutcome:
-        """Atomically persist report, signal, paper, exclusion, and job success.
-
-        Raises:
-            ArtifactValidationError: output identity/quality is invalid.
-            ArtifactStateError: current database state or lease is unsafe.
-            Exception: repository/database errors propagate after transaction
-                rollback so the caller can map them to the job retry policy.
-        """
+        """Mempublikasikan laporan, sinyal, paper, exclusion dan outcome job dalam satu transaksi atomik."""
         if outcome.job_id != job.id:
             raise ArtifactValidationError("outcome job_id does not match job")
         if outcome.tenant_id != job.tenant_id or outcome.user_id != job.user_id:

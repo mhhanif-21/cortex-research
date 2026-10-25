@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from persistence.report_admission import ReportQuotaExceeded
 
 from compute_worker.domain.inactivity_generation import (
     InactivityRunResult,
@@ -24,6 +25,7 @@ from compute_worker.service.inactivity_generation_support import (
 class InactivityGenerationService:
     """Layanan orkestrasi generasi ringkasan inactivity harian."""
     def __init__(self, *, repository: AsyncpgInactivityRepository, selector: InactivitySelector) -> None:
+        """Mengikat repository, selector untuk operasi InactivityGenerationService."""
         self._repository = repository
         self._selector = selector
 
@@ -89,6 +91,9 @@ class InactivityGenerationService:
                 final_selector_candidate_ids=final_selector_candidate_ids,
                 personalization_model_version=personalization_model_version,
             )
+        except ReportQuotaExceeded as error:
+            await self._repository.abandon(run_id, job)
+            raise RuntimeError("Daily report capacity is unavailable") from error
         except InactivityGenerationStateError:
             await self._repository.abandon(run_id, job)
             raise

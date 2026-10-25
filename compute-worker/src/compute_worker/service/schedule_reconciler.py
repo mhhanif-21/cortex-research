@@ -1,9 +1,4 @@
-"""Rekonsiliasi jadwal harian ke job_queue untuk seluruh pengguna aktif.
-
-Jika worker bangun (KEDA atau deployment) dan pengguna aktif kehilangan baris
-'inactivity_autonomous_generation', 'daily_fetch', atau 'daily_reminder',
-baris tersebut langsung dijadwalkan ulang memakai modul penjadwalan kanonik.
-"""
+"""Rekonsiliasi jadwal harian ke job_queue untuk seluruh pengguna aktif."""
 
 from __future__ import annotations
 
@@ -26,11 +21,7 @@ LOGGER = logging.getLogger(__name__)
 async def reconcile_active_schedules(
     pool: Any, *, now_utc: datetime | None = None, batch_size: int = 100
 ) -> int:
-    """Memastikan jadwal harian mendatang ada di job_queue untuk semua pengguna.
-
-    Pemindaian user_settings dilakukan per batch keyset agar tabel tidak pernah
-    dimuat penuh ke memori saat jumlah pengguna aktif bertumbuh.
-    """
+    """Memastikan jadwal harian mendatang ada di job_queue untuk semua pengguna."""
 
     current_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
 

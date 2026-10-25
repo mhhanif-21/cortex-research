@@ -37,6 +37,7 @@ class RealReportJobHandler:
     """Job-router adapter that resolves private source input before the graph."""
 
     def __init__(self, graph: ReportStateGraph, source_resolver: PrivateReportSourceResolver) -> None:
+        """Mengikat graph, source_resolver untuk operasi RealReportJobHandler."""
         self._graph = graph
         self._source_resolver = source_resolver
 
