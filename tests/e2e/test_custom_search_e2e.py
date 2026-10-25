@@ -49,8 +49,8 @@ async def test_search_and_generate_produces_reports(harness):
     assert replay.status_code == 200, replay.text
     assert replay.json()["generated_papers"] == generate.json()["generated_papers"]
     quota_units = await harness.pool.fetchval(
-        """SELECT COALESCE(sum(units),0) FROM quota_usage_log
-           WHERE tenant_id=$1 AND user_id=$2 AND capability='custom-search-report-generation'""",
+        """SELECT count(*) FROM report_admissions
+           WHERE tenant_id=$1 AND user_id=$2""",
         tenant_id, user_id,
     )
     assert quota_units == 2

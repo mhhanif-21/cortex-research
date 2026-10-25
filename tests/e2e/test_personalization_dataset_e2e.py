@@ -5,11 +5,12 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from hashlib import sha256
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 import pytest
 
-from compute_worker.domain.job import Job, JobStatus
+from tests.e2e.support_workflow import today as _today, build_job as _build_job, triage_headers as _triage_headers
+
+from compute_worker.domain.job import JobStatus
 from compute_worker.domain.personalization_training import normalize_label_source
 from compute_worker.service.inactivity_generation_repository import (
     AsyncpgInactivityRepository,
@@ -34,37 +35,7 @@ from compute_worker.service.personalization_training_storage import (
 
 from tests.e2e import fakes, seed
 
-JAKARTA = ZoneInfo("Asia/Jakarta")
 PROXY_JOB_TYPE = "triage.proxy_interest_score"
-
-
-def _today() -> date:
-    """Mengembalikan tanggal lokal Asia/Jakarta agar scope pengujian selaras."""
-
-    return datetime.now(timezone.utc).astimezone(JAKARTA).date()
-
-
-def _build_job(tenant_id: UUID, user_id: UUID, job_type: str = "personalization.embedding") -> Job:
-    """Membangun Job valid untuk pemanggilan repositori tanpa antrean."""
-
-    now = datetime.now(timezone.utc)
-    return Job(
-        job_id=uuid4(),
-        tenant_id=tenant_id,
-        user_id=user_id,
-        job_type=job_type,
-        status=JobStatus.RUNNING,
-        created_at=now,
-        updated_at=now,
-    )
-
-
-def _triage_headers(harness, user_id: UUID, key: str) -> dict[str, str]:
-    """Menyusun header triase wajib Idempotency-Key dan X-Correlation-ID."""
-
-    headers = harness.auth_headers(user_id, correlation_id=uuid4())
-    headers["Idempotency-Key"] = key
-    return headers
 
 
 async def _register_proxy_handler(harness) -> None:
@@ -296,7 +267,7 @@ async def test_translated_abstract_never_enters_embedding_dataset(harness):
             user_id,
         )
 
-    job = _build_job(tenant_id, user_id)
+    job = _build_job(tenant_id, user_id, "personalization.embedding", status=JobStatus.RUNNING)
     repository = AsyncpgInactivityRepository(harness.pool)
     _, _, candidates, _, _ = await repository.load_context(job, _today())
     candidate = next(item for item in candidates if item.paper_id == paper_id)
@@ -348,6 +319,6 @@ async def test_translated_abstract_never_enters_embedding_dataset(harness):
     training_repository = AsyncpgPersonalizationTrainingRepository(harness.pool)
     builder = PersonalizationDatasetBuilder(training_repository)
     with pytest.raises(InsufficientPersonalizationData) as excinfo:
-        await builder.build(_build_job(tenant_id, user_id, "personalization_model_training"))
+        await builder.build(_build_job(tenant_id, user_id, "personalization_model_training", status=JobStatus.RUNNING))
     # Baris dengan hash abstrak Indonesia tidak selaras dengan embedding lalu ditolak dataset.
     assert excinfo.value.reason == "no_usable_rows"

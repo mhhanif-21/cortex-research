@@ -134,10 +134,11 @@ async def test_rating_json_body_feeds_min_rating_filter(harness):
     )
 
     headers = harness.auth_headers(user_id)
-    invalid = await harness.core.put(
-        f"/v1/reports/{report_id}/rating", json={"score": 0}, headers=headers
-    )
-    assert invalid.status_code == 422
+    for score in (0, 11):
+        invalid = await harness.core.put(
+            f"/v1/reports/{report_id}/rating", json={"score": score}, headers=headers
+        )
+        assert invalid.status_code == 422
 
     saved = await harness.core.put(
         f"/v1/reports/{report_id}/rating", json={"score": 9}, headers=headers

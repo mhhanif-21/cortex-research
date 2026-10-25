@@ -5,40 +5,17 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timedelta, timezone
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 import pytest
 
-from compute_worker.domain.job import Job, JobStatus
+from tests.e2e.support_workflow import today as _today, build_job as _build_job
+
 from compute_worker.service.inactivity_generation_repository import (
     AsyncpgInactivityRepository,
 )
 from compute_worker.service.inactivity_generation_support import DEFAULT_RESEARCH_GOAL
 
 from tests.e2e import seed
-
-JAKARTA = ZoneInfo("Asia/Jakarta")
-
-
-def _today() -> date:
-    """Mengembalikan tanggal lokal Jakarta agar jendela sinyal selaras dengan repositori."""
-
-    return datetime.now(timezone.utc).astimezone(JAKARTA).date()
-
-
-def _build_job(tenant_id: UUID, user_id: UUID) -> Job:
-    """Membangun Job valid untuk pemanggilan load_context tanpa antrean."""
-
-    now = datetime.now(timezone.utc)
-    return Job(
-        job_id=uuid4(),
-        tenant_id=tenant_id,
-        user_id=user_id,
-        job_type="inactivity_autonomous_generation",
-        status=JobStatus.QUEUED,
-        created_at=now,
-        updated_at=now,
-    )
 
 
 async def _seed_research_goal(pool, tenant_id: UUID, user_id: UUID, goal_text: str) -> None:

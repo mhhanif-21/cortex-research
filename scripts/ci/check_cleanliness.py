@@ -26,8 +26,6 @@ DOCSTRING_SCAN_DIRS = [
     "compute-worker/src",
 ]
 
-DOCSTRING_BASELINE_PATH = Path("scripts/ci/docstring_baseline.txt")
-
 SIZE_RULES = [
     ("persistence", ".py", 350),
     ("core-service/src", ".py", 350),
@@ -74,7 +72,8 @@ def iter_files(scan_dirs: list[str]) -> list[Path]:
         root = Path(scan_dir)
         if not root.exists():
             continue
-        for path in root.rglob("*"):
+        candidates = [root] if root.is_file() else root.rglob("*")
+        for path in candidates:
             if not path.is_file():
                 continue
             if any(part in SKIP_DIR_NAMES for part in path.parts):
@@ -121,44 +120,31 @@ def check_file_size(path: Path) -> list[str]:
     return []
 
 
-def collect_missing_docstrings(path: Path) -> list[str]:
-    """Mengumpulkan penanda docstring modul, kelas publik, dan fungsi publik yang hilang."""
-
+def collect_docstring_findings(path: Path) -> list[str]:
+    """Memeriksa docstring modul, kelas dan fungsi, termasuk entitas privat serta bersarang."""
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
     except (SyntaxError, UnicodeDecodeError, OSError):
         return []
+    findings: list[str] = []
 
-    markers: list[str] = []
-    rel = str(path)
+    def visit(node: ast.AST, scope: str = "") -> None:
+        """Menelusuri seluruh cabang AST sambil mempertahankan nama scope entitas."""
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            name = getattr(node, "name", "<module>")
+            qualified = f"{scope}.{name}" if scope else name
+            docstring = ast.get_docstring(node)
+            marker = f"{path}::{qualified}"
+            if not docstring or not docstring.strip():
+                findings.append(f"{marker}: docstring hilang")
+            elif len(docstring.strip().splitlines()) > 2:
+                findings.append(f"{marker}: docstring melebihi dua baris")
+            scope = "" if isinstance(node, ast.Module) else qualified
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
 
-    def record(node: ast.AST, qualname: str) -> None:
-        if not ast.get_docstring(node, clean=False):
-            markers.append(f"{rel}::{qualname}")
-
-    record(tree, "<module>")
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef):
-            if not node.name.startswith("_"):
-                record(node, node.name)
-                for child in node.body:
-                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and not child.name.startswith("_"):
-                        record(child, f"{node.name}.{child.name}")
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_"):
-            record(node, node.name)
-    return markers
-
-
-def load_docstring_baseline() -> set[str]:
-    """Memuat daftar docstring hilang yang telah dibaselined agar lint tetap lulus."""
-
-    if not DOCSTRING_BASELINE_PATH.exists():
-        return set()
-    return {
-        line.strip()
-        for line in DOCSTRING_BASELINE_PATH.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    }
+    visit(tree)
+    return findings
 
 
 def main() -> int:
@@ -178,12 +164,12 @@ def main() -> int:
         findings.extend(check_cleanliness(path))
         findings.extend(check_file_size(path))
 
-    baseline = load_docstring_baseline()
-    docstring_files = [path for path in iter_files(DOCSTRING_SCAN_DIRS) if path.suffix == ".py"]
-    for path in docstring_files:
-        for marker in collect_missing_docstrings(path):
-            if marker not in baseline:
-                findings.append(f"{marker}: docstring publik hilang (pelanggaran baru)")
+    # Bahasa dan mutu penjelasan diperiksa melalui review; AST hanya memeriksa bentuk.
+    for path in files:
+        if path.suffix == ".py" and any(
+            path.resolve().is_relative_to(Path(root).resolve()) for root in DOCSTRING_SCAN_DIRS
+        ):
+            findings.extend(collect_docstring_findings(path))
 
     if findings:
         print("Pemeriksaan kebersihan GAGAL:")

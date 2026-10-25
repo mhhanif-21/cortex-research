@@ -55,7 +55,7 @@ async def test_foreign_user_cannot_generate_from_another_session(harness):
         proxy_jobs = await conn.fetchval(
             "SELECT count(*) FROM job_queue WHERE job_type='triage.proxy_interest_score'"
         )
-        quota_units = await conn.fetchval("SELECT COALESCE(sum(units),0) FROM quota_usage_log")
+        quota_units = await conn.fetchval("SELECT count(*) FROM report_admissions")
         intruder_papers = await conn.fetchval(
             "SELECT count(*) FROM papers WHERE user_id=$1", intruder_id
         )

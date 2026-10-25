@@ -342,3 +342,14 @@ async def harness(run_migrations, monkeypatch):
         await pool.close()
         await api_pool.close()
         await worker_pool.close()
+
+
+@pytest.fixture(autouse=True)
+def isolated_arxiv_catalog(monkeypatch):
+    """Menyekat I/O taxonomy eksternal; parser dan resolver produksi tetap dijalankan."""
+    from core_service.infrastructure import category_catalog_runtime as catalog
+
+    catalog.reset_arxiv_catalog_cache()
+    monkeypatch.setattr(catalog, "_fetch_taxonomy_html", lambda _url: "")
+    yield
+    catalog.reset_arxiv_catalog_cache()

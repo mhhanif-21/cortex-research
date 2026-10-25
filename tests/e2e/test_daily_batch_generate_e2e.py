@@ -66,8 +66,8 @@ async def test_batch_generate_queues_reports_and_excludes_unselected(harness):
             user_id,
         )
         quota_units = await conn.fetchval(
-            """SELECT COALESCE(sum(units),0) FROM quota_usage_log
-               WHERE tenant_id=$1 AND user_id=$2 AND capability='daily-list-report-generation'""",
+            """SELECT count(*) FROM report_admissions
+               WHERE tenant_id=$1 AND user_id=$2""",
             tenant_id,
             user_id,
         )
@@ -128,8 +128,8 @@ async def test_batch_generate_is_idempotent_for_repeated_key(harness):
             user_id,
         )
         quota_units = await conn.fetchval(
-            """SELECT COALESCE(sum(units),0) FROM quota_usage_log
-               WHERE tenant_id=$1 AND user_id=$2 AND capability='daily-list-report-generation'""",
+            """SELECT count(*) FROM report_admissions
+               WHERE tenant_id=$1 AND user_id=$2""",
             tenant_id,
             user_id,
         )

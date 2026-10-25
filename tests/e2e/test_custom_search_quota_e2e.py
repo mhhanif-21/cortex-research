@@ -54,7 +54,7 @@ async def test_generate_rejects_whole_request_when_daily_quota_exceeded(harness,
         proxy_jobs = await conn.fetchval(
             "SELECT count(*) FROM job_queue WHERE job_type='triage.proxy_interest_score'"
         )
-        quota_units = await conn.fetchval("SELECT COALESCE(sum(units),0) FROM quota_usage_log")
+        quota_units = await conn.fetchval("SELECT count(*) FROM report_admissions")
         session_status = await conn.fetchval(
             "SELECT status FROM custom_search_sessions WHERE id=$1", body["session_id"]
         )
@@ -68,7 +68,7 @@ async def test_generate_rejects_whole_request_when_daily_quota_exceeded(harness,
     assert allowed.json()["generated_count"] == 1
 
     async with harness.pool.acquire() as conn:
-        quota_units = await conn.fetchval("SELECT COALESCE(sum(units),0) FROM quota_usage_log")
+        quota_units = await conn.fetchval("SELECT count(*) FROM report_admissions")
     assert quota_units == 1
 
     second = await _search(harness, user_id, "machine-learning", 1)

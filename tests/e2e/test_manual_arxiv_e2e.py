@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 
 from tests.e2e import fakes, seed
+from test_support.report_admission import seed_report_usage
 
 
 async def _prepare(harness):
@@ -123,15 +124,7 @@ async def test_quota_exceeded_defers_paper(harness):
     tenant_id, user_id = await _prepare(harness)
 
     async with harness.pool.acquire() as conn:
-        await conn.execute(
-            """INSERT INTO quota_usage_log
-               (id, tenant_id, user_id, capability, provider, period_start, units, correlation_id)
-               VALUES ($1,$2,$3,'manual-report-generation','gemini',CURRENT_DATE,50,$4)""",
-            uuid4(),
-            tenant_id,
-            user_id,
-            uuid4(),
-        )
+        await seed_report_usage(conn, tenant_id, user_id, 50)
 
     response = await _submit(harness, user_id, "2601.00012", "e2e-manual-quota-0001")
     assert response.status_code == 202, response.text
@@ -143,7 +136,7 @@ async def test_quota_exceeded_defers_paper(harness):
         status = await conn.fetchval("SELECT status::text FROM papers WHERE id=$1", body["paper_id"])
         decision = await conn.fetchrow("SELECT decision,decision_actor FROM papers WHERE id=$1", body["paper_id"])
         report_jobs = await conn.fetchval(
-            "SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'"
+            "SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2' AND status='queued'"
         )
 
     assert status == "deferred"

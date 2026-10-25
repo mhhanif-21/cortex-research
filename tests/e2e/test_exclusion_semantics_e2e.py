@@ -4,47 +4,16 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 import pytest
 
-from compute_worker.domain.job import Job, JobStatus
+from tests.e2e.support_workflow import today as _today, build_job as _build_job, triage_headers as _triage_headers
+
 from compute_worker.service.inactivity_generation_repository import (
     AsyncpgInactivityRepository,
 )
 
 from tests.e2e import seed
-
-JAKARTA = ZoneInfo("Asia/Jakarta")
-
-
-def _today() -> date:
-    """Mengembalikan tanggal lokal Asia/Jakarta agar selaras dengan jadwal harian."""
-
-    return datetime.now(timezone.utc).astimezone(JAKARTA).date()
-
-
-def _build_job(tenant_id: UUID, user_id: UUID) -> Job:
-    """Membangun Job valid untuk pemanggilan load_context tanpa antrean."""
-
-    now = datetime.now(timezone.utc)
-    return Job(
-        job_id=uuid4(),
-        tenant_id=tenant_id,
-        user_id=user_id,
-        job_type="inactivity_autonomous_generation",
-        status=JobStatus.QUEUED,
-        created_at=now,
-        updated_at=now,
-    )
-
-
-def _triage_headers(harness, user_id: UUID, key: str) -> dict[str, str]:
-    """Menyusun header triase wajib Idempotency-Key dan X-Correlation-ID."""
-
-    headers = harness.auth_headers(user_id, correlation_id=uuid4())
-    headers["Idempotency-Key"] = key
-    return headers
 
 
 async def _triage(harness, user_id: UUID, paper_id: UUID, action: str, score: int | None, key: str):

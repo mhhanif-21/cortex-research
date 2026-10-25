@@ -9,8 +9,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from core_service.infrastructure.triage_runtime import MANUAL_REPORT_QUOTA_CAPABILITY
 from tests.e2e import seed
+from test_support.report_admission import seed_report_usage
 
 JAKARTA = ZoneInfo("Asia/Jakarta")
 _PIPELINE = "html_single_paper_v2"
@@ -36,17 +36,7 @@ async def test_accept_defers_when_manual_quota_exhausted_then_regenerates(harnes
     paper_id = papers[0][0]
 
     async with harness.pool.acquire() as conn:
-        await conn.execute(
-            """INSERT INTO quota_usage_log
-               (id, tenant_id, user_id, capability, provider, period_start, units, correlation_id)
-               VALUES ($1,$2,$3,$4,'gemini',CURRENT_DATE,$5,$6)""",
-            uuid4(),
-            tenant_id,
-            user_id,
-            MANUAL_REPORT_QUOTA_CAPABILITY,
-            quota,
-            uuid4(),
-        )
+        await seed_report_usage(conn, tenant_id, user_id, quota)
 
     triage_headers = harness.auth_headers(user_id, correlation_id=uuid4())
     triage_headers["Idempotency-Key"] = "e2e-quota-defer-0001"
@@ -67,7 +57,7 @@ async def test_accept_defers_when_manual_quota_exhausted_then_regenerates(harnes
             "SELECT action FROM triage_decisions WHERE paper_id=$1", paper_id
         )
         report_jobs = await conn.fetchval(
-            "SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2' "
+            "SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2' AND status='queued' "
             "AND tenant_id=$1 AND user_id=$2 AND business_key LIKE '%' || $3",
             tenant_id,
             user_id,
@@ -86,14 +76,13 @@ async def test_accept_defers_when_manual_quota_exhausted_then_regenerates(harnes
     assert report_jobs == 0
     assert audit["quota_deferred"] == "true"
 
+    bypass = await harness.core.post(
+        "/v1/reports/generate", json={"paper_id": str(paper_id), "pipeline_version": _PIPELINE},
+        headers=harness.auth_headers(user_id, idempotency_key="e2e-block-bypass-0001"),
+    )
+    assert bypass.status_code == 429, bypass.text
     async with harness.pool.acquire() as conn:
-        await conn.execute(
-            "DELETE FROM quota_usage_log WHERE tenant_id=$1 AND user_id=$2 "
-            "AND capability=$3 AND period_start=CURRENT_DATE",
-            tenant_id,
-            user_id,
-            MANUAL_REPORT_QUOTA_CAPABILITY,
-        )
+        await conn.execute("DELETE FROM report_admissions WHERE tenant_id=$1 AND user_id=$2", tenant_id, user_id)
 
     regenerate = await harness.core.post(
         "/v1/reports/generate",
