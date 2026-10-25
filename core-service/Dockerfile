@@ -9,7 +9,8 @@ WORKDIR /app
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin core
 
 COPY core-service/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.lock ./requirements.lock
+RUN pip install --no-cache-dir -c requirements.lock -r requirements.txt && pip check
 
 COPY --chown=core:core core-service/src ./src
 COPY --chown=core:core contracts ./contracts
@@ -20,7 +21,7 @@ COPY --chown=core:core core-service/alembic.ini ./
 FROM base AS test
 
 COPY core-service/requirements-test.txt ./
-RUN pip install --no-cache-dir -r requirements-test.txt
+RUN pip install --no-cache-dir -c requirements.lock -r requirements-test.txt && pip check
 COPY --chown=core:core core-service/tests ./tests
 RUN mkdir -p /app/.pytest_cache && chown core:core /app/.pytest_cache
 USER core

@@ -1,11 +1,12 @@
-# Purpose: run the Flutter client tests in an isolated, reproducible container.
-# Boundary: this image is test-only; it does not represent a mobile release image.
-FROM ghcr.io/cirruslabs/flutter:3.35.2
+# Menjalankan test Flutter dengan dependency yang dikunci dan tanpa konfigurasi release.
+FROM ghcr.io/cirruslabs/flutter:3.35.2 AS sdk
 
 WORKDIR /app
 
-COPY pubspec.yaml ./
-RUN flutter pub get
+FROM sdk AS test
+
+COPY pubspec.yaml pubspec.lock ./
+RUN flutter pub get --enforce-lockfile
 
 COPY . .
 

@@ -9,10 +9,12 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  file_picker: ^8.1.7
   flutter_secure_storage: ^9.2.4
   flutter_math_fork: ^0.7.4
   google_fonts: ^6.2.1
+  crypto: ^3.0.6
+  cryptography: ^2.7.0
+  timezone: ^0.10.1
   http: ^1.6.0
   http_parser: ^4.1.2
   path_provider: ^2.1.5

@@ -1,4 +1,4 @@
-"""Memastikan foundation validation dapat memakai ACA bersama tanpa mutasi konfigurasi."""
+"""Memastikan foundation production dapat memakai ACA bersama tanpa mutasi konfigurasi."""
 
 from pathlib import Path
 

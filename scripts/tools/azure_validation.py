@@ -10,7 +10,7 @@ from deployment_audit_config import ROOT, AuditError, azure_json, load_config, s
 def main() -> int:
     """Mengompilasi template atau memeriksa parameter environment yang disiapkan operator."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--environment", default="validation")
+    parser.add_argument("--environment", default="production")
     parser.add_argument("--mode", choices=("compile", "validate", "what-if"), default="what-if")
     arguments = parser.parse_args()
     try:

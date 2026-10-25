@@ -2,15 +2,15 @@
 // secret creation, and immutable image push. Never put secret values here.
 using './main.bicep'
 
-param resourceGroupName = 'cortex-research-validation-rg'
+param resourceGroupName = 'cortex-research-production-rg'
 param location = 'southeastasia'
 param projectTag = 'cortex_research'
-param environmentTag = 'validation'
+param environmentTag = 'production'
 param ownerTag = 'project-owner'
 param costCenterTag = 'azure-student'
 param expiresOnTag = '2026-12-31'
 
-param budgetName = 'cortex-research-validation-budget'
+param budgetName = 'cortex-research-production-budget'
 param budgetAmount = 10
 param budgetStartDate = '2026-08-28T00:00:00Z'
 param budgetEndDate = '2026-12-31T23:59:59Z'
@@ -63,8 +63,7 @@ param workerCpu = '0.5'
 param workerMemory = '1Gi'
 param coreCpu = '0.25'
 param coreMemory = '0.5Gi'
-// This validation example is deliberately conservative. A production
-// parameter file must make its own bounded, owner-approved selection.
+// Batas pada contoh ini harus disesuaikan dengan konfigurasi yang disetujui pemilik.
 param manualReportDailyQuota = 1
 param logRetentionDays = 30
 param logDailyIngestionCapGb = '0.1'

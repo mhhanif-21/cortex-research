@@ -38,4 +38,5 @@ secrets.json
 *.keystore
 apk-output/
 diagnostics/
-.env.validation
+.env.*
+!.env.example

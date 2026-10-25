@@ -47,7 +47,7 @@ def main() -> int:
     try:
         config = load_config(arguments.environment)
         request = {"database_url": database_url(config, arguments.source), "schema": config["database_schema"]}
-        command = ["docker", "run", "--rm", "-i", "-e", "PYTHONPATH=/workspace", "-v", f"{ROOT}:/workspace:ro", "-w", "/workspace", "python:3.12-slim", "bash", "-c", "pip install --quiet asyncpg >/dev/null && python scripts/tools/database_audit_reader.py"]
+        command = ["docker", "run", "--rm", "-i", "-e", "PYTHONPATH=/workspace", "-v", f"{ROOT}:/workspace:ro", "-w", "/workspace", "python:3.12-slim", "bash", "-c", "pip install --quiet -c /workspace/requirements.lock asyncpg >/dev/null && python scripts/tools/database_audit_reader.py"]
         result = subprocess.run(command, input=json.dumps(request), capture_output=True, text=True, timeout=180)
         if result.returncode:
             raise AuditError("Audit Docker gagal; periksa Docker, koneksi database, dan izin metadata.")

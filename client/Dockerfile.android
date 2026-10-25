@@ -1,16 +1,14 @@
-# Purpose: build the local Android debug APK in an isolated Flutter/Android image.
-# Boundary: debug tooling only; no production URL, secret, or release signing key is embedded.
+# Membangun APK debug atau signed release; konfigurasi dan signing diberikan saat eksekusi.
 FROM ghcr.io/cirruslabs/flutter:3.35.2
 
 WORKDIR /app
 
-# Keep first-run APK builds deterministic; the base image does not include the
-# NDK/build-tools/CMake versions selected by Flutter's Android toolchain.
+# Menyediakan versi toolchain Android yang sama dengan konfigurasi Gradle proyek.
 RUN yes | sdkmanager --licenses >/dev/null \
     && sdkmanager "ndk;27.0.12077973" "build-tools;34.0.0" "cmake;3.22.1"
 
-COPY pubspec.yaml ./
-RUN flutter pub get
+COPY pubspec.yaml pubspec.lock ./
+RUN flutter pub get --enforce-lockfile
 
 COPY . .
 

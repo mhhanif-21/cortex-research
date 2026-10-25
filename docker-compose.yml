@@ -9,7 +9,6 @@ services:
     volumes:
       - ./core-service:/app
       - ./contracts:/app/contracts:ro
-      - ./docs:/app/docs:ro
     command: uvicorn core_service.app:create_app --host 0.0.0.0 --port 8000 --factory --reload
     env_file:
       - .env

@@ -1,5 +1,14 @@
 .PHONY: up build down clean
 
+PYTHON_TEST_IMAGE ?= cortex-python-tests
+
+.PHONY: python-test-image lock-python
+python-test-image:
+	docker build -f scripts/ci/Dockerfile -t $(PYTHON_TEST_IMAGE) .
+
+lock-python:
+	docker run --rm -v "$$(pwd):/workspace" -w /workspace python:3.12-slim python scripts/ci/lock_python_dependencies.py
+
 up:
 	npx supabase start
 	docker compose up
@@ -21,32 +30,32 @@ seed:
 	PYTHONPATH=core-service/src python3 -m core_service.seed
 
 .PHONY: test-contracts
-test-contracts:
-	docker run --rm -v $$(pwd):/app -w /app python:3.12-slim bash -c "pip install -r tests/requirements.txt && PYTHONPATH=/app python3 -m pytest tests/contracts/"
+test-contracts: python-test-image
+	docker run --rm -v "$$(pwd):/workspace" -w /workspace -e PYTHONPATH=/workspace $(PYTHON_TEST_IMAGE) python -m pytest tests/contracts/
 
 .PHONY: test-db
-test-db:
-	bash scripts/ci/test_db.sh
+test-db: python-test-image
+	PYTHON_TEST_IMAGE="$(PYTHON_TEST_IMAGE)" bash scripts/ci/test_db.sh $(TEST_TARGET)
 
 .PHONY: test-core
-test-core:
-	bash scripts/ci/test_db.sh $(if $(TEST_TARGET),$(TEST_TARGET),../core-service/tests/)
+test-core: python-test-image
+	PYTHON_TEST_IMAGE="$(PYTHON_TEST_IMAGE)" bash scripts/ci/test_db.sh $(if $(TEST_TARGET),$(TEST_TARGET),../core-service/tests/)
 
 .PHONY: test-worker
-test-worker:
-	bash scripts/ci/test_compute_worker_db.sh $(if $(TEST_TARGET),$(TEST_TARGET),../compute-worker/tests/)
+test-worker: python-test-image
+	PYTHON_TEST_IMAGE="$(PYTHON_TEST_IMAGE)" bash scripts/ci/test_compute_worker_db.sh $(if $(TEST_TARGET),$(TEST_TARGET),../compute-worker/tests/)
 
 .PHONY: test-worker-eval
-test-worker-eval:
-	bash scripts/ci/test_compute_worker_db.sh ../tests/compute_worker/
+test-worker-eval: python-test-image
+	PYTHON_TEST_IMAGE="$(PYTHON_TEST_IMAGE)" bash scripts/ci/test_compute_worker_db.sh ../tests/compute_worker/
 
 .PHONY: test-e2e
-test-e2e:
-	bash scripts/ci/test_compute_worker_db.sh $(if $(TEST_TARGET),$(TEST_TARGET),../tests/e2e/)
+test-e2e: python-test-image
+	PYTHON_TEST_IMAGE="$(PYTHON_TEST_IMAGE)" bash scripts/ci/test_compute_worker_db.sh $(if $(TEST_TARGET),$(TEST_TARGET),../tests/e2e/)
 
 .PHONY: test-tools
-test-tools:
-	docker run --rm -v $$(pwd):/app -w /app python:3.12-slim bash -c "pip install pytest pytest-asyncio && PYTHONPATH=/app/scripts/tools python3 -m pytest tests/tools/"
+test-tools: python-test-image
+	docker run --rm -v "$$(pwd):/workspace" -w /workspace -e PYTHONPATH=/workspace/scripts/tools:/workspace $(PYTHON_TEST_IMAGE) python -m pytest $(if $(TEST_TARGET),$(TEST_TARGET),tests/tools/)
 
 .PHONY: test-infra check-line-limits azure-audit database-audit azure-validate
 CORE_RUNTIME_VERIFY_IMAGE ?= cortex-core-service:phase1-check
@@ -58,8 +67,8 @@ verify-shared-runtime:
 	docker build --target runtime -f compute-worker/Dockerfile -t $(WORKER_RUNTIME_VERIFY_IMAGE) .
 	docker run --rm $(WORKER_RUNTIME_VERIFY_IMAGE) python -c 'from compute_worker.repository.job_enqueue import enqueue_job; from persistence.job_queue_enqueue import enqueue_job as shared; assert callable(enqueue_job) and callable(shared); print("Worker shared persistence import OK")'
 
-test-infra:
-	docker run --rm -v "$$(pwd):/app" -w /app -e PYTHONPATH=/app/core-service/src:/app/compute-worker/src:/app/scripts/tools:/app python:3.12-slim bash -c 'pip install -r core-service/requirements-test.txt -r compute-worker/tests/requirements.txt && python -m pytest infra/azure/tests/'
+test-infra: python-test-image
+	docker run --rm -v "$$(pwd):/workspace" -w /workspace -e PYTHONPATH=/workspace/core-service/src:/workspace/compute-worker/src:/workspace/scripts/tools:/workspace $(PYTHON_TEST_IMAGE) python -m pytest $(if $(TEST_TARGET),$(TEST_TARGET),infra/azure/tests/)
 
 check-line-limits:
 	docker run --rm -v "$$(pwd):/app:ro" -w /app python:3.12-slim python scripts/ci/check_line_limits.py --root .
@@ -77,51 +86,8 @@ database-audit:
 migration-verify:
 	PYTHONPATH=. python3 scripts/tools/migration_verify.py --environment "$(ENV)" --source "$(DATABASE_SOURCE)" $(if $(BASELINE),--baseline "$(BASELINE)",)
 
-.PHONY: validation-database validation-database-verify
-VALIDATION_DATABASE_ENV ?= .env.validation
-PRODUCTION_DATABASE_ENV ?= .env
-VALIDATION_DATABASE_IMAGE ?= cortex-core-service:validation-database
-validation-database:
-	python3 scripts/tools/validation_database.py compare --production-env "$(PRODUCTION_DATABASE_ENV)" --validation-env "$(VALIDATION_DATABASE_ENV)"
-	docker build --rm --target runtime -f core-service/Dockerfile -t "$(VALIDATION_DATABASE_IMAGE)" .
-	docker run --rm --env-file "$(VALIDATION_DATABASE_ENV)" -v "$$(pwd):/workspace:ro" -w /app "$(VALIDATION_DATABASE_IMAGE)" python /workspace/scripts/tools/validation_database.py migrate
-
-validation-database-verify:
-	python3 scripts/tools/validation_database.py compare --production-env "$(PRODUCTION_DATABASE_ENV)" --validation-env "$(VALIDATION_DATABASE_ENV)"
-	docker run --rm --env-file "$(VALIDATION_DATABASE_ENV)" -v "$$(pwd):/workspace:ro" -w /app "$(VALIDATION_DATABASE_IMAGE)" python /workspace/scripts/tools/validation_database.py verify
-
 azure-validate:
 	python3 scripts/tools/azure_validation.py --environment "$(ENV)" --mode "$(MODE)"
-
-PHASE ?= foundation
-APPLY ?= 0
-.PHONY: validation-provision
-validation-provision:
-	python3 scripts/tools/validation_provision.py --environment "$(ENV)" --phase "$(PHASE)" $(if $(filter 1 true yes,$(APPLY)),--apply,)
-
-
-.PHONY: exc-format-test
-exc-format-test:
-	docker run --rm -v $$(pwd):/workspace -w /workspace/docs/research -e PYTHONPATH=/workspace/compute-worker/src:/workspace -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim bash -c "pip install -q -r /workspace/compute-worker/tests/requirements.txt && python -m pytest -q -p no:cacheprovider $(if $(TEST),$(TEST),.)"
-
-EXC_FORMAT_DOCKER = docker compose run --rm --build -e S5A_EXECUTION_BOUNDARY=docker -e S5A_LIVE_ARXIV_APPROVED=yes -e S5A_LIVE_GEMINI_APPROVED=yes -v "$$(pwd)/docs/research:/app/research" compute-worker python /app/research/run_research_format_pipeline.py --live-llm
-EXC_FORMAT_ARGS = $(if $(ARXIV),--arxiv-id "$(ARXIV)",) $(if $(RUN),--run-dir "$(RUN)",) $(if $(CATEGORY),--category "$(CATEGORY)",) $(if $(QUERY),--query "$(QUERY)",) $(ARGS)
-
-.PHONY: exc-format-1
-exc-format-1:
-	$(EXC_FORMAT_DOCKER) $(if $(FORMAT),--format "$(FORMAT)",) $(EXC_FORMAT_ARGS)
-
-.PHONY: exc-format-3
-exc-format-3:
-	$(EXC_FORMAT_DOCKER) --format "$(if $(FORMAT),$(FORMAT),03-matrix)" $(EXC_FORMAT_ARGS)
-
-.PHONY: exc-format-7
-exc-format-7:
-	$(EXC_FORMAT_DOCKER) --format "$(if $(FORMAT),$(FORMAT),07-number-facts)" $(EXC_FORMAT_ARGS)
-
-.PHONY: exc-format-9
-exc-format-9:
-	$(EXC_FORMAT_DOCKER) --format "$(if $(FORMAT),$(FORMAT),09-critical-review)" $(EXC_FORMAT_ARGS)
 
 .PHONY: diagnose
 diagnose:
@@ -154,6 +120,11 @@ client-test:
 client-format:
 	docker build -f client/Dockerfile -t $(CLIENT_TEST_IMAGE) client
 	docker run --rm -v "$$(pwd)/client/lib:/app/lib" -v "$$(pwd)/client/test:/app/test" -v "$$(pwd)/client/tool:/app/tool" -w /app $(CLIENT_TEST_IMAGE) dart format $(if $(FORMAT_FILES),$(FORMAT_FILES),lib test tool)
+
+.PHONY: client-lock
+client-lock:
+	docker build --target sdk -f client/Dockerfile -t $(CLIENT_TEST_IMAGE)-sdk client
+	docker run --rm -v "$$(pwd)/client:/app" -w /app $(CLIENT_TEST_IMAGE)-sdk flutter pub get
 
 .PHONY: client-lint
 client-lint:
@@ -211,10 +182,27 @@ client-apk-preflight:
 	python3 scripts/tools/android_release.py preflight --environment "$(ENV)"
 
 client-apk-release:
-	python3 scripts/tools/android_release.py build --environment "$(ENV)"
+	python3 scripts/tools/android_release.py build --environment "$(ENV)" --release "$(RELEASE)" $(if $(ANDROID_BUILD_NAME),--build-name "$(ANDROID_BUILD_NAME)",) $(if $(ANDROID_BUILD_NUMBER),--build-number "$(ANDROID_BUILD_NUMBER)",)
 
 client-apk-verify:
-	python3 scripts/tools/android_release.py verify --environment "$(ENV)"
+	python3 scripts/tools/android_release.py verify --environment "$(ENV)" --release "$(RELEASE)"
+
+ANDROID_SERIAL ?=
+APK_PATH ?=
+ANDROID_BUILD_NAME ?=
+ANDROID_BUILD_NUMBER ?=
+.PHONY: client-adb-devices client-apk-install client-apk-device-info client-apk-open
+client-adb-devices:
+	python3 scripts/tools/android_device.py devices --environment "$(ENV)"
+
+client-apk-install:
+	python3 scripts/tools/android_device.py install --environment "$(ENV)" --release "$(RELEASE)" --serial "$(ANDROID_SERIAL)" --apk "$(APK_PATH)"
+
+client-apk-device-info:
+	python3 scripts/tools/android_device.py info --environment "$(ENV)" --serial "$(ANDROID_SERIAL)"
+
+client-apk-open:
+	python3 scripts/tools/android_device.py open --environment "$(ENV)" --release "$(RELEASE)" --serial "$(ANDROID_SERIAL)" --apk "$(APK_PATH)"
 
 .PHONY: docker-clean
 docker-clean:

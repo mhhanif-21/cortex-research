@@ -76,7 +76,7 @@ jobs:
       - name: Verify workload composition
         run: make test-infra
       - name: Compile deployment template
-        run: make azure-validate ENV=validation MODE=compile
+        run: make azure-validate ENV=production MODE=compile
 
   web-transport:
     name: Browser transport compilation

@@ -27,10 +27,19 @@ def create_docker_stub(directory: Path) -> Path:
         "with open(os.environ['DOCKER_ARG_LOG'], 'a', encoding='utf-8') as log:\n"
         "    log.write(json.dumps(sys.argv[1:]) + '\\n')\n"
         "if os.environ.get('FAIL_NETWORK_CREATE') and sys.argv[1:2] == ['network'] and sys.argv[2:3] == ['create']:\n"
-        "    raise SystemExit(17)\n",
+        "    raise SystemExit(17)\n"
+        "if os.environ.get('FAIL_DATABASE_START') and sys.argv[1:2] == ['run'] and '-d' in sys.argv:\n"
+        "    raise SystemExit(19)\n"
+        "if os.environ.get('FAIL_DATABASE_READY') and sys.argv[1:2] == ['exec']:\n"
+        "    raise SystemExit(21)\n"
+        "if os.environ.get('FAIL_PYTEST') and 'pytest' in sys.argv:\n"
+        "    raise SystemExit(23)\n",
         encoding="utf-8",
     )
     executable.chmod(0o755)
+    sleeper = directory / "sleep"
+    sleeper.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    sleeper.chmod(0o755)
     return executable
 
 
@@ -40,8 +49,12 @@ def run_harness(
     arguments: list[str] | None = None,
     *,
     fail_network_create: bool = False,
+    fail_database_start: bool = False,
+    fail_database_ready: bool = False,
+    fail_pytest: bool = False,
+    run_suffix: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
-    """Запускает harness с безопасным Docker stub и возвращает записанные вызовы."""
+    """Menjalankan harness dengan boundary Docker terkontrol dan merekam argumen."""
 
     bin_directory = tmp_path / "bin"
     bin_directory.mkdir(exist_ok=True)
@@ -50,9 +63,16 @@ def run_harness(
     environment = os.environ.copy()
     environment["PATH"] = f"{bin_directory}{os.pathsep}{environment['PATH']}"
     environment["DOCKER_ARG_LOG"] = str(log_path)
-    environment["RUN_SUFFIX"] = f"isolated-{kind}"
-    if fail_network_create:
-        environment["FAIL_NETWORK_CREATE"] = "1"
+    environment["RUN_SUFFIX"] = run_suffix or f"isolated-{kind}"
+    for key, enabled in {
+        "FAIL_NETWORK_CREATE": fail_network_create,
+        "FAIL_DATABASE_START": fail_database_start,
+        "FAIL_DATABASE_READY": fail_database_ready,
+        "FAIL_PYTEST": fail_pytest,
+    }.items():
+        environment.pop(key, None)
+        if enabled:
+            environment[key] = "1"
     result = subprocess.run(
         ["bash", str(HARNESS_SCRIPTS[kind]), *(arguments or [])],
         cwd=tmp_path,
@@ -61,7 +81,7 @@ def run_harness(
         text=True,
         check=False,
     )
-    calls = [json.loads(line) for line in log_path.read_text().splitlines()]
+    calls = [json.loads(line) for line in log_path.read_text().splitlines()] if log_path.exists() else []
     return result, calls
 
 
@@ -95,7 +115,7 @@ def test_harness_forwards_many_paths_options_and_suffix_as_argv(tmp_path, kind):
     assert result.returncode == 0, result.stderr
     assert not (tmp_path / "SHOULD_NOT_EXIST").exists()
     test_run = [call for call in calls if call[:2] == ["run", "--rm"]][1]
-    runner_index = test_run.index("pytest-runner")
+    runner_index = test_run.index("pytest")
     assert test_run[runner_index + 1 :] == targets
     assert "test-db-net-isolated-" + kind in test_run
     assert any(
@@ -112,6 +132,47 @@ def test_suffix_collision_fails_without_removing_existing_resources(tmp_path, ki
     result, calls = run_harness(tmp_path, kind, fail_network_create=True)
     assert result.returncode == 17
     assert calls == [["network", "create", f"test-db-net-isolated-{kind}"]]
+
+
+@pytest.mark.parametrize("kind", ["core", "worker"])
+def test_database_start_failure_only_removes_own_network(tmp_path, kind):
+    """Nama container yang bentrok tidak boleh menghentikan container existing."""
+    result, calls = run_harness(tmp_path, kind, fail_database_start=True)
+    assert result.returncode == 19
+    assert not any(call[0] in {"stop", "exec"} for call in calls)
+    assert calls[-1] == ["network", "rm", f"test-db-net-isolated-{kind}"]
+
+
+@pytest.mark.parametrize("kind", ["core", "worker"])
+def test_readiness_failure_cleans_database_and_network_without_pytest(tmp_path, kind):
+    """Database yang tidak siap dibersihkan dan tidak diteruskan ke pytest."""
+    result, calls = run_harness(tmp_path, kind, fail_database_ready=True)
+    assert result.returncode == 1
+    assert len([call for call in calls if call[0] == "exec"]) == 30
+    assert not any("pytest" in call for call in calls)
+    assert calls[-2:] == [
+        ["stop", f"cortex-test-db-isolated-{kind}"],
+        ["network", "rm", f"test-db-net-isolated-{kind}"],
+    ]
+
+
+@pytest.mark.parametrize("kind", ["core", "worker"])
+def test_pytest_failure_preserves_exit_code_and_cleans_resources(tmp_path, kind):
+    """Kegagalan pytest tetap diteruskan setelah cleanup resource invocation."""
+    result, calls = run_harness(tmp_path, kind, fail_pytest=True)
+    assert result.returncode == 23
+    assert calls[-2:] == [
+        ["stop", f"cortex-test-db-isolated-{kind}"],
+        ["network", "rm", f"test-db-net-isolated-{kind}"],
+    ]
+
+
+@pytest.mark.parametrize("kind", ["core", "worker"])
+def test_invalid_suffix_is_rejected_before_any_docker_call(tmp_path, kind):
+    """Suffix yang memuat pemisah shell ditolak sebelum resource dibuat."""
+    result, calls = run_harness(tmp_path, kind, run_suffix="invalid; command")
+    assert result.returncode == 2
+    assert calls == []
 
 
 def write_lines(path: Path, count: int, *, trailing_newline: bool = True) -> None:

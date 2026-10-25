@@ -29,8 +29,8 @@ def redact(value: str) -> str:
 
 def load_config(environment: str, root: Path = ROOT) -> dict[str, str]:
     """Memuat parameter audit eksplisit atau default production dari skrip yang sudah ada."""
-    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", environment):
-        raise AuditError("Nama environment tidak valid.")
+    if environment != "production":
+        raise AuditError("Hanya environment production yang didukung.")
     path = root / "infra" / "azure" / f"{environment}.audit.local.json"
     if path.exists():
         try:
@@ -44,7 +44,7 @@ def load_config(environment: str, root: Path = ROOT) -> dict[str, str]:
             config = {key: value for key, value in load_deployment_environment(environment, root=root).items() if key in FIELDS}
         except DeploymentConfigurationError as exc:
             raise AuditError(str(exc)) from exc
-    elif environment == "production":
+    else:
         source = (root / "scripts" / "deploy.sh").read_text()
         config = {}
         for key, name in DEPLOY_NAMES.items():
@@ -52,8 +52,6 @@ def load_config(environment: str, root: Path = ROOT) -> dict[str, str]:
             config[key] = os.getenv(name) or (match.group(1) if match else "")
         if not all(config.values()):
             config = {key: value for key, value in load_deployment_environment(environment, root=root).items() if key in FIELDS}
-    else:
-        raise AuditError(f"Siapkan infra/azure/{environment}.audit.local.json dari audit.example.json.")
     if any(not isinstance(value, str) or "\n" in value or "://" in value for value in config.values()):
         raise AuditError("Parameter audit harus berupa nama resource nonrahasia.")
     if any(not config.get(key) for key in DEPLOY_NAMES):

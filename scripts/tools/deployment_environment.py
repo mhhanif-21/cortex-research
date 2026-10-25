@@ -1,4 +1,4 @@
-"""Konfigurasi deployment nonrahasia dengan identitas terpisah per environment."""
+"""Konfigurasi deployment production nonrahasia dengan pemeriksaan identitas eksplisit."""
 
 import json
 import os
@@ -29,21 +29,17 @@ class DeploymentConfigurationError(RuntimeError):
 
 
 def load_deployment_environment(environment: str, root: Path = ROOT) -> dict[str, str]:
-    """Memuat identitas eksplisit tanpa fallback production untuk environment lain."""
-    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", environment):
-        raise DeploymentConfigurationError("Nama environment tidak valid.")
+    """Memuat resource production dan menolak environment lain sebelum membaca konfigurasi."""
+    if environment != "production":
+        raise DeploymentConfigurationError("Hanya environment production yang didukung.")
     path = root / "infra" / "azure" / f"{environment}.deployment.local.json"
     if path.exists():
         try:
             config = json.loads(path.read_text(encoding="utf-8"))
         except (ValueError, OSError) as exc:
             raise DeploymentConfigurationError("Parameter deployment tidak dapat dibaca.") from exc
-    elif environment == "production":
-        config = {key: os.getenv(OVERRIDES[key]) or value for key, value in PRODUCTION_DEFAULTS.items()}
     else:
-        raise DeploymentConfigurationError(
-            f"Siapkan infra/azure/{environment}.deployment.local.json dari deployment.example.json."
-        )
+        config = {key: os.getenv(OVERRIDES[key]) or value for key, value in PRODUCTION_DEFAULTS.items()}
     if not isinstance(config, dict) or set(config) - (set(PRODUCTION_DEFAULTS) | OPTIONAL_FIELDS):
         raise DeploymentConfigurationError("Parameter deployment hanya menerima field nonrahasia yang didukung.")
     if any(not isinstance(value, str) or not value.strip() or "\n" in value or "\r" in value for value in config.values()):

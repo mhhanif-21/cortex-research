@@ -16,7 +16,8 @@ RUN groupadd --system --gid 10001 worker \
     && useradd --system --uid 10001 --gid 10001 --no-create-home worker
 
 COPY compute-worker/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.lock ./requirements.lock
+RUN pip install --no-cache-dir -c requirements.lock -r requirements.txt && pip check
 
 COPY compute-worker/src ./src
 COPY contracts ./contracts
@@ -26,7 +27,7 @@ RUN mkdir -p /app/private-artifacts
 FROM base AS test
 
 COPY compute-worker/tests/requirements.txt ./tests/requirements.txt
-RUN pip install --no-cache-dir -r tests/requirements.txt
+RUN pip install --no-cache-dir -c requirements.lock -r tests/requirements.txt && pip check
 COPY compute-worker/tests ./tests
 COPY scripts ./scripts
 COPY compute-worker/smoke ./smoke

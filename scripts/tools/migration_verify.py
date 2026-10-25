@@ -48,14 +48,14 @@ def validate_report(report: dict, baseline: dict | None = None) -> None:
 def main() -> int:
     """Membaca konfigurasi lokal dan kredensial lewat stdin tanpa mengeksekusi migrasi."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--environment", default="validation")
+    parser.add_argument("--environment", default="production")
     parser.add_argument("--source", choices=("azure", "environment"), default="azure")
     parser.add_argument("--baseline")
     args = parser.parse_args()
     try:
         config = load_config(args.environment)
         if config["database_schema"] != "cortex":
-            raise AuditError("Konfigurasi validation harus memakai database_schema cortex.")
+            raise AuditError("Konfigurasi production harus memakai database_schema cortex.")
         baseline = None
         if args.baseline:
             path = (ROOT / args.baseline).resolve()
@@ -63,7 +63,7 @@ def main() -> int:
                 raise AuditError("Snapshot harus berada di dalam folder proyek.")
             baseline = json.loads(path.read_text(encoding="utf-8"))
         request = {"database_url": database_url(config, args.source), "schema": "cortex"}
-        command = ["docker", "run", "--rm", "-i", "-e", "PYTHONPATH=/workspace", "-v", f"{ROOT}:/workspace:ro", "-w", "/workspace", "python:3.12-slim", "bash", "-c", "pip install --quiet asyncpg >/dev/null && python scripts/tools/database_audit_reader.py"]
+        command = ["docker", "run", "--rm", "-i", "-e", "PYTHONPATH=/workspace", "-v", f"{ROOT}:/workspace:ro", "-w", "/workspace", "python:3.12-slim", "bash", "-c", "pip install --quiet -c /workspace/requirements.lock asyncpg >/dev/null && python scripts/tools/database_audit_reader.py"]
         result = subprocess.run(command, input=json.dumps(request), capture_output=True, text=True, timeout=180)
         if result.returncode:
             raise AuditError("Pemeriksaan namespace gagal; periksa Docker dan akses database.")

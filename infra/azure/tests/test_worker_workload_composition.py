@@ -98,3 +98,13 @@ def test_runtime_workloads_use_dedicated_database_credentials() -> None:
     assert "secrets: workloadSecrets" in source
     assert "keyVaultUrl: '${keyVaultUri}secrets/database-url'" in source
     assert "var ownerBootstrapSecrets = concat(workloadSecrets, [" in source
+
+
+def test_worker_budget_and_report_limit_match_runtime_workloads() -> None:
+    """Budget worker mengikuti replica timeout dan batas laporan sama dengan Core."""
+    source = _WORKLOADS.read_text(encoding="utf-8")
+    assert "replicaTimeout: workerReplicaTimeoutSeconds" in source
+    assert "name: 'WORKER_INVOCATION_TIMEOUT_SECONDS'\n              value: '${workerReplicaTimeoutSeconds}'" in source
+    assert source.count("name: 'REPORT_DAILY_QUOTA'\n              value: '${manualReportDailyQuota}'") == 2
+    assert "replicaTimeout: 1800" in source
+    assert "replicaTimeout: 300" in source

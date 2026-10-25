@@ -23,7 +23,7 @@ def _required_config() -> dict[str, str]:
     """Membangun konfigurasi resource nonrahasia minimum untuk skenario audit."""
 
     return {
-        "resource_group": "cortex-validation-rg",
+        "resource_group": "cortex-production-rg",
         "core_app": "cortex-core",
         "worker_job": "cortex-worker",
         "migrate_job": "cortex-migrate",
@@ -92,13 +92,13 @@ def test_load_config_uses_production_defaults_from_deploy_script(
     }
 
 
-def test_load_config_reads_explicit_nonproduction_parameters(tmp_path: Path) -> None:
-    """Environment nonproduction menerima file audit lokal dengan field yang didukung."""
+def test_load_config_reads_explicit_production_parameters(tmp_path: Path) -> None:
+    """Production menerima file audit lokal dengan field yang didukung."""
 
     expected = {**_required_config(), "location": "indonesiacentral"}
-    _write_config(tmp_path, "validation", expected)
+    _write_config(tmp_path, "production", expected)
 
-    config = deployment_audit_config.load_config("validation", root=tmp_path)
+    config = deployment_audit_config.load_config("production", root=tmp_path)
 
     assert config["resource_group"] == expected["resource_group"]
     assert config["location"] == "indonesiacentral"
@@ -121,20 +121,20 @@ def test_load_config_rejects_unknown_secret_or_invalid_values(
 ) -> None:
     """Parameter asing, rahasia, URL, newline, tipe salah, dan resource kosong ditolak."""
 
-    _write_config(tmp_path, "validation", config)
+    _write_config(tmp_path, "production", config)
 
     with pytest.raises(deployment_audit_config.AuditError) as error:
-        deployment_audit_config.load_config("validation", root=tmp_path)
+        deployment_audit_config.load_config("production", root=tmp_path)
 
     assert "must-not-echo" not in str(error.value)
     assert "postgresql://" not in str(error.value)
 
 
-def test_load_config_requires_explicit_nonproduction_file(tmp_path: Path) -> None:
-    """Environment selain production gagal tertutup jika parameter audit tidak tersedia."""
+def test_load_config_rejects_nonproduction_before_reading_files(tmp_path: Path) -> None:
+    """Environment selain production ditolak tanpa memakai resource production."""
 
-    with pytest.raises(deployment_audit_config.AuditError, match="Siapkan infra/azure"):
-        deployment_audit_config.load_config("validation", root=tmp_path)
+    with pytest.raises(deployment_audit_config.AuditError, match="Hanya environment production"):
+        deployment_audit_config.load_config("unknown", root=tmp_path)
 
 
 @pytest.mark.parametrize("failure", ["stderr", "timeout"])
@@ -201,7 +201,7 @@ def test_database_audit_passes_credential_via_stdin_not_argv(
     monkeypatch.setattr(
         database_audit.sys,
         "argv",
-        ["database_audit.py", "--environment", "validation", "--source", "environment"],
+        ["database_audit.py", "--environment", "production", "--source", "environment"],
     )
     monkeypatch.setattr(database_audit, "load_config", lambda environment: {"database_schema": "cortex"})
     monkeypatch.setattr(

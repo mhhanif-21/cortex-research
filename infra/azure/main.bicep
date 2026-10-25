@@ -5,7 +5,7 @@ targetScope = 'subscription'
 // resource and workload boundaries to resource-group-scoped modules. Secret
 // values are deliberately never accepted as parameters.
 
-@description('Resource group that owns the Cortex Research validation or production runtime.')
+@description('Resource group pemilik runtime production Cortex Research.')
 param resourceGroupName string
 
 @description('Azure region for the runtime topology. The selected region must be allowed by the active subscription policy.')
@@ -14,8 +14,9 @@ param location string = 'southeastasia'
 @description('Project tag used by cost and cleanup queries.')
 param projectTag string = 'cortex_research'
 
-@description('Environment tag. Keep validation as the default until production is explicitly approved.')
-param environmentTag string = 'validation'
+@description('Tag environment production yang menjadi satu-satunya target deployment.')
+@allowed(['production'])
+param environmentTag string = 'production'
 
 @description('Owner tag used for operational accountability.')
 param ownerTag string
@@ -23,7 +24,7 @@ param ownerTag string
 @description('Cost center tag used by budget and cleanup queries.')
 param costCenterTag string = 'azure-student'
 
-@description('Expiry/review date tag in YYYY-MM-DD format. Do not use an unbounded validation resource.')
+@description('Tanggal peninjauan resource dalam format YYYY-MM-DD dengan batas yang eksplisit.')
 param expiresOnTag string
 
 @description('Subscription budget name scoped to the resource group filter.')

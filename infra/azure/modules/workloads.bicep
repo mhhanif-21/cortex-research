@@ -362,6 +362,10 @@ resource coreApp 'Microsoft.App/containerApps@2024-03-01' = if (deployWorkloads)
               value: '${manualReportDailyQuota}'
             }
             {
+              name: 'REPORT_DAILY_QUOTA'
+              value: '${manualReportDailyQuota}'
+            }
+            {
               name: 'LOG_LEVEL'
               value: 'INFO'
             }
@@ -497,6 +501,14 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = if (deployWorkloads) {
             {
               name: 'MAX_WAKE_JOBS'
               value: '${maxWakeJobs}'
+            }
+            {
+              name: 'WORKER_INVOCATION_TIMEOUT_SECONDS'
+              value: '${workerReplicaTimeoutSeconds}'
+            }
+            {
+              name: 'REPORT_DAILY_QUOTA'
+              value: '${manualReportDailyQuota}'
             }
             {
               name: 'PROVIDER_MODE'
