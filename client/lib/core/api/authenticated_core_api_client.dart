@@ -10,11 +10,14 @@ class AuthenticatedCoreApiClient
   AuthenticatedCoreApiClient({
     required CoreApiClient delegate,
     required SupabaseAuthSessionManager session,
+    int? accountGeneration,
   }) : _delegate = delegate,
-       _session = session;
+       _session = session,
+       _accountGeneration = accountGeneration;
 
   final CoreApiClient _delegate;
   final SupabaseAuthSessionManager _session;
+  final int? _accountGeneration;
 
   @override
   Future<ApiResult<T>> fetch<T>(ApiQuery<T> query) {
@@ -66,17 +69,39 @@ class AuthenticatedCoreApiClient
     ApiRequestMetadata metadata,
     Future<ApiResult<T>> Function(ApiRequestMetadata metadata) operation,
   ) async {
+    final generation = _accountGeneration ?? _session.accountGeneration;
+    bool isCurrent() => generation == _session.accountGeneration;
+    ApiResult<T> denied() => ApiResult<T>.failure(ApiError.fromStatusCode(401));
+    if (!isCurrent()) return denied();
     if (!await _session.ensureUsable()) {
-      return ApiResult<T>.failure(ApiError.fromStatusCode(401));
+      // Gangguan refresh jaringan mempertahankan sesi dan tidak memicu logout.
+      return ApiResult<T>.failure(
+        _session.session == null
+            ? ApiError.fromStatusCode(401)
+            : ApiError.offline(),
+      );
     }
-
-    final first = await operation(_withCurrentToken(metadata));
-    if (first.error?.kind != ApiErrorKind.unauthorized) return first;
-
-    // A single refresh-and-retry is safe for commands because mutations carry
-    // their stable idempotency key. A second 401 is returned unchanged.
-    if (!await _session.refresh()) return first;
-    return operation(_withCurrentToken(metadata));
+    if (!isCurrent()) return denied();
+    final sentToken = _session.accessToken;
+    var result = await operation(_withCurrentToken(metadata));
+    if (!isCurrent()) return denied();
+    if (result.error?.kind == ApiErrorKind.unauthorized) {
+      final refreshed =
+          sentToken != _session.accessToken || await _session.refresh();
+      if (!isCurrent()) return denied();
+      if (!refreshed) {
+        return result;
+      }
+      result = await operation(_withCurrentToken(metadata));
+      if (!isCurrent()) return denied();
+    }
+    final kind = result.error?.kind;
+    if (kind == ApiErrorKind.unauthorized || kind == ApiErrorKind.forbidden) {
+      await _session.rejectSession(
+        accessRevoked: kind == ApiErrorKind.forbidden,
+      );
+    }
+    return result;
   }
 
   ApiRequestMetadata _withCurrentToken(ApiRequestMetadata metadata) {

@@ -3,23 +3,6 @@
 part of 'reader_screen.dart';
 
 extension _ReaderScreenSheets on _ReaderScreenState {
-  /// Membuka sheet export PDF dengan konteks laporan nyata yang aktif.
-  void _showExportSheet(BuildContext context, ReaderViewState state) {
-    final port = widget.exportPort;
-    final report = state.report;
-    if (port == null || report == null) return;
-    final reportContext = ExportReportContext(
-      reportId: report.id,
-      title: report.title,
-      pipelineVersion: report.pipelineVersion,
-      arxivId: report.displayArxivId,
-      category: report.displayCategory,
-      readMinutes: _estimateReadingTimeMinutes(report.markdown),
-      highlightCount: state.highlights.length,
-    );
-    unawaited(showExportPdfSheet(context, port: port, report: reportContext));
-  }
-
   void _showTocSheet(
     BuildContext context,
     List<SafeMarkdownNode> nodes,

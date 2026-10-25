@@ -81,7 +81,7 @@ extension _ReaderScreenHelpers on _ReaderScreenState {
   void _showFullScreenImage(
     BuildContext context,
     Uri imageUri,
-    Map<String, String>? headers,
+    ReaderAssetLoader? loader,
     String caption, {
     int index = 1,
     int total = 1,
@@ -150,10 +150,9 @@ extension _ReaderScreenHelpers on _ReaderScreenState {
                             .getMaxScaleOnAxis();
                         setModalState(() => currentScale = scale);
                       },
-                      child: Image.network(
-                        imageUri.toString(),
-                        headers: headers,
-                        fit: BoxFit.contain,
+                      child: ReaderAssetImage(
+                        uri: imageUri,
+                        loader: loader,
                         errorBuilder: (context, error, stackTrace) => Text(
                           'Figure image is not reachable right now.',
                           key: const ValueKey('reader-figure-viewer-error'),

@@ -79,29 +79,6 @@ extension _ReaderScreenMenu on _ReaderScreenState {
                         },
                 ),
                 _menuItem(
-                  key: const ValueKey('reader-menu-share'),
-                  label: 'Share report',
-                  icon: Icons.ios_share_rounded,
-                  tokens: tokens,
-                  subtitle: 'Sharing is not available yet.',
-                  onTap: null,
-                ),
-                _menuItem(
-                  key: const ValueKey('reader-menu-export'),
-                  label: 'Export PDF',
-                  icon: Icons.picture_as_pdf_outlined,
-                  tokens: tokens,
-                  subtitle: widget.exportPort == null
-                      ? 'PDF export is not available yet.'
-                      : null,
-                  onTap: widget.exportPort == null
-                      ? null
-                      : () {
-                          Navigator.of(sheetContext).pop();
-                          _showExportSheet(context, state);
-                        },
-                ),
-                _menuItem(
                   key: const ValueKey('reader-menu-rate'),
                   label: 'Rate report',
                   icon: Icons.star_outline_rounded,
@@ -127,21 +104,6 @@ extension _ReaderScreenMenu on _ReaderScreenState {
                       : () {
                           Navigator.of(sheetContext).pop();
                           unawaited(_openFormats(report));
-                        },
-                ),
-                _menuItem(
-                  key: const ValueKey('reader-menu-problem'),
-                  label: 'Report a problem',
-                  icon: Icons.flag_outlined,
-                  tokens: tokens,
-                  subtitle: widget.onReportProblem == null
-                      ? 'Reporting is not available yet.'
-                      : null,
-                  onTap: widget.onReportProblem == null
-                      ? null
-                      : () {
-                          Navigator.of(sheetContext).pop();
-                          widget.onReportProblem!.call();
                         },
                 ),
                 _menuItem(

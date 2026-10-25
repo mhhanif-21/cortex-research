@@ -111,18 +111,28 @@ extension SupabaseAuthOperations on SupabaseAuthSessionManager {
   }
 
   /// Meminta tautan reset kata sandi melalui endpoint recover.
-  Future<AuthOperationStatus> recoverPassword({required String email}) async {
+  Future<AuthOperationStatus> recoverPassword({
+    required String email,
+    String? codeChallenge,
+    Uri? redirectUri,
+  }) async {
     try {
       final response = await _transport
           .execute(
             CoreHttpRequest(
               method: 'POST',
-              path: '/auth/v1/recover',
+              path: redirectUri == null
+                  ? '/auth/v1/recover'
+                  : '/auth/v1/recover?redirect_to=${Uri.encodeComponent(redirectUri.toString())}',
               headers: <String, String>{
                 'apikey': _anonKey,
                 'Content-Type': 'application/json',
               },
-              body: <String, Object?>{'email': email.trim().toLowerCase()},
+              body: <String, Object?>{
+                'email': email.trim().toLowerCase(),
+                if (codeChallenge != null) 'code_challenge': codeChallenge,
+                if (codeChallenge != null) 'code_challenge_method': 's256',
+              },
             ),
           )
           .timeout(_requestTimeout);
@@ -138,6 +148,30 @@ extension SupabaseAuthOperations on SupabaseAuthSessionManager {
   }) async {
     final token = accessToken;
     if (token == null) return AuthOperationStatus.noSession;
+    return updatePasswordWithToken(token: token, newPassword: newPassword);
+  }
+
+  /// Menukar kode PKCE tanpa memberikan akses aplikasi pada sesi recovery.
+  Future<AuthSession?> exchangeRecoveryCode(
+    String code,
+    String verifier,
+  ) async {
+    try {
+      final next = await _authenticate(
+        path: '/auth/v1/token?grant_type=pkce',
+        body: <String, Object?>{'auth_code': code, 'code_verifier': verifier},
+      );
+      return next.isUsable && next.userId != null ? next : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Mengubah sandi menggunakan bearer sesi eksplisit tanpa mengubah sesi shell.
+  Future<AuthOperationStatus> updatePasswordWithToken({
+    required String token,
+    required String newPassword,
+  }) async {
     try {
       final response = await _transport
           .execute(

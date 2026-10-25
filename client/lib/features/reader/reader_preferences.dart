@@ -62,6 +62,20 @@ class ReaderPreferencesStore extends ChangeNotifier {
   final ReaderPreferencesRepository repository;
   ReaderPreferences _preferences;
   String? _syncError;
+  bool _disposed = false;
+
+  /// Menolak notifikasi dari penyimpanan akun lama setelah scope dibuang.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  /// Mengakhiri scope preferensi tanpa menunggu permintaan lama.
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   ReaderPreferences get preferences => _preferences;
   String? get syncError => _syncError;

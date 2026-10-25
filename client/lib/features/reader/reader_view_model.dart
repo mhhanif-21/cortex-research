@@ -31,9 +31,17 @@ class ReaderViewModel extends ChangeNotifier {
   final String reportId;
   final ReaderPreferencesStore? preferencesStore;
   ReaderViewState state;
+  bool _disposed = false;
+
+  /// Mengabaikan notifikasi dari pemuatan yang selesai setelah layar dibuang.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 
   @override
   void dispose() {
+    _disposed = true;
     preferencesStore?.removeListener(_syncPreferences);
     super.dispose();
   }
@@ -77,7 +85,9 @@ class ReaderViewModel extends ChangeNotifier {
         return;
       }
       // Jaringan gagal: pakai salinan perangkat bila ada agar bacaan tetap jalan.
-      final cachedReport = await repository.loadCached(reportId);
+      final cachedReport = remote.state == ReaderRemoteLoadState.offline
+          ? await repository.loadCached(reportId)
+          : null;
       if (cachedReport != null) {
         state = state.copyWith(
           report: cachedReport,
@@ -170,19 +180,6 @@ class ReaderViewModel extends ChangeNotifier {
       lineHeight: ReaderLineHeight.comfortable,
       contentWidth: ReaderContentWidth.standard,
     );
-    notifyListeners();
-  }
-
-  void toggleHighlight(String text) {
-    final clean = text.trim();
-    if (clean.isEmpty) return;
-    final updated = Set<String>.from(state.highlights);
-    if (updated.contains(clean)) {
-      updated.remove(clean);
-    } else {
-      updated.add(clean);
-    }
-    state = state.copyWith(highlights: updated);
     notifyListeners();
   }
 

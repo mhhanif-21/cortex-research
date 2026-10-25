@@ -108,6 +108,7 @@ class ApiMultipartCommand<T> {
 }
 
 enum ApiErrorKind {
+  offline,
   unauthorized,
   forbidden,
   notFound,
@@ -128,6 +129,13 @@ class ApiError {
   final ApiErrorKind kind;
   final int statusCode;
   final String message;
+
+  /// Membedakan kegagalan jaringan dari respons galat server yang nyata.
+  factory ApiError.offline() => const ApiError(
+    kind: ApiErrorKind.offline,
+    statusCode: 0,
+    message: 'Network is unavailable. Please try again.',
+  );
 
   factory ApiError.fromStatusCode(int statusCode, {String? serverMessage}) {
     if (statusCode == 401) {

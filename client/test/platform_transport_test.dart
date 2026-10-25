@@ -98,7 +98,7 @@ void main() {
     );
 
     expect(result.isSuccess, isFalse);
-    expect(result.error?.kind, ApiErrorKind.server);
+    expect(result.error?.kind, ApiErrorKind.offline);
   });
 
   test('browser adapter sends JSON through the injected HTTP client', () async {
@@ -202,6 +202,7 @@ void main() {
       ]);
       final store = MemoryAuthSessionStore()
         ..session = AuthSession(
+          userId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
           accessToken: 'access-old',
           refreshToken: 'refresh-old',
           expiresAtUtc: DateTime.now().toUtc().add(const Duration(hours: 1)),

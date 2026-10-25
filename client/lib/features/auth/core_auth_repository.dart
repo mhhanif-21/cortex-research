@@ -2,15 +2,18 @@
 // Validasi lokal dilakukan sebelum endpoint dipanggil dan sesi tidak diubah saat gagal.
 
 import '../../core/auth/supabase_auth.dart';
+import '../../core/auth/password_recovery.dart';
 import 'auth_repository.dart';
 import 'auth_validation.dart';
 
 /// Implementasi [AuthRepository] di atas sesi Supabase yang sudah ada.
 class CoreAuthRepository implements AuthRepository {
   /// Membuat repository dengan manajer sesi Supabase nyata.
-  CoreAuthRepository({required SupabaseAuthSessionManager auth}) : _auth = auth;
+  CoreAuthRepository({required SupabaseAuthSessionManager auth, this.recovery})
+    : _auth = auth;
 
   final SupabaseAuthSessionManager _auth;
+  final PasswordRecoveryController? recovery;
 
   @override
   Future<AuthResult> signUp({
@@ -41,7 +44,8 @@ class CoreAuthRepository implements AuthRepository {
     if (validateAuthEmail(email) != null) {
       return const AuthResult.invalidInput();
     }
-    final status = await _auth.recoverPassword(email: email);
+    final status =
+        await (recovery?.request(email) ?? _auth.recoverPassword(email: email));
     return AuthResult(_mapStatus(status));
   }
 

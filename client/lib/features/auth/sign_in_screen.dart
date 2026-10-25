@@ -22,6 +22,7 @@ class SignInScreen extends StatefulWidget {
     required this.controller,
     required this.onAuthenticated,
     this.authRepository,
+    this.allowRegistration = false,
     this.onCreateAccount,
     this.onForgotPassword,
   });
@@ -29,6 +30,7 @@ class SignInScreen extends StatefulWidget {
   final OnboardingController controller;
   final VoidCallback onAuthenticated;
   final AuthRepository? authRepository;
+  final bool allowRegistration;
   final VoidCallback? onCreateAccount;
   final VoidCallback? onForgotPassword;
 
@@ -230,20 +232,21 @@ class _SignInScreenState extends State<SignInScreen> {
                 ),
               ],
               const SizedBox(height: 24),
-              Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  Text(
-                    'No account yet?',
-                    style: TextStyle(fontSize: 13, color: tokens.inkSoft),
-                  ),
-                  AppTextLink(
-                    label: 'Create account',
-                    onPressed: _openCreateAccount,
-                  ),
-                ],
-              ),
+              if (widget.allowRegistration)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    Text(
+                      'No account yet?',
+                      style: TextStyle(fontSize: 13, color: tokens.inkSoft),
+                    ),
+                    AppTextLink(
+                      label: 'Create account',
+                      onPressed: _openCreateAccount,
+                    ),
+                  ],
+                ),
             ],
           ),
         ),

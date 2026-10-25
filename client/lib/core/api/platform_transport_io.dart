@@ -33,6 +33,7 @@ class IoCoreHttpTransport implements CoreHttpTransport {
       final outbound = await _client
           .openUrl(request.method, target)
           .timeout(_requestTimeout);
+      outbound.followRedirects = false;
       request.headers.forEach(outbound.headers.set);
       if (request.body case CoreMultipartBody multipart) {
         await _writeMultipart(outbound, multipart);

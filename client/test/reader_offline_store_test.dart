@@ -10,27 +10,14 @@ import 'package:cortex_research_client/features/reader/reader_offline_store.dart
 import 'package:cortex_research_client/features/report_pipeline/report_pipeline_models.dart';
 
 import 'support/fake_core_api_client.dart';
+import 'support/session_cache_test_support.dart';
 import 'support/fake_report_pipeline_api.dart';
 
 const _reportId = '33333333-3333-3333-3333-333333333333';
 const _accountId = 'account-1';
 
-class _MemoryFileStore implements ReaderCacheFileStore {
-  final Map<String, String> files = <String, String>{};
-
-  @override
-  Future<String?> read(String name) async => files[name];
-
-  @override
-  Future<void> write(String name, String content) async {
-    files[name] = content;
-  }
-
-  @override
-  Future<void> delete(String name) async {
-    files.remove(name);
-  }
-}
+/// Menyimpan berkas cache uji tanpa fasilitas platform.
+class _MemoryFileStore extends MemoryReaderCacheFiles {}
 
 CachedReaderReport _cachedReport({String reportId = _reportId}) =>
     CachedReaderReport(
@@ -43,7 +30,7 @@ CachedReaderReport _cachedReport({String reportId = _reportId}) =>
       signal: const <String, Object?>{'category': 'cs.IR'},
       rating: 7,
       generatedAt: DateTime.utc(2026, 8, 31),
-      savedAt: DateTime.utc(2026, 10, 19),
+      savedAt: DateTime.now().toUtc(),
     );
 
 ReportArtifactRead _artifact() => ReportArtifactRead(
@@ -67,7 +54,7 @@ void main() {
   test(
     'file cache isolates reports per account and deletes on demand',
     () async {
-      final store = FileReaderCacheStore(fileStore: _MemoryFileStore());
+      final store = isolatedReaderCache(files: _MemoryFileStore());
       await store.write(
         accountId: _accountId,
         reportId: _reportId,
@@ -92,7 +79,7 @@ void main() {
 
   test('file cache rejects unsafe identifiers and corrupt payloads', () async {
     final fileStore = _MemoryFileStore();
-    final store = FileReaderCacheStore(fileStore: fileStore);
+    final store = isolatedReaderCache(files: fileStore);
 
     await store.write(
       accountId: '../escape',
@@ -126,7 +113,7 @@ void main() {
       api: api,
       client: FakeCoreApiClient(),
       metadataFactory: _metadata,
-      cacheStore: FileReaderCacheStore(fileStore: _MemoryFileStore()),
+      cacheStore: isolatedReaderCache(files: _MemoryFileStore()),
       accountId: _accountId,
     );
 
@@ -145,7 +132,7 @@ void main() {
       api: FakeReportPipelineApi(),
       client: FakeCoreApiClient(),
       metadataFactory: _metadata,
-      cacheStore: FileReaderCacheStore(fileStore: _MemoryFileStore()),
+      cacheStore: isolatedReaderCache(files: _MemoryFileStore()),
     );
 
     expect(await repository.loadCached(_reportId), isNull);

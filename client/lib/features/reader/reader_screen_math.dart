@@ -4,61 +4,8 @@ part of 'reader_screen.dart';
 extension _ReaderScreenMath on _ReaderScreenState {
   // Math rendering with RepaintBoundary
 
-  List<InlineSpan> _buildHighlightedSpans(
-    String text,
-    TextStyle baseStyle,
-    ReaderThemeTokens tokens,
-  ) {
-    final highlights = viewModel.state.highlights;
-    if (highlights.isEmpty || text.isEmpty) {
-      return [TextSpan(text: text, style: baseStyle)];
-    }
-
-    final activeHighlights = highlights
-        .where(
-          (h) =>
-              h.trim().isNotEmpty &&
-              text.toLowerCase().contains(h.toLowerCase()),
-        )
-        .toList(growable: false);
-
-    if (activeHighlights.isEmpty) {
-      return [TextSpan(text: text, style: baseStyle)];
-    }
-
-    activeHighlights.sort((a, b) => b.length.compareTo(a.length));
-
-    final pattern = activeHighlights.map(RegExp.escape).join('|');
-    final regex = RegExp(pattern, caseSensitive: false);
-    final spans = <InlineSpan>[];
-    var lastEnd = 0;
-
-    for (final match in regex.allMatches(text)) {
-      if (match.start > lastEnd) {
-        spans.add(
-          TextSpan(
-            text: text.substring(lastEnd, match.start),
-            style: baseStyle,
-          ),
-        );
-      }
-      spans.add(
-        TextSpan(
-          text: text.substring(match.start, match.end),
-          style: baseStyle.copyWith(
-            backgroundColor: tokens.accent.withAlpha(90),
-            color: tokens.text,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      );
-      lastEnd = match.end;
-    }
-    if (lastEnd < text.length) {
-      spans.add(TextSpan(text: text.substring(lastEnd), style: baseStyle));
-    }
-    return spans;
-  }
+  List<InlineSpan> _buildTextSpans(String text, TextStyle baseStyle) =>
+      <InlineSpan>[TextSpan(text: text, style: baseStyle)];
 
   Widget _buildMathRichText(
     String text,
@@ -68,7 +15,7 @@ extension _ReaderScreenMath on _ReaderScreenState {
     required ReaderThemeTokens tokens,
   }) {
     if (!text.contains(r'\(') && !text.contains(r'\[')) {
-      final spans = _buildHighlightedSpans(text, baseStyle, tokens);
+      final spans = _buildTextSpans(text, baseStyle);
       return Text.rich(
         TextSpan(children: spans),
         key: key,
@@ -79,7 +26,7 @@ extension _ReaderScreenMath on _ReaderScreenState {
     final mathRegex = RegExp(r'\\(\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\])');
     final matches = mathRegex.allMatches(text).toList(growable: false);
     if (matches.isEmpty) {
-      final spans = _buildHighlightedSpans(text, baseStyle, tokens);
+      final spans = _buildTextSpans(text, baseStyle);
       return Text.rich(
         TextSpan(children: spans),
         key: key,
@@ -108,11 +55,7 @@ extension _ReaderScreenMath on _ReaderScreenState {
       for (final match in matches) {
         if (match.start > lastIndex) {
           spans.addAll(
-            _buildHighlightedSpans(
-              text.substring(lastIndex, match.start),
-              baseStyle,
-              tokens,
-            ),
+            _buildTextSpans(text.substring(lastIndex, match.start), baseStyle),
           );
         }
         final rawFormula = (match.group(2) ?? '').trim();
@@ -139,9 +82,7 @@ extension _ReaderScreenMath on _ReaderScreenState {
         lastIndex = match.end;
       }
       if (lastIndex < text.length) {
-        spans.addAll(
-          _buildHighlightedSpans(text.substring(lastIndex), baseStyle, tokens),
-        );
+        spans.addAll(_buildTextSpans(text.substring(lastIndex), baseStyle));
       }
       return Text.rich(
         TextSpan(children: spans),
@@ -170,11 +111,7 @@ extension _ReaderScreenMath on _ReaderScreenState {
     for (final match in matches) {
       if (match.start > lastIndex) {
         currentInlineSpans.addAll(
-          _buildHighlightedSpans(
-            text.substring(lastIndex, match.start),
-            baseStyle,
-            tokens,
-          ),
+          _buildTextSpans(text.substring(lastIndex, match.start), baseStyle),
         );
       }
 
@@ -248,7 +185,7 @@ extension _ReaderScreenMath on _ReaderScreenState {
 
     if (lastIndex < text.length) {
       currentInlineSpans.addAll(
-        _buildHighlightedSpans(text.substring(lastIndex), baseStyle, tokens),
+        _buildTextSpans(text.substring(lastIndex), baseStyle),
       );
     }
     flushInline();

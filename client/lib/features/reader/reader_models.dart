@@ -1,6 +1,8 @@
 // Purpose: mendefinisikan laporan pembaca bertipe, bukti, figur, dan hasil repositori.
 // Sprint 6 memakai fixture lokal deterministik; persistensi produksi berada di luar lingkup.
 
+import '../../core/api/reader_asset_loader.dart';
+
 enum ReaderSyncState { loading, ready, offline, notFound, failure, deleted }
 
 enum ReaderRelation { supports, contradicts, context }
@@ -61,7 +63,7 @@ class ReaderReport {
     this.renderedHtmlHash,
     this.signal = const <String, Object?>{},
     this.assetBaseUri,
-    this.assetRequestHeaders = const <String, String>{},
+    this.assetLoader,
     this.offlineMathAvailable = false,
   });
 
@@ -81,7 +83,7 @@ class ReaderReport {
   final String? renderedHtmlHash;
   final Map<String, Object?> signal;
   final Uri? assetBaseUri;
-  final Map<String, String> assetRequestHeaders;
+  final ReaderAssetLoader? assetLoader;
   final bool offlineMathAvailable;
 
   ReaderReport copyWith({int? rating}) {
@@ -102,7 +104,7 @@ class ReaderReport {
       renderedHtmlHash: renderedHtmlHash,
       signal: signal,
       assetBaseUri: assetBaseUri,
-      assetRequestHeaders: assetRequestHeaders,
+      assetLoader: assetLoader,
       offlineMathAvailable: offlineMathAvailable,
     );
   }
@@ -175,7 +177,7 @@ abstract interface class ReaderRepository {
   Future<ReaderDeleteOutcome> deleteReport(String reportId);
 }
 
-enum ReaderRemoteLoadState { ready, notFound, offline, failure }
+enum ReaderRemoteLoadState { ready, notFound, offline, denied, failure }
 
 class ReaderRemoteLoadResult {
   const ReaderRemoteLoadResult({
@@ -226,7 +228,6 @@ class ReaderViewState {
     this.fontFamily = 'System',
     this.lineHeight = ReaderLineHeight.comfortable,
     this.contentWidth = ReaderContentWidth.standard,
-    this.highlights = const <String>{},
   });
 
   final ReaderReport? report;
@@ -238,7 +239,6 @@ class ReaderViewState {
   final String fontFamily;
   final ReaderLineHeight lineHeight;
   final ReaderContentWidth contentWidth;
-  final Set<String> highlights;
 
   ReaderViewState copyWith({
     ReaderReport? report,
@@ -250,7 +250,6 @@ class ReaderViewState {
     String? fontFamily,
     ReaderLineHeight? lineHeight,
     ReaderContentWidth? contentWidth,
-    Set<String>? highlights,
     bool clearReport = false,
     bool clearExpandedEvidence = false,
   }) {
@@ -266,7 +265,6 @@ class ReaderViewState {
       fontFamily: fontFamily ?? this.fontFamily,
       lineHeight: lineHeight ?? this.lineHeight,
       contentWidth: contentWidth ?? this.contentWidth,
-      highlights: highlights ?? this.highlights,
     );
   }
 }

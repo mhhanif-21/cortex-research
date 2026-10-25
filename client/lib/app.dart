@@ -6,34 +6,26 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'core/theme/app_theme.dart';
+import 'core/auth/auth_recovery_link_receiver.dart';
+import 'features/auth/recovery_password_screen.dart';
 import 'core/theme/app_appearance_scope.dart';
 import 'features/auth/change_password_screen.dart';
 import 'features/auth/core_auth_repository.dart';
 import 'features/audit/audit_screen.dart';
 import 'features/audit/audit_skipped_detail_screen.dart';
-import 'features/audit/restore_paper_port.dart';
 import 'features/audit/skipped_papers_port.dart';
 import 'features/core_workflows/core_workflow_screens.dart';
-import 'features/export/export_pdf_screen.dart';
-import 'features/export/export_port.dart';
-import 'features/help/account_data_port.dart';
-import 'features/help/feedback_port.dart';
 import 'features/help/help_about_screen.dart';
 import 'features/help/help_article_screen.dart';
 import 'features/help/help_faq_screen.dart';
 import 'features/help/help_guide_screen.dart';
 import 'features/help/help_home_screen.dart';
-import 'features/help/help_privacy_data_screen.dart';
 import 'features/help/help_privacy_policy_screen.dart';
-import 'features/help/help_report_problem_screen.dart';
-import 'features/help/help_send_feedback_screen.dart';
 import 'features/system/access_revoked_screen.dart';
-import 'features/system/maintenance_screen.dart';
 import 'features/system/not_found_screen.dart';
 import 'features/system/runtime_gate_port.dart';
 import 'features/system/runtime_gate_view.dart';
 import 'features/system/service_error_screen.dart';
-import 'features/system/update_required_screen.dart';
 import 'features/library/library_screen.dart';
 import 'features/library/library_view_model.dart';
 import 'features/notifications/notification_badge.dart';
@@ -50,7 +42,6 @@ import 'features/pending/pending_view_model.dart';
 import 'features/reader/reader_models.dart';
 import 'features/reader/reader_preferences.dart';
 import 'features/reader/reader_screen.dart';
-import 'features/reader/reader_highlight_port.dart';
 import 'features/reader/reader_view_model.dart';
 import 'features/reader/v2_report_reader_repository.dart';
 import 'features/report_pipeline/report_generation_screen.dart';
@@ -58,21 +49,18 @@ import 'features/report_pipeline/report_generation_view_model.dart';
 import 'features/report_pipeline/report_pipeline_api.dart';
 import 'features/report_pipeline/report_pipeline_models.dart';
 import 'features/settings/settings_account_screen.dart';
-import 'features/settings/settings_language_screen.dart';
-import 'features/settings/settings_ports.dart';
-import 'features/settings/settings_usage_screen.dart';
 import 'features/settings/settings_workflow_screen.dart';
 import 'features/today/daily_list_history_screen.dart';
 import 'features/today/daily_list_selection_screen.dart';
 import 'features/today/today_dashboard_screen.dart';
 import 'core/navigation/app_routes.dart';
 import 'core/navigation/primary_navigation.dart';
-import 'core/utils/date_time.dart';
 import 'core/runtime/production_client_runtime.dart';
 import 'core/widgets/primary_navigation_shell.dart';
 import 'core/widgets/status_view.dart';
 
 part 'app_route_surface.dart';
+part 'app_session_binding.dart';
 
 class CortexResearchApp extends StatefulWidget {
   const CortexResearchApp({
@@ -113,11 +101,14 @@ class CortexResearchApp extends StatefulWidget {
 class _CortexResearchAppState extends State<CortexResearchApp> {
   late SessionState _session;
   late final WelcomeProgressStore _welcomeProgress;
-  late final ReaderPreferencesStore _readerPreferences;
+  late ReaderPreferencesStore _readerPreferences;
   late final ReaderRepository _legacyReaderRepository;
   NotificationBadgeController? _notificationBadge;
   AppAppearanceStore? _appearanceStore;
   bool _ownsAppearanceStore = false;
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  int? _boundGeneration;
+  final _recoveryLinks = AuthRecoveryLinkReceiver();
 
   @override
   void initState() {
@@ -125,13 +116,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     _session = widget.session;
     _welcomeProgress =
         widget.welcomeProgressStore ?? FlutterSecureWelcomeProgressStore();
-    _bindAppearance();
-    _readerPreferences = ReaderPreferencesStore(
-      repository:
-          widget.productionRuntime?.readerPreferencesRepository ??
-          UnavailableReaderPreferencesRepository(),
-    );
-    unawaited(_readerPreferences.restore());
+    _bindAccountState();
+    widget.productionRuntime?.addListener(_runtimeChanged);
+    unawaited(_recoveryLinks.start(_handleRecoveryLink));
     _legacyReaderRepository =
         widget.legacyReaderRepository ??
         widget.productionRuntime?.readerRepository ??
@@ -140,6 +127,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
 
   @override
   void dispose() {
+    _recoveryLinks.dispose();
+    widget.productionRuntime?.removeListener(_runtimeChanged);
+    _readerPreferences.dispose();
     _notificationBadge?.dispose();
     _releaseAppearance();
     super.dispose();
@@ -206,26 +196,56 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   }
 
   /// Mengakhiri sesi nyata lalu mengembalikan pengguna ke halaman masuk.
-  Future<void> _signOut(BuildContext context) async {
-    final runtime = widget.productionRuntime;
-    if (runtime == null) return;
-    await runtime.auth.signOut();
+  Future<void> _signOut() async {
+    await widget.productionRuntime?.auth.signOut();
+  }
+
+  /// Membuang state akun lama dan menutup seluruh rute saat sesi ditolak.
+  void _runtimeChanged() {
     if (!mounted) return;
-    setState(
-      () => _session = const SessionState(
-        isActive: false,
-        isSetupComplete: false,
-      ),
-    );
-    if (!context.mounted) return;
-    Navigator.of(
-      context,
-    ).pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
+    final runtime = widget.productionRuntime!;
+    if (_boundGeneration == runtime.auth.accountGeneration) return;
+    final generation = runtime.auth.accountGeneration;
+    final hadAccess = _session.isActive;
+    setState(() {
+      _session = const SessionState(isActive: false, isSetupComplete: false);
+      _bindAccountState(replace: true);
+    });
+    if (!runtime.auth.isSignedIn || hadAccess) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            widget.productionRuntime != runtime ||
+            runtime.auth.accountGeneration != generation) {
+          return;
+        }
+        final navigator = _navigatorKey.currentState;
+        if (runtime.auth.accessRevoked) {
+          navigator?.pushAndRemoveUntil(
+            MaterialPageRoute<void>(
+              builder: (_) => AccessRevokedScreen(
+                onSignOut: () => navigator.pushNamedAndRemoveUntil(
+                  AppRoutes.login,
+                  (_) => false,
+                ),
+              ),
+            ),
+            (_) => false,
+          );
+        } else {
+          navigator?.pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
+        }
+      });
+    }
   }
 
   @override
   void didUpdateWidget(CortexResearchApp oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.productionRuntime != widget.productionRuntime) {
+      oldWidget.productionRuntime?.removeListener(_runtimeChanged);
+      widget.productionRuntime?.addListener(_runtimeChanged);
+      _bindAccountState(replace: true);
+    }
     if (oldWidget.session != widget.session) {
       _session = widget.session;
     }
@@ -243,6 +263,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     return AppAppearanceScope(
       store: _appearanceStore,
       child: MaterialApp(
+        navigatorKey: _navigatorKey,
         title: 'Cortex Research',
         theme: AppTheme.forPreferences(
           preferences.copyWith(themeMode: AppThemeMode.light),
@@ -328,7 +349,12 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
             widget.onboardingRepository ??
             UnavailableOnboardingRepository(),
       ),
-      authRepository: auth == null ? null : CoreAuthRepository(auth: auth),
+      authRepository: auth == null
+          ? null
+          : CoreAuthRepository(
+              auth: auth,
+              recovery: widget.productionRuntime?.recovery,
+            ),
       onAuthenticated: () => _finishLogin(context),
     );
   }
@@ -336,8 +362,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   Widget _buildPrimaryArea(BuildContext context, String path) {
     return RuntimeGateView(
       port: const UnavailableRuntimeGatePort(),
-      onSignOut: () => unawaited(_signOut(context)),
+      onSignOut: () => unawaited(_signOut()),
       child: PrimaryNavigationShell(
+        key: ValueKey(widget.productionRuntime?.auth.accountGeneration),
         currentPath: path,
         tabs: _primaryTabs(context),
         onNotificationsRequested: () => unawaited(_openNotifications(context)),
@@ -381,11 +408,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         onNotificationsRequested: () => unawaited(_openNotifications(context)),
         onAccountRequested: () =>
             Navigator.of(context).pushNamed(AppRoutes.settingsAccount),
-        onUsageRequested: () =>
-            Navigator.of(context).pushNamed(AppRoutes.settingsUsage),
-        onLanguageRequested: () =>
-            Navigator.of(context).pushNamed(AppRoutes.settingsLanguage),
-        onSignOutRequested: () => unawaited(_signOut(context)),
+        onSignOutRequested: () => unawaited(_signOut()),
       ),
     ];
   }
@@ -429,6 +452,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   }
 
   Future<void> _finishLogin(BuildContext context) async {
+    final generation = widget.productionRuntime?.auth.accountGeneration;
     setState(() {
       _session = _session.copyWith(
         isActive: true,
@@ -438,7 +462,11 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       _bindAppearance();
     });
     final destination = await _loginDestination();
-    if (!context.mounted) return;
+    if (!context.mounted ||
+        !_session.isActive ||
+        generation != widget.productionRuntime?.auth.accountGeneration) {
+      return;
+    }
     Navigator.of(context).pushNamedAndRemoveUntil(destination, (_) => false);
   }
 

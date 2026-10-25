@@ -11,12 +11,10 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/navigation/app_routes.dart';
-import '../export/export_pdf_flow.dart';
-import '../export/export_port.dart';
-import '../export/export_report_context.dart';
 import '../report_pipeline/report_pipeline_api.dart';
-import 'reader_highlight_port.dart';
 import 'reader_models.dart';
+import 'reader_asset_image.dart';
+import '../../core/api/reader_asset_loader.dart';
 import 'reader_preferences.dart';
 import 'reader_screen_formats.dart';
 import 'reader_view_model.dart';
@@ -56,9 +54,6 @@ class ReaderScreen extends StatefulWidget {
     this.reportFormatsApi,
     this.reportMetadataFactory,
     this.onGenerateFormatRequested,
-    this.exportPort,
-    this.onReportProblem,
-    this.highlightPort = const UnavailableReaderHighlightPort(),
   });
 
   final ReaderViewModel viewModel;
@@ -67,15 +62,6 @@ class ReaderScreen extends StatefulWidget {
   final ReportRequestMetadataFactory? reportMetadataFactory;
   final void Function(String paperId, String pipelineVersion)?
   onGenerateFormatRequested;
-
-  /// Port export PDF opsional; pill Export hanya tampil saat port tersedia.
-  final ExportPort? exportPort;
-
-  /// Callback Report a problem opsional; item menu nonaktif saat kosong.
-  final VoidCallback? onReportProblem;
-
-  /// Port highlight durable; default menyatakan belum tersedia.
-  final ReaderHighlightPort highlightPort;
 
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
@@ -295,29 +281,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 return AdaptiveTextSelectionToolbar(
                   anchors: selectableRegionState.contextMenuAnchors,
                   children: [
-                    TextButton.icon(
-                      key: const ValueKey('reader-selection-highlight'),
-                      icon: Icon(
-                        Icons.brush_rounded,
-                        size: 15,
-                        color: tokens.accent,
-                      ),
-                      label: Text(
-                        'Highlight',
-                        style: TextStyle(
-                          color: tokens.accent,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                      onPressed: () => unawaited(
-                        _highlightSelection(
-                          selectableRegionState,
-                          report,
-                          tokens,
-                        ),
-                      ),
-                    ),
                     TextButton.icon(
                       key: const ValueKey('reader-selection-copy'),
                       icon: Icon(

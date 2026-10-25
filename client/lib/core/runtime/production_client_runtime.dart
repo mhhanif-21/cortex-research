@@ -1,12 +1,19 @@
 // Purpose: menyusun runtime mobile produksi dari Core API terautentikasi dan repositori fitur yang dipakai shell aplikasi.
 // Komposisi ini memiliki pengkabelan transport/sesi; layar fitur hanya menerima repositori bertipe tanpa kredensial penyedia.
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
 import '../api/api_models.dart';
+import '../api/core_api_client.dart';
+import '../api/reader_asset_loader.dart';
 import '../api/authenticated_core_api_client.dart';
 import '../api/http_core_api_client.dart';
 import '../api/platform_transport_factory.dart';
 import '../api/request_ids.dart';
 import '../auth/supabase_auth.dart';
+import '../auth/password_recovery.dart';
 import '../auth/platform_session_store_factory.dart';
 import '../navigation/app_routes.dart';
 import 'client_runtime_config.dart';
@@ -18,6 +25,7 @@ import '../../features/onboarding/core_onboarding_repository.dart';
 import '../../features/onboarding/onboarding_controller.dart';
 import '../../features/pending/core_pending_repository.dart';
 import '../../features/reader/core_reader_repository.dart';
+import '../../features/reader/report_cache_invalidator.dart';
 import '../../features/reader/core_reader_preferences_repository.dart';
 import '../../features/reader/reader_offline_store.dart';
 import '../../features/reader/reader_preferences.dart';
@@ -27,25 +35,27 @@ import '../../features/settings/core_settings_workflow_repository.dart';
 import '../../features/today/core_today_repository.dart';
 import '../../features/explore/core_explore_repository.dart';
 
-class ProductionClientRuntime {
-  ProductionClientRuntime._({
+/// Menyusun ulang repositori stateful saat batas akun berubah.
+class ProductionClientRuntime extends ChangeNotifier {
+  /// Menyuntikkan transport dan cache nyata atau adapter terisolasi untuk uji.
+  ProductionClientRuntime({
     required this.config,
     required this.auth,
-    required this.sessionBootstrap,
-    required this.reportPipelineApi,
-    required this.todayRepository,
-    required this.workflowRepository,
-    required this.pendingRepository,
-    required this.libraryRepository,
-    required this.onboardingRepository,
-    required this.settingsRepository,
-    required this.settingsWorkflowRepository,
-    required this.readerRepository,
-    required this.notificationRepository,
-    required this.readerPreferencesRepository,
-    required this.exploreRepository,
-  });
+    required CoreApiClient client,
+    ReaderCacheStore? cacheStore,
+  }) : _client = client,
+       _cacheStore = cacheStore ?? FileReaderCacheStore() {
+    onboardingRepository = CoreOnboardingRepository(
+      auth: auth,
+      client: AuthenticatedCoreApiClient(delegate: client, session: auth),
+      metadataFactory: metadata,
+    );
+    recovery = PasswordRecoveryController(auth: auth);
+    _bindAccount();
+    auth.addListener(_accountChanged);
+  }
 
+  /// Memulihkan sesi aman sebelum memverifikasi profil yang disediakan operator.
   static Future<ProductionClientRuntime?> create(
     ClientRuntimeConfig config,
   ) async {
@@ -54,133 +64,151 @@ class ProductionClientRuntime {
         config.supabaseUri == null) {
       return null;
     }
-
     final auth = SupabaseAuthSessionManager(
       anonKey: config.supabaseAnonKey,
       transport: createPlatformCoreHttpTransport(baseUri: config.supabaseUri!),
       store: createPlatformAuthSessionStore(),
     );
     await auth.restore();
-
-    final authenticatedClient = AuthenticatedCoreApiClient(
-      delegate: HttpCoreApiClient(
-        transport: createPlatformCoreHttpTransport(baseUri: config.coreApiUri!),
-      ),
-      session: auth,
-    );
-
-    ApiRequestMetadata metadata({String? idempotencyKey}) {
-      return ApiRequestMetadata(
-        accessToken: auth.accessToken,
-        correlationId: newCorrelationId(),
-        idempotencyKey: idempotencyKey,
-      );
-    }
-
-    final reportPipelineApi = CoreReportPipelineApi(
-      client: authenticatedClient,
-    );
-    final todayRepository = CoreTodayRepository(
-      client: authenticatedClient,
-      metadataFactory: metadata,
-    );
-    final settingsRepository = CoreSettingsRepository(
-      client: authenticatedClient,
-      metadataFactory: metadata,
-    );
-    final onboardingRepository = CoreOnboardingRepository(
-      auth: auth,
-      client: authenticatedClient,
-      metadataFactory: metadata,
-    );
-    final sessionBootstrap = await onboardingRepository.restoreSession();
-    return ProductionClientRuntime._(
+    final runtime = ProductionClientRuntime(
       config: config,
       auth: auth,
-      sessionBootstrap: sessionBootstrap,
-      reportPipelineApi: reportPipelineApi,
-      todayRepository: todayRepository,
-      workflowRepository: CoreWorkflowRepository(
-        client: authenticatedClient,
-        metadataFactory: metadata,
-      ),
-      pendingRepository: CorePendingRepository(
-        client: authenticatedClient,
-        reportApi: reportPipelineApi,
-        metadataFactory: metadata,
-      ),
-      libraryRepository: CoreLibraryRepository(
-        api: reportPipelineApi,
-        metadataFactory: metadata,
-      ),
-      onboardingRepository: onboardingRepository,
-      settingsRepository: settingsRepository,
-      settingsWorkflowRepository: CoreSettingsWorkflowRepository(
-        client: authenticatedClient,
-        multipartClient: authenticatedClient,
-        metadataFactory: metadata,
-      ),
-      readerRepository: CoreReaderRepository(
-        api: reportPipelineApi,
-        client: authenticatedClient,
-        metadataFactory: metadata,
-        assetBaseUri: config.coreApiUri,
-        cacheStore: FileReaderCacheStore(),
-        accountId: auth.userId,
-      ),
-      notificationRepository: CoreNotificationRepository(
-        client: authenticatedClient,
-        metadataFactory: metadata,
-      ),
-      readerPreferencesRepository: CoreReaderPreferencesRepository(
-        client: authenticatedClient,
-        metadataFactory: metadata,
-      ),
-      exploreRepository: CoreExploreRepository(
-        client: authenticatedClient,
-        metadataFactory: metadata,
+      client: HttpCoreApiClient(
+        transport: createPlatformCoreHttpTransport(baseUri: config.coreApiUri!),
       ),
     );
+    runtime.sessionBootstrap = await runtime.onboardingRepository
+        .restoreSession();
+    return runtime;
   }
 
+  late final PasswordRecoveryController recovery;
   final ClientRuntimeConfig config;
   final SupabaseAuthSessionManager auth;
-  final LoginResult sessionBootstrap;
-  final CoreReportPipelineApi reportPipelineApi;
-  final CoreTodayRepository todayRepository;
-  final CoreWorkflowRepository workflowRepository;
-  final CorePendingRepository pendingRepository;
-  final CoreLibraryRepository libraryRepository;
-  final CoreOnboardingRepository onboardingRepository;
-  final CoreSettingsRepository settingsRepository;
-  final CoreSettingsWorkflowRepository settingsWorkflowRepository;
-  final CoreReaderRepository readerRepository;
-  final NotificationRepository notificationRepository;
-  final ReaderPreferencesRepository readerPreferencesRepository;
-  final CoreExploreRepository exploreRepository;
+  final CoreApiClient _client;
+  final ReaderCacheStore _cacheStore;
+  String? _accountId;
+  ReaderAssetLoader? _assetLoader;
+  LoginResult sessionBootstrap = const LoginResult.sessionExpired();
+  late CoreReportPipelineApi reportPipelineApi;
+  late CoreTodayRepository todayRepository;
+  late CoreWorkflowRepository workflowRepository;
+  late CorePendingRepository pendingRepository;
+  late CoreLibraryRepository libraryRepository;
+  late final CoreOnboardingRepository onboardingRepository;
+  late CoreSettingsRepository settingsRepository;
+  late CoreSettingsWorkflowRepository settingsWorkflowRepository;
+  late CoreReaderRepository readerRepository;
+  late NotificationRepository notificationRepository;
+  late ReaderPreferencesRepository readerPreferencesRepository;
+  late CoreExploreRepository exploreRepository;
 
   bool get isSignedIn => auth.isSignedIn;
 
-  ApiRequestMetadata metadata({String? idempotencyKey}) {
-    return ApiRequestMetadata(
-      correlationId: newCorrelationId(),
-      idempotencyKey: idempotencyKey,
+  /// Membuat metadata tanpa menyimpan token pada repositori fitur.
+  ApiRequestMetadata metadata({String? idempotencyKey}) => ApiRequestMetadata(
+    correlationId: newCorrelationId(),
+    idempotencyKey: idempotencyKey,
+  );
+
+  /// Memutus cache akun lama sebelum memberitahukan shell untuk membuang layar.
+  void _accountChanged() {
+    final previous = _accountId;
+    unawaited(recovery.cancel());
+    _bindAccount();
+    if (previous != null) unawaited(_cacheStore.clearAccount(previous));
+    notifyListeners();
+  }
+
+  /// Membentuk satu scope akun dengan client yang menolak respons sesi lama.
+  void _bindAccount() {
+    _assetLoader?.close();
+    _assetLoader = config.coreApiUri == null
+        ? null
+        : ReaderAssetLoader(baseUri: config.coreApiUri!, session: auth);
+    _accountId = auth.userId;
+    sessionBootstrap = const LoginResult.sessionExpired();
+    final generation = auth.accountGeneration;
+    final client = AuthenticatedCoreApiClient(
+      delegate: _client,
+      session: auth,
+      accountGeneration: generation,
+    );
+    final invalidator = ReportCacheInvalidator(
+      store: _cacheStore,
+      accountId: _accountId,
+      isActive: () => generation == auth.accountGeneration,
+    );
+    reportPipelineApi = CoreReportPipelineApi(client: client);
+    todayRepository = CoreTodayRepository(
+      client: client,
+      metadataFactory: metadata,
+    );
+    workflowRepository = CoreWorkflowRepository(
+      client: client,
+      metadataFactory: metadata,
+    );
+    pendingRepository = CorePendingRepository(
+      client: client,
+      reportApi: reportPipelineApi,
+      metadataFactory: metadata,
+    );
+    libraryRepository = CoreLibraryRepository(
+      api: reportPipelineApi,
+      metadataFactory: metadata,
+      cacheInvalidator: invalidator,
+    );
+    settingsRepository = CoreSettingsRepository(
+      client: client,
+      metadataFactory: metadata,
+    );
+    settingsWorkflowRepository = CoreSettingsWorkflowRepository(
+      client: client,
+      metadataFactory: metadata,
+    );
+    readerRepository = CoreReaderRepository(
+      api: reportPipelineApi,
+      client: client,
+      metadataFactory: metadata,
+      assetBaseUri: config.coreApiUri,
+      assetLoader: _assetLoader,
+      cacheStore: _cacheStore,
+      accountId: _accountId,
+      cacheInvalidator: invalidator,
+      isActive: () => generation == auth.accountGeneration,
+    );
+    notificationRepository = CoreNotificationRepository(
+      client: client,
+      metadataFactory: metadata,
+    );
+    readerPreferencesRepository = CoreReaderPreferencesRepository(
+      client: client,
+      metadataFactory: metadata,
+    );
+    exploreRepository = CoreExploreRepository(
+      client: client,
+      metadataFactory: metadata,
     );
   }
 
-  /// An authenticated session is not application-ready until Core confirms the
-  /// pre-provisioned owner profile. This prevents the former setup wizard from
-  /// becoming a client-side profile creation path.
+  /// Melepas listener runtime tanpa mengubah sesi milik pemanggil.
+  @override
+  void dispose() {
+    auth.removeListener(_accountChanged);
+    _assetLoader?.close();
+    super.dispose();
+  }
+
+  /// Profil Core tetap menjadi syarat akses resource yang dibatasi server.
   SessionState get sessionState => SessionState(
     isActive: isSignedIn,
     isSetupComplete: isSignedIn && sessionBootstrap.isReady,
     allowServerScopedResources: isSignedIn && sessionBootstrap.isReady,
   );
 
-  String? get loginGateMessage {
-    if (!isSignedIn || sessionBootstrap.isReady) return null;
-    return sessionBootstrap.safeMessage;
-  }
+  String? get loginGateMessage => !isSignedIn || sessionBootstrap.isReady
+      ? null
+      : sessionBootstrap.safeMessage;
 }
 
 /// must not silently persist production preferences in process memory.

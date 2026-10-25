@@ -175,17 +175,6 @@ extension _ReaderScreenChrome on _ReaderScreenState {
               onTap: () => _showRateDialog(context, state.report!, tokens),
             ),
           ),
-
-          // 4. Export PDF hanya tersedia saat port export disediakan runtime.
-          if (widget.exportPort != null && state.report != null)
-            Expanded(
-              child: _PillAction(
-                icon: Icons.picture_as_pdf_outlined,
-                label: 'Export',
-                color: tokens.textSoft,
-                onTap: () => _showExportSheet(context, state),
-              ),
-            ),
         ],
       ),
     );

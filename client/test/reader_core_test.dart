@@ -74,9 +74,6 @@ void main() {
           '<figure data-visual-id="valid"><img src="/v1/reports/$_reportId/assets/$_assetId"><figcaption>Durable figure</figcaption></figure>',
         ),
         assetBaseUri: Uri.parse('https://core.example/'),
-        assetRequestHeaders: const <String, String>{
-          'Authorization': 'Bearer session',
-        },
       );
       final invalid = V2ReportPresentation.fromArtifact(
         artifact: _artifact(
@@ -89,7 +86,6 @@ void main() {
         valid.figures.single.assetPath,
         '/v1/reports/$_reportId/assets/$_assetId',
       );
-      expect(valid.assetRequestHeaders['Authorization'], 'Bearer session');
       expect(invalid.figures.single.assetPath, isNull);
       expect(invalid.figures.single.available, isFalse);
 

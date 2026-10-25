@@ -2,6 +2,7 @@
 // Boundary: hanya DTO report tervalidasi yang diubah menjadi presentasi reader aman.
 
 import '../../core/api/api_models.dart';
+import '../../core/api/reader_asset_loader.dart';
 import '../report_pipeline/report_pipeline_api.dart';
 import '../report_pipeline/report_pipeline_models.dart';
 import 'reader_models.dart';
@@ -13,7 +14,9 @@ Future<ReaderRemoteLoadResult> loadRemoteReaderReport({
   required ReportRequestMetadataFactory metadataFactory,
   required String reportId,
   Uri? assetBaseUri,
-  void Function(ReportArtifactRead artifact)? onArtifactLoaded,
+  ReaderAssetLoader? assetLoader,
+  Future<void> Function(ReportArtifactRead artifact)? onArtifactLoaded,
+  bool Function()? isActive,
 }) async {
   final metadata = metadataFactory();
   final result = await api.getReport(reportId: reportId, metadata: metadata);
@@ -25,8 +28,15 @@ Future<ReaderRemoteLoadResult> loadRemoteReaderReport({
         message: 'Report is not available in this workspace.',
       );
     }
-    // Transport 503 menandakan perangkat sedang offline, bukan kegagalan data.
-    if (error?.statusCode == 503) {
+    if (error?.kind == ApiErrorKind.unauthorized ||
+        error?.kind == ApiErrorKind.forbidden) {
+      return ReaderRemoteLoadResult(
+        state: ReaderRemoteLoadState.denied,
+        message: error!.message,
+      );
+    }
+    // Hanya kegagalan transport, bukan respons 5xx, mengizinkan cache offline.
+    if (error?.kind == ApiErrorKind.offline) {
       return const ReaderRemoteLoadResult(
         state: ReaderRemoteLoadState.offline,
         message:
@@ -38,24 +48,20 @@ Future<ReaderRemoteLoadResult> loadRemoteReaderReport({
       message: error?.message ?? 'Report could not be loaded from Core API.',
     );
   }
-  onArtifactLoaded?.call(result.value!);
+  if (isActive?.call() == false) {
+    return const ReaderRemoteLoadResult(
+      state: ReaderRemoteLoadState.denied,
+      message: 'Account session changed.',
+    );
+  }
+  await onArtifactLoaded?.call(result.value!);
   return ReaderRemoteLoadResult(
     state: ReaderRemoteLoadState.ready,
     report: V2ReportPresentation.fromArtifact(
       artifact: result.value!,
       assetBaseUri: assetBaseUri,
-      assetRequestHeaders: readerAssetRequestHeaders(metadata),
+      assetLoader: assetLoader,
     ),
     message: 'Report loaded from Core API.',
   );
-}
-
-/// Menyusun header permintaan aset reader dari metadata autentikasi.
-Map<String, String> readerAssetRequestHeaders(ApiRequestMetadata metadata) {
-  final headers = <String, String>{'X-Correlation-Id': metadata.correlationId};
-  final authorization = metadata.toHeaders()['Authorization'];
-  if (authorization != null && authorization.isNotEmpty) {
-    headers['Authorization'] = authorization;
-  }
-  return headers;
 }

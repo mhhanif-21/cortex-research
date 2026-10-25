@@ -2,35 +2,6 @@
 part of 'reader_screen.dart';
 
 extension _ReaderScreenEvidence on _ReaderScreenState {
-  /// Menyimpan kutipan terpilih memakai port highlight dan melaporkan hasilnya.
-  Future<void> _highlightSelection(
-    dynamic selectableRegionState,
-    ReaderReport report,
-    ReaderThemeTokens tokens,
-  ) async {
-    for (final item in selectableRegionState.contextMenuButtonItems) {
-      if (item.type == ContextMenuButtonType.copy) {
-        item.onPressed?.call();
-        break;
-      }
-    }
-    selectableRegionState.hideToolbar();
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text?.trim() ?? '';
-    if (text.isEmpty) {
-      _showToast('Select text to highlight.', icon: Icons.info_outline_rounded);
-      return;
-    }
-    final result = await widget.highlightPort.save(
-      ReaderHighlightRequest(reportId: report.id, text: text),
-    );
-    if (!mounted) return;
-    _showToast(
-      result.isSaved ? 'Highlighted' : result.message,
-      icon: result.isSaved ? Icons.brush_rounded : Icons.info_outline_rounded,
-    );
-  }
-
   // Evidence and source references.
 
   Widget _buildEvidence(

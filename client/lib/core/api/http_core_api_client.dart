@@ -63,7 +63,7 @@ class HttpCoreApiClient implements CoreApiClient, MultipartCoreApiClient {
       }
       return ApiResult<T>.success(response.body as T?);
     } on CoreTransportException {
-      return ApiResult<T>.failure(ApiError.fromStatusCode(503));
+      return ApiResult<T>.failure(ApiError.offline());
     } on Object {
       return ApiResult<T>.failure(ApiError.fromStatusCode(500));
     }

@@ -63,7 +63,7 @@ extension _ReaderScreenFigures on _ReaderScreenState {
       index: index,
       total: total,
       assetUri: assetUri,
-      headers: report.assetRequestHeaders,
+      loader: report.assetLoader,
       bodyStyle: _bodyStyle(state, tokens),
       sourceTable: figure.tableRows.isEmpty
           ? null
@@ -74,7 +74,7 @@ extension _ReaderScreenFigures on _ReaderScreenState {
       onOpenViewer: (uri) => _showFullScreenImage(
         context,
         uri,
-        report.assetRequestHeaders,
+        report.assetLoader,
         figure.caption,
         index: index,
         total: total,
@@ -178,7 +178,7 @@ class _ReaderFigureCard extends StatefulWidget {
     required this.index,
     required this.total,
     required this.assetUri,
-    required this.headers,
+    required this.loader,
     required this.bodyStyle,
     required this.sourceTable,
     required this.openInPaper,
@@ -191,7 +191,7 @@ class _ReaderFigureCard extends StatefulWidget {
   final int index;
   final int total;
   final Uri? assetUri;
-  final Map<String, String> headers;
+  final ReaderAssetLoader? loader;
   final TextStyle bodyStyle;
   final Widget? sourceTable;
   final VoidCallback? openInPaper;
@@ -282,11 +282,10 @@ class _ReaderFigureCardState extends State<_ReaderFigureCard> {
               onTap: () => widget.onOpenViewer(assetUri),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(10),
-                child: Image.network(
-                  assetUri.toString(),
+                child: ReaderAssetImage(
+                  uri: assetUri,
                   key: ValueKey('reader-figure-image-${figure.id}-$_attempt'),
-                  fit: BoxFit.contain,
-                  headers: widget.headers,
+                  loader: widget.loader,
                   loadingBuilder: (context, child, progress) {
                     if (progress == null) return child;
                     return Padding(

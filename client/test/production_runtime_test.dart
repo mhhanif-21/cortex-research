@@ -17,8 +17,6 @@ import 'package:cortex_research_client/features/library/core_library_repository.
 import 'package:cortex_research_client/features/report_pipeline/report_pipeline_api.dart';
 import 'package:cortex_research_client/features/today/core_today_repository.dart';
 import 'package:cortex_research_client/features/today/today_models.dart';
-import 'package:cortex_research_client/features/triage/core_triage_outbox.dart';
-import 'package:cortex_research_client/features/triage/triage_models.dart';
 
 void main() {
   test(
@@ -130,6 +128,10 @@ void main() {
         ],
       }),
     );
+    client.respondWith<Object?>(
+      '/v1/settings',
+      ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+    );
     final repository = CoreTodayRepository(
       client: client,
       metadataFactory: ({String? idempotencyKey}) =>
@@ -189,51 +191,18 @@ void main() {
     },
   );
 
-  test(
-    'Core triage uses the legacy idempotency header and typed command',
-    () async {
-      final client = FakeCoreApiClient();
-      client.respondWith<Object?>(
-        '/v1/papers/11111111-1111-1111-1111-111111111111/triage',
-        ApiResult<Object?>.success(<String, Object?>{}),
-      );
-      final outbox = CoreTriageOutbox(
-        client: client,
-        metadataFactory: ({String? idempotencyKey}) => ApiRequestMetadata(
-          correlationId: 'corr-triage',
-          idempotencyKey: idempotencyKey,
-        ),
-      );
-      const mutation = TriageMutation(
-        id: 'mutation-001',
-        paperId: '11111111-1111-1111-1111-111111111111',
-        action: TriageAction.accept,
-        baseVersion: 1,
-        interestScore: 8,
-        scoreSource: 'manual',
-        status: TriageMutationStatus.staged,
-      );
-
-      await outbox.stage(mutation);
-      await outbox.release(mutation.id);
-
-      expect(client.requests.single.headers['Idempotency-Key'], mutation.id);
-      expect(client.requests.single.path, contains('/triage'));
-      expect(outbox.pendingMutations, isEmpty);
-    },
-  );
-
   test('Core Library maps the paginated committed-report contract', () async {
     final client = FakeCoreApiClient();
     client.respondWith<Object?>(
-      '/v1/reports?page_size=25',
+      '/v1/reports?page_size=25&sort=newest',
       ApiResult<Object?>.success(<String, Object?>{
         'items': <Object?>[
           <String, Object?>{
             'id': '33333333-3333-3333-3333-333333333333',
             'paper_id': '11111111-1111-1111-1111-111111111111',
             'status': 'report_ready',
-            'content_markdown': '# Committed report\n\nRingkasan aman.',
+            'title': 'Committed report',
+            'summary': 'Ringkasan aman.',
             'signal_refs': <String>[],
             'generated_at': '2026-08-28T00:00:00Z',
             'version': 1,

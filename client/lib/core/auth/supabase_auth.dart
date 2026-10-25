@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart';
 
 import '../api/core_http_transport.dart';
 import '../api/json_codec.dart';
@@ -162,7 +163,8 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
-class SupabaseAuthSessionManager {
+/// Mengelola sesi dan memberi tahu perubahan batas akun atau penolakan akses.
+class SupabaseAuthSessionManager extends ChangeNotifier {
   SupabaseAuthSessionManager({
     required String anonKey,
     required CoreHttpTransport transport,
@@ -178,6 +180,28 @@ class SupabaseAuthSessionManager {
   final AuthSessionStore _store;
   final Duration _requestTimeout;
   AuthSession? _session;
+  int _accountGeneration = 0;
+  int _operationGeneration = 0;
+  Future<bool>? _refreshing;
+  Future<void> _storageQueue = Future<void>.value();
+  bool _accessRevoked = false;
+
+  int get accountGeneration => _accountGeneration;
+  bool get accessRevoked => _accessRevoked;
+
+  /// Menjalankan operasi penyimpanan berurutan agar logout mengalahkan write lama.
+  Future<void> _storeOperation(Future<void> Function() action) {
+    final next = _storageQueue.then((_) => action());
+    _storageQueue = next.catchError((Object _) {});
+    return next;
+  }
+
+  /// Menghapus sesi ditolak tanpa menunggu endpoint logout penyedia.
+  Future<void> rejectSession({bool accessRevoked = false}) async {
+    _accessRevoked = accessRevoked;
+    await _clear();
+  }
+
   AuthSignInFailure? _lastSignInFailure;
   String? _pendingVerificationEmail;
 
@@ -190,7 +214,12 @@ class SupabaseAuthSessionManager {
 
   Future<bool> restore() async {
     try {
-      _session = await _store.read();
+      final restored = await _store.read();
+      if (restored != null) {
+        _session = restored;
+        _accountGeneration++;
+        notifyListeners();
+      }
       if (_session == null) return false;
       if (_session!.isUsable) return true;
       return await refresh();
@@ -205,13 +234,15 @@ class SupabaseAuthSessionManager {
 
   Future<bool> signIn({required String email, required String password}) async {
     _lastSignInFailure = null;
+    final generation = ++_operationGeneration;
     try {
       final next = await _authenticate(
         path: '/auth/v1/token?grant_type=password',
         body: <String, Object?>{'email': email.trim(), 'password': password},
       );
+      if (generation != _operationGeneration) return false;
       await _replace(next);
-      return true;
+      return generation == _operationGeneration;
     } on AuthFailure catch (error) {
       _lastSignInFailure = switch (error.statusCode) {
         400 || 401 when error.errorCode == 'email_not_confirmed' =>
@@ -234,9 +265,23 @@ class SupabaseAuthSessionManager {
     return refresh();
   }
 
-  Future<bool> refresh() async {
-    final current = _session ?? await _store.read();
+  /// Mutualisasi refresh mencegah rotasi token ganda pada permintaan bersamaan.
+  Future<bool> refresh() {
+    final existing = _refreshing;
+    if (existing != null) return existing;
+    late final Future<bool> pending;
+    pending = _refresh().whenComplete(() {
+      if (identical(_refreshing, pending)) _refreshing = null;
+    });
+    _refreshing = pending;
+    return pending;
+  }
+
+  /// Memasang token baru hanya bila sesi peminta masih menjadi sesi aktif.
+  Future<bool> _refresh() async {
+    final current = _session;
     final refreshToken = current?.refreshToken;
+    final generation = _operationGeneration;
     if (refreshToken == null || refreshToken.trim().isEmpty) return false;
     try {
       final next = await _authenticate(
@@ -244,12 +289,22 @@ class SupabaseAuthSessionManager {
         body: <String, Object?>{'refresh_token': refreshToken},
         fallbackRefreshToken: refreshToken,
       );
+      if (generation != _operationGeneration || _session != current) {
+        return false;
+      }
+      if (next.userId != null &&
+          current?.userId != null &&
+          next.userId != current!.userId) {
+        await _clear();
+        return false;
+      }
       await _replace(next.copyWith(userId: next.userId ?? current?.userId));
-      return true;
+      return generation == _operationGeneration;
     } on AuthFailure catch (error) {
-      if (error.statusCode == 400 ||
-          error.statusCode == 401 ||
-          error.statusCode == 403) {
+      if (generation == _operationGeneration &&
+          (error.statusCode == 400 ||
+              error.statusCode == 401 ||
+              error.statusCode == 403)) {
         await _clear();
       }
       return false;
@@ -258,28 +313,26 @@ class SupabaseAuthSessionManager {
     }
   }
 
+  /// Memutus akses lokal segera lalu mencoba mencabut sesi pada penyedia.
   Future<void> signOut() async {
     final token = _session?.accessToken;
+    await _clear();
+    if (token == null) return;
     try {
-      if (token != null && token.isNotEmpty) {
-        await _transport
-            .execute(
-              CoreHttpRequest(
-                method: 'POST',
-                path: '/auth/v1/logout',
-                headers: <String, String>{
-                  'apikey': _anonKey,
-                  'Authorization': 'Bearer $token',
-                },
-              ),
-            )
-            .timeout(_requestTimeout);
-      }
+      await _transport
+          .execute(
+            CoreHttpRequest(
+              method: 'POST',
+              path: '/auth/v1/logout',
+              headers: <String, String>{
+                'apikey': _anonKey,
+                'Authorization': 'Bearer $token',
+              },
+            ),
+          )
+          .timeout(_requestTimeout);
     } on Object {
-      // Local token deletion is mandatory even when the remote logout call
-      // cannot complete because the device is offline.
-    } finally {
-      await _clear();
+      // Sesi lokal sudah dihapus meskipun jaringan tidak tersedia.
     }
   }
 
@@ -315,13 +368,29 @@ class SupabaseAuthSessionManager {
   }
 
   Future<void> _replace(AuthSession next) async {
+    final generation = _operationGeneration;
+    await _storeOperation(() => _store.write(next));
+    if (generation != _operationGeneration) return;
+    final changed = _session == null || _session?.userId != next.userId;
     _session = next;
-    await _store.write(next);
+    _accessRevoked = false;
+    if (changed) {
+      _accountGeneration++;
+      notifyListeners();
+    }
   }
 
   Future<void> _clear() async {
+    _operationGeneration++;
+    _refreshing = null;
     _session = null;
-    await _store.clear();
+    _accountGeneration++;
+    notifyListeners();
+    try {
+      await _storeOperation(_store.clear);
+    } on Object {
+      // State memori tetap terputus ketika fasilitas penyimpanan gagal.
+    }
   }
 
   AuthSession _sessionFromPayload(

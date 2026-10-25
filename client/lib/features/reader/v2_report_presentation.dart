@@ -1,6 +1,8 @@
 // Purpose: mengubah dokumen v2 server-rendered terbatas menjadi data pembaca native yang aman.
 // Klien tidak pernah memasang HTML laporan arbitrer di WebView.
 
+import '../../core/api/reader_asset_loader.dart';
+
 import '../../core/api/request_ids.dart';
 import '../report_pipeline/report_pipeline_models.dart';
 import 'reader_models.dart';
@@ -11,7 +13,7 @@ class V2ReportPresentation {
   static ReaderReport fromArtifact({
     required ReportArtifactRead artifact,
     Uri? assetBaseUri,
-    Map<String, String> assetRequestHeaders = const <String, String>{},
+    ReaderAssetLoader? assetLoader,
   }) {
     final title = _titleFromMarkdown(artifact.markdownContent);
     final figures = _figuresFromHtml(
@@ -38,7 +40,7 @@ class V2ReportPresentation {
       renderedHtmlHash: artifact.renderedHtmlHash,
       signal: artifact.signal,
       assetBaseUri: assetBaseUri,
-      assetRequestHeaders: assetRequestHeaders,
+      assetLoader: assetLoader,
       offlineMathAvailable: (artifact.htmlContent ?? '').contains(
         'data-katex-runtime="offline-static-v1"',
       ),
