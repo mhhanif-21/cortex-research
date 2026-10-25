@@ -8,7 +8,6 @@ import '../../core/ui/app_controls.dart';
 import '../core_workflows/core_workflow_repository.dart';
 import 'audit_rejected_list.dart';
 import 'audit_skipped_list.dart';
-import 'restore_paper_port.dart';
 import 'skipped_papers_port.dart';
 
 /// Menetapkan segmen aktif pada layar audit.
@@ -16,19 +15,17 @@ enum AuditSegment { skipped, rejected }
 
 /// Layar audit dengan dua segmen yang memuat data nyata dari port dan repo.
 class AuditScreen extends StatefulWidget {
-  /// Membuat layar audit dengan sumber data skipped, restore, dan repository.
+  /// Membuat layar audit dengan sumber skipped dan repository Core.
   const AuditScreen({
     super.key,
     required this.repository,
     this.skippedPort = const UnavailableSkippedPapersPort(),
-    this.restorePort = const UnavailableRestorePaperPort(),
     this.onOpenPaper,
     this.onBack,
   });
 
   final CoreWorkflowRepository repository;
   final SkippedPapersPort skippedPort;
-  final RestorePaperPort restorePort;
   final ValueChanged<SkippedPaper>? onOpenPaper;
   final VoidCallback? onBack;
 
@@ -145,8 +142,6 @@ class _AuditScreenState extends State<AuditScreen> {
                       isLoading: _rejectedLoading,
                       errorMessage: _rejectedError,
                       onRetry: _loadRejected,
-                      onRestored: _loadRejected,
-                      restorePort: widget.restorePort,
                     ),
             ),
           ),

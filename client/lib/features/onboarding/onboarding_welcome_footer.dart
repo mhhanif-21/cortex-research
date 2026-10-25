@@ -60,7 +60,7 @@ class OnboardingWizardFooter extends StatelessWidget {
           switch (stepIndex) {
             0 => _topicsFooter(tokens),
             1 => _formatFooter(),
-            _ => _notifyFooter(),
+            _ => _scheduleFooter(),
           },
         ],
       ),
@@ -117,27 +117,12 @@ class OnboardingWizardFooter extends StatelessWidget {
     );
   }
 
-  /// Membentuk footer langkah notify dengan dua jalan menyelesaikan wizard.
-  Widget _notifyFooter() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        AppPrimaryButton(
-          key: const ValueKey('onboarding-allow-notifications'),
-          label: 'Allow notifications',
-          expand: true,
-          loading: saving,
-          onPressed: saving ? null : onFinish,
-        ),
-        const SizedBox(height: 4),
-        Center(
-          child: AppTextLink(
-            key: const ValueKey('onboarding-not-now'),
-            label: 'Not now',
-            onPressed: saving ? null : onFinish,
-          ),
-        ),
-      ],
-    );
-  }
+  /// Membentuk footer penyelesaian wizard setelah jadwal diperiksa.
+  Widget _scheduleFooter() => AppPrimaryButton(
+    key: const ValueKey('onboarding-finish-setup'),
+    label: 'Finish setup',
+    expand: true,
+    loading: saving,
+    onPressed: saving ? null : onFinish,
+  );
 }

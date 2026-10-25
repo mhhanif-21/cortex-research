@@ -12,7 +12,6 @@ enum NotificationEventType {
   inactivityPapersSelected,
   autonomousSummaryReady,
   accessRevoked,
-  exportReady,
 }
 
 /// Memetakan event_type backend ke tipe event yang diizinkan klien.
@@ -35,8 +34,6 @@ NotificationEventType? _parseEventType(String value) {
       return NotificationEventType.autonomousSummaryReady;
     case 'access_revoked':
       return NotificationEventType.accessRevoked;
-    case 'export_ready':
-      return NotificationEventType.exportReady;
   }
   return null;
 }

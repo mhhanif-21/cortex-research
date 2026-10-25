@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 
 import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
-import 'package:cortex_research_client/core/utils/date_time.dart';
 import 'package:cortex_research_client/core/widgets/primary_navigation_shell.dart';
 import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
 import 'package:cortex_research_client/features/core_workflows/core_workflow_screens.dart';
@@ -27,13 +26,21 @@ void main() {
     expect(decision.path, AppRoutes.login);
   });
 
+  test('legacy onboarding path redirects to provisioned login', () {
+    final decision = guard.resolve(
+      AppRoutes.legacyOnboarding,
+      const SessionState(isActive: true),
+    );
+
+    expect(decision.kind, RouteDecisionKind.redirect);
+    expect(decision.path, AppRoutes.login);
+  });
+
   test('settings subroutes require an active configured session', () {
     const active = SessionState(isActive: true, isSetupComplete: true);
     for (final path in <String>[
       AppRoutes.settingsAccount,
       AppRoutes.settingsSources,
-      AppRoutes.settingsUsage,
-      AppRoutes.settingsLanguage,
     ]) {
       final allowed = guard.resolve(path, active);
       expect(allowed.kind, RouteDecisionKind.allow);
@@ -61,11 +68,6 @@ void main() {
       AppRoutes.helpFaq,
       AppRoutes.helpAbout,
       AppRoutes.helpPrivacy,
-      AppRoutes.helpFeedback,
-      AppRoutes.helpReportProblem,
-      AppRoutes.helpData,
-      AppRoutes.systemMaintenance,
-      AppRoutes.systemUpdateRequired,
     ]) {
       final allowed = guard.resolve(path, active);
       expect(allowed.kind, RouteDecisionKind.allow);
@@ -83,6 +85,24 @@ void main() {
       const SessionState(isActive: true, isSetupComplete: true),
     );
     expect(decision.kind, RouteDecisionKind.notFound);
+  });
+
+  test('unavailable release routes resolve to generic not-found', () {
+    const active = SessionState(isActive: true, isSetupComplete: true);
+    for (final path in <String>[
+      '/settings/usage',
+      '/settings/language',
+      '/help/feedback',
+      '/help/report-problem',
+      '/help/data',
+      '/system/maintenance',
+      '/system/update-required',
+      '/export/$ownedId',
+    ]) {
+      final decision = guard.resolve(path, active);
+      expect(decision.kind, RouteDecisionKind.notFound, reason: path);
+      expect(decision.path, '/not-found', reason: path);
+    }
   });
 
   test('welcome wizard route requires an active session', () {
@@ -153,7 +173,11 @@ void main() {
     try {
       final client = FakeCoreApiClient()
         ..respondWith<Object?>(
-          '/v1/daily-lists/${jakartaDate(DateTime.now().toUtc())}',
+          '/v1/settings',
+          ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+        )
+        ..respondWith<Object?>(
+          '/v1/daily-lists/2026-10-22',
           ApiResult<Object?>.success(<String, Object?>{
             'items': <Object?>[
               <String, Object?>{
@@ -171,6 +195,7 @@ void main() {
         );
       final repository = CoreWorkflowRepository(
         client: client,
+        nowUtc: () => DateTime.utc(2026, 10, 21, 18),
         metadataFactory: ({String? idempotencyKey}) =>
             const ApiRequestMetadata(correlationId: 'corr-nav'),
       );

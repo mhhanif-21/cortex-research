@@ -62,6 +62,10 @@ void main() {
   ) async {
     final client = FakeCoreApiClient()
       ..respondWith<Object?>(
+        '/v1/settings',
+        ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+      )
+      ..respondWith<Object?>(
         todayPath(),
         ApiResult<Object?>.success(<String, Object?>{
           'can_select': true,
@@ -125,15 +129,28 @@ void main() {
     final body = generateRequests.single.body! as Map<String, Object?>;
     expect(body['paper_ids'], <String>[firstPaperId, secondPaperId]);
     expect(
-      client.requests.where((request) => request.method == 'GET').length,
-      4,
+      client.requests
+          .where((request) => request.method == 'GET')
+          .map((request) => request.path),
+      unorderedEquals([
+        '/v1/settings',
+        '/v1/dashboard/summary',
+        todayPath(),
+        '/v1/settings',
+        '/v1/dashboard/summary',
+        todayPath(),
+      ]),
     );
   });
 
   test(
     'generateDailyReports rejects more than ten papers without a request',
     () async {
-      final client = FakeCoreApiClient();
+      final client = FakeCoreApiClient()
+        ..respondWith<Object?>(
+          '/v1/settings',
+          ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+        );
       final repository = CoreWorkflowRepository(
         client: client,
         metadataFactory: metadata,

@@ -1,5 +1,4 @@
-// Memverifikasi layar Settings v2 pada enam kombinasi tema dan state jujur.
-// Skenario mencakup waktu harian, appearance, bahasa, notifikasi, usage, dan akun.
+// Memverifikasi layar Settings v2 pada enam kombinasi tema dan state operasional.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,9 +9,6 @@ import 'package:cortex_research_client/core/theme/app_theme.dart';
 import 'package:cortex_research_client/features/reader/reader_preferences.dart';
 import 'package:cortex_research_client/features/settings/core_settings_workflow_repository.dart';
 import 'package:cortex_research_client/features/settings/settings_account_screen.dart';
-import 'package:cortex_research_client/features/notifications/notification_preference_port.dart';
-import 'package:cortex_research_client/features/settings/settings_ports.dart';
-import 'package:cortex_research_client/features/settings/settings_usage_screen.dart';
 import 'package:cortex_research_client/features/settings/settings_workflow_screen.dart';
 
 import 'support/settings_reader_support.dart';
@@ -43,6 +39,9 @@ void main() {
         ),
       ),
     );
+    expect(find.text('Usage and limits'), findsNothing);
+    expect(find.text('App language'), findsNothing);
+    expect(find.text('My formats'), findsNothing);
   });
 
   testWidgets('settings text scale 1.3 does not overflow on all themes', (
@@ -183,108 +182,6 @@ void main() {
     preferences.dispose();
   });
 
-  testWidgets('language unavailable never saves a preference', (tester) async {
-    final repository = _repository(
-      RecordingCoreApiClient(fetchResults: settingsReaderLoadResults()),
-    );
-    final language = _RecordingLanguagePort();
-    final preferences = ReaderPreferencesStore(
-      repository: SettingsReaderPreferencesDouble(),
-    );
-    await _pumpScreen(
-      tester,
-      CoreSettingsWorkflowScreen(
-        repository: repository,
-        readerPreferences: preferences,
-        languagePreference: language,
-      ),
-    );
-
-    final entry = find.byKey(const ValueKey('settings-language-entry'));
-    await tester.ensureVisible(entry);
-    await tester.tap(entry);
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('settings-language-unavailable')),
-      findsOneWidget,
-    );
-    expect(language.setLanguageCalls, 0);
-    expect(language.setTranslateCalls, 0);
-    preferences.dispose();
-  });
-
-  testWidgets('notification unavailable keeps switches disabled', (
-    tester,
-  ) async {
-    final repository = _repository(
-      RecordingCoreApiClient(fetchResults: settingsReaderLoadResults()),
-    );
-    final notifications = _RecordingNotificationPort();
-    final preferences = ReaderPreferencesStore(
-      repository: SettingsReaderPreferencesDouble(),
-    );
-    await _pumpScreen(
-      tester,
-      CoreSettingsWorkflowScreen(
-        repository: repository,
-        readerPreferences: preferences,
-        notificationPreference: notifications,
-      ),
-    );
-
-    expect(
-      find.byKey(const ValueKey('settings-notifications-notice')),
-      findsOneWidget,
-    );
-    final toggle = find.byKey(
-      const ValueKey('settings-notification-toggle-dailyListReady'),
-    );
-    await tester.ensureVisible(toggle);
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(notifications.setEnabledCalls, 0);
-    preferences.dispose();
-  });
-
-  testWidgets('usage shows unavailable and limit states honestly', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.dark,
-        home: const SettingsUsageScreen(port: UnavailableUsageSummaryPort()),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('settings-usage-unavailable')),
-      findsOneWidget,
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light,
-        home: SettingsUsageScreen(
-          port: _FakeUsagePort(
-            const UsageSummary(
-              reportsGenerated: 10,
-              reportLimit: 10,
-              activeSubcategories: 5,
-              maxSubcategories: 10,
-              customFormats: 2,
-              maxFormats: 10,
-              resetWindowLabel: '9 h 12 m',
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('settings-usage-limit')), findsOneWidget);
-    expect(find.textContaining('Limit reached'), findsOneWidget);
-  });
-
   testWidgets('account shows the real label and confirms sign out', (
     tester,
   ) async {
@@ -333,7 +230,6 @@ Future<void> _pickDailyTime(
 CoreSettingsWorkflowRepository _repository(RecordingCoreApiClient client) =>
     CoreSettingsWorkflowRepository(
       client: client,
-      multipartClient: client,
       metadataFactory: settingsReaderMetadata,
     );
 
@@ -358,68 +254,5 @@ class _MemoryAppearanceRepository implements AppAppearanceRepository {
     AppAppearancePreferences preferences,
   ) async {
     _preferences = preferences;
-  }
-}
-
-/// Mengembalikan ringkasan usage nyata atau state belum tersedia.
-class _FakeUsagePort implements UsageSummaryPort {
-  _FakeUsagePort(this.summary);
-
-  final UsageSummary? summary;
-
-  @override
-  Future<UsageSummarySnapshot> load() async => summary == null
-      ? const UsageSummarySnapshot(
-          state: UsageSummaryState.unavailable,
-          message: 'Usage data is not available yet.',
-        )
-      : UsageSummarySnapshot(state: UsageSummaryState.ready, summary: summary);
-}
-
-/// Mencatat pemanggilan simpan bahasa dan selalu mengembalikan state belum tersedia.
-class _RecordingLanguagePort implements LanguagePreferencePort {
-  int setLanguageCalls = 0;
-  int setTranslateCalls = 0;
-
-  static const _unavailable = LanguagePreferenceSnapshot(
-    state: LanguagePreferenceState.unavailable,
-    message: 'Language settings are not available yet.',
-  );
-
-  @override
-  Future<LanguagePreferenceSnapshot> load() async => _unavailable;
-
-  @override
-  Future<LanguagePreferenceSnapshot> setLanguage(String code) async {
-    setLanguageCalls += 1;
-    return _unavailable;
-  }
-
-  @override
-  Future<LanguagePreferenceSnapshot> setTranslateAbstracts(bool value) async {
-    setTranslateCalls += 1;
-    return _unavailable;
-  }
-}
-
-/// Mencatat pemanggilan simpan notifikasi dan selalu mengembalikan state belum tersedia.
-class _RecordingNotificationPort implements NotificationPreferencePort {
-  int setEnabledCalls = 0;
-
-  static const _unavailable = NotificationPreferenceSnapshot(
-    state: NotificationPreferenceState.unavailable,
-    message: 'Notification settings are not available yet.',
-  );
-
-  @override
-  Future<NotificationPreferenceSnapshot> load() async => _unavailable;
-
-  @override
-  Future<NotificationPreferenceSnapshot> setEnabled(
-    NotificationKind kind,
-    bool enabled,
-  ) async {
-    setEnabledCalls += 1;
-    return _unavailable;
   }
 }

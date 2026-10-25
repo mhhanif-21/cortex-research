@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -464,17 +462,4 @@ void main() {
       expect(find.text('Activity route reached'), findsOneWidget);
     },
   );
-
-  test('release composition uses Core adapters without fake bindings', () {
-    final main = File('lib/main.dart').readAsStringSync();
-    final runtime = File(
-      'lib/core/runtime/production_client_runtime.dart',
-    ).readAsStringSync();
-
-    expect(main, isNot(contains('Fake')));
-    expect(main, isNot(contains('enableLocalFallback')));
-    expect(runtime, contains('CoreWorkflowRepository('));
-    expect(runtime, isNot(contains('Fake')));
-    expect(runtime, isNot(contains('CoreTriageOutbox')));
-  });
 }

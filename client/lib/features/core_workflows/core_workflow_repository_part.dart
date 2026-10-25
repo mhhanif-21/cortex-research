@@ -9,22 +9,32 @@ class CoreWorkflowRepository {
     DateTime Function()? nowUtc,
   }) : _client = client,
        _metadataFactory = metadataFactory,
-       _nowUtc = nowUtc ?? (() => DateTime.now().toUtc());
+       _calendar = AccountCalendar(
+         client: client,
+         metadata: () => metadataFactory(),
+         nowUtc: nowUtc,
+       );
 
   final CoreApiClient _client;
   final WorkflowMetadataFactory _metadataFactory;
-  final DateTime Function() _nowUtc;
+  final AccountCalendar _calendar;
 
   Future<CoreWorkflowResult<DailyListSnapshot>> loadToday({
     String? targetDate,
   }) async {
-    final date = targetDate ?? jakartaDate(_nowUtc());
-    return _loadDailyList(date, allowYesterdayFallback: targetDate == null);
+    if (targetDate != null) {
+      return _loadDailyList(targetDate);
+    }
+    final day = await _calendar.loadDay();
+    if (!day.isSuccess) {
+      return CoreWorkflowResult.failure(day.error);
+    }
+    return _loadDailyList(day.value!.today, yesterday: day.value!.yesterday);
   }
 
   Future<CoreWorkflowResult<DailyListSnapshot>> _loadDailyList(
     String date, {
-    required bool allowYesterdayFallback,
+    String? yesterday,
   }) async {
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(
@@ -33,9 +43,8 @@ class CoreWorkflowRepository {
       ),
     );
     if (!result.isSuccess) {
-      if (result.error?.kind == ApiErrorKind.notFound &&
-          allowYesterdayFallback) {
-        return _loadDailyList(_yesterday(), allowYesterdayFallback: false);
+      if (result.error?.kind == ApiErrorKind.notFound && yesterday != null) {
+        return _loadDailyList(yesterday);
       }
       return result.error?.kind == ApiErrorKind.notFound
           ? CoreWorkflowResult<DailyListSnapshot>.empty()
@@ -52,8 +61,8 @@ class CoreWorkflowRepository {
       final papers = items
           .map((item) => _paper(requireJsonObject(item)))
           .toList(growable: false);
-      if (papers.isEmpty && allowYesterdayFallback) {
-        return _loadDailyList(_yesterday(), allowYesterdayFallback: false);
+      if (papers.isEmpty && yesterday != null) {
+        return _loadDailyList(yesterday);
       }
       return papers.isEmpty
           ? CoreWorkflowResult<DailyListSnapshot>.empty()
@@ -70,9 +79,6 @@ class CoreWorkflowRepository {
       );
     }
   }
-
-  String _yesterday() =>
-      jakartaDate(_nowUtc().subtract(const Duration(days: 1)));
 
   /// Mengirim generate batch 1-10 paper terpilih pada daftar harian.
   Future<CoreWorkflowResult<DailyGenerationOutcome>> generateDailyReports({
@@ -390,6 +396,7 @@ class CoreWorkflowRepository {
         return CoreWorkflowState.validation;
       case ApiErrorKind.conflict:
         return CoreWorkflowState.conflict;
+      case ApiErrorKind.offline:
       case ApiErrorKind.server:
       case ApiErrorKind.unexpected:
         return CoreWorkflowState.offline;

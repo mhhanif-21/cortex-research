@@ -20,6 +20,36 @@ import 'support/settings_reader_support.dart';
 import 'support/theme_conformance.dart';
 
 void main() {
+  test(
+    'manual reference syntax rejects foreign substrings and invalid versions',
+    () {
+      for (final value in [
+        '2401.12345',
+        '0704.0001v2',
+        'https://arxiv.org/abs/2401.12345v2/',
+        'https://arxiv.org/pdf/2401.12345v2.pdf?download=true#abstract',
+      ]) {
+        expect(isArxivInput(value), isTrue, reason: value);
+      }
+      for (final value in [
+        'https://foreign.example/2401.12345',
+        'paper 2401.12345',
+        'https://arxiv.org.evil/abs/2401.12345',
+        '2401.12345suffix',
+        '2401.12345v0',
+        '2401.12345v02',
+        '2413.12345',
+        'arxiv.org/abs/2401.12345',
+        'https://arxiv.org/abs/2401.12345.pdf',
+        'https://arxiv.org/abs/2401.12345?bad=true',
+        'https://arxiv.org/abs/2401.12345#unexpected',
+        'hep-th/9901001',
+      ]) {
+        expect(isArxivInput(value), isFalse, reason: value);
+      }
+    },
+  );
+
   ApiRequestMetadata metadata({String? idempotencyKey}) => ApiRequestMetadata(
     correlationId: '11111111-1111-1111-1111-111111111111',
     idempotencyKey: idempotencyKey,
@@ -305,7 +335,6 @@ void main() {
     );
     final settingsRepository = CoreSettingsWorkflowRepository(
       client: settingsClient,
-      multipartClient: settingsClient,
       metadataFactory: settingsReaderMetadata,
     );
     final client = FakeCoreApiClient()

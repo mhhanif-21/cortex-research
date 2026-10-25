@@ -1,5 +1,5 @@
-// Purpose: menampilkan jadwal daily, katalog subkategori aktif, dan preferensi aplikasi.
-// Data operasional dimuat lewat Core; port usage, bahasa, dan notifikasi tampil jujur saat belum tersedia.
+// Menampilkan jadwal daily, katalog subkategori aktif, dan preferensi aplikasi.
+// Data operasional dimuat lewat Core, sedangkan notifikasi mengikuti ketersediaan port.
 
 import 'package:flutter/material.dart';
 
@@ -8,17 +8,10 @@ import '../../core/ui/app_state_views.dart';
 import '../../core/widgets/primary_navigation_shell.dart';
 import '../reader/reader_preferences.dart';
 import 'core_settings_workflow_repository.dart';
-import 'model_artifact_picker.dart';
 import 'settings_account_section.dart';
 import 'settings_appearance_section.dart';
-import 'settings_language_view.dart';
-import 'settings_notifications_view.dart';
-import '../notifications/notification_preference_port.dart';
-import 'settings_ports.dart';
 import 'settings_reports_section.dart';
 import 'settings_research_section.dart';
-import 'settings_usage_view.dart';
-import 'settings_widgets.dart';
 import 'settings_workflow_models.dart';
 
 class CoreSettingsWorkflowScreen extends StatefulWidget {
@@ -26,30 +19,17 @@ class CoreSettingsWorkflowScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.readerPreferences,
-    ModelArtifactPicker? modelArtifactPicker,
     this.onExploreRequested,
     this.onNotificationsRequested,
-    this.usageSummary = const UnavailableUsageSummaryPort(),
-    this.languagePreference = const UnavailableLanguagePreferencePort(),
-    this.notificationPreference = const UnavailableNotificationPreferencePort(),
     this.onAccountRequested,
-    this.onUsageRequested,
-    this.onLanguageRequested,
     this.onSignOutRequested,
-  }) : modelArtifactPicker =
-           modelArtifactPicker ?? const FilePickerModelArtifactPicker();
+  });
 
   final CoreSettingsWorkflowRepository repository;
   final ReaderPreferencesStore readerPreferences;
-  final ModelArtifactPicker modelArtifactPicker;
   final VoidCallback? onExploreRequested;
   final VoidCallback? onNotificationsRequested;
-  final UsageSummaryPort usageSummary;
-  final LanguagePreferencePort languagePreference;
-  final NotificationPreferencePort notificationPreference;
   final VoidCallback? onAccountRequested;
-  final VoidCallback? onUsageRequested;
-  final VoidCallback? onLanguageRequested;
   final VoidCallback? onSignOutRequested;
 
   @override
@@ -61,13 +41,11 @@ class _CoreSettingsWorkflowScreenState
     extends State<CoreSettingsWorkflowScreen> {
   SettingsWorkflowData? _data;
   SettingsWorkflowFailure? _failure;
-  NotificationPreferenceSnapshot? _notificationSnapshot;
   String? _notice;
   TimeOfDay? _dailyTime;
   final Set<String> _selectedKeys = <String>{};
   bool _loading = true;
   bool _saving = false;
-  bool _notificationBusy = false;
 
   @override
   void initState() {
@@ -87,11 +65,9 @@ class _CoreSettingsWorkflowScreenState
     });
     try {
       final data = await widget.repository.load();
-      final notification = await widget.notificationPreference.load();
       if (!mounted) return;
       setState(() {
         _data = data;
-        _notificationSnapshot = notification;
         _dailyTime = _parseTime(data.settings.fetchTime);
         _selectedKeys
           ..clear()
@@ -274,48 +250,6 @@ class _CoreSettingsWorkflowScreenState
     }
   }
 
-  Future<void> _setNotification(NotificationKind kind, bool enabled) async {
-    setState(() {
-      _notificationBusy = true;
-      _failure = null;
-      _notice = null;
-    });
-    final snapshot = await widget.notificationPreference.setEnabled(
-      kind,
-      enabled,
-    );
-    if (!mounted) return;
-    setState(() {
-      _notificationBusy = false;
-      _notificationSnapshot = snapshot;
-      if (snapshot.state == NotificationPreferenceState.ready) {
-        _notice = 'Notification preferences saved.';
-      } else {
-        _failure = SettingsWorkflowFailure(
-          snapshot.message.isEmpty
-              ? 'Notification settings are not available yet.'
-              : snapshot.message,
-        );
-      }
-    });
-  }
-
-  void _openUsage() {
-    if (widget.onUsageRequested != null) {
-      widget.onUsageRequested!();
-      return;
-    }
-    showSettingsUsageSheet(context, port: widget.usageSummary);
-  }
-
-  void _openLanguage() {
-    if (widget.onLanguageRequested != null) {
-      widget.onLanguageRequested!();
-      return;
-    }
-    showSettingsLanguageSheet(context, port: widget.languagePreference);
-  }
-
   Widget _appearanceSection(BuildContext context) {
     final store = AppAppearanceScope.maybeOf(context);
     if (store == null) return const SizedBox.shrink();
@@ -366,15 +300,8 @@ class _CoreSettingsWorkflowScreenState
             ),
             SettingsReportsSection(
               defaultFormatLabel: data.settings.defaultPipelineVersion,
-              onUsage: _openUsage,
             ),
             _appearanceSection(context),
-            _languageRow(),
-            SettingsNotificationsView(
-              snapshot: _notificationSnapshot,
-              busy: _notificationBusy,
-              onChanged: _setNotification,
-            ),
             SettingsAccountSection(
               accountLabel: _accountLabel(data),
               onSignOutRequested: widget.onSignOutRequested,
@@ -382,21 +309,6 @@ class _CoreSettingsWorkflowScreenState
           ],
         ),
       ),
-    );
-  }
-
-  Widget _languageRow() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        const SettingsSectionLabel(label: 'Language'),
-        SettingsRow(
-          key: const ValueKey('settings-language-entry'),
-          title: 'App language',
-          value: 'View',
-          onTap: _openLanguage,
-        ),
-      ],
     );
   }
 

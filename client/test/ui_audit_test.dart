@@ -1,4 +1,4 @@
-// Memverifikasi layar audit skipped, detail, rejected, dan aksi restore.
+// Memverifikasi layar audit skipped, detail, dan rejected.
 // Seluruh state jujur diuji pada enam kombinasi tema tanpa data karangan.
 
 import 'package:flutter/material.dart';
@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/features/audit/audit_screen.dart';
 import 'package:cortex_research_client/features/audit/audit_skipped_detail_screen.dart';
-import 'package:cortex_research_client/features/audit/restore_paper_port.dart';
 import 'package:cortex_research_client/features/audit/skipped_papers_port.dart';
 import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
 
@@ -55,23 +54,6 @@ class _FakeSkippedPapersPort implements SkippedPapersPort {
       ),
     ],
   );
-}
-
-class _RecordingRestorePort implements RestorePaperPort {
-  _RecordingRestorePort({
-    this.result = const RestorePaperResult(
-      state: RestorePaperState.unavailable,
-    ),
-  });
-
-  final RestorePaperResult result;
-  final List<String> restoredIds = <String>[];
-
-  @override
-  Future<RestorePaperResult> restore(String paperId) async {
-    restoredIds.add(paperId);
-    return result;
-  }
 }
 
 CoreWorkflowRepository _repositoryWithRejected({
@@ -172,7 +154,7 @@ void main() {
     );
   });
 
-  testWidgets('rejected list renders real papers and honest restore message', (
+  testWidgets('rejected list renders real papers without restore action', (
     tester,
   ) async {
     final repository = _repositoryWithRejected(
@@ -196,7 +178,6 @@ void main() {
         home: AuditScreen(
           repository: repository,
           skippedPort: const _FakeSkippedPapersPort(),
-          restorePort: _RecordingRestorePort(),
         ),
       ),
     );
@@ -210,48 +191,9 @@ void main() {
     );
     expect(find.text('Rejected by you · 12 Oct'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('audit-restore-$_rejectedA')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('audit-restore-notice')), findsOneWidget);
-  });
-
-  testWidgets('restore success reloads the rejected list', (tester) async {
-    final port = _RecordingRestorePort(
-      result: const RestorePaperResult(state: RestorePaperState.ready),
+    expect(
+      find.byKey(const ValueKey('audit-restore-$_rejectedA')),
+      findsNothing,
     );
-    final repository = _repositoryWithRejected(
-      items: <Map<String, Object?>>[
-        <String, Object?>{
-          'id': _rejectedA,
-          'arxiv_id': '2610.10001',
-          'title': 'Federated Optimization with Intermittent Clients',
-          'authors': <String>[],
-          'abstract_en': 'Abstract.',
-          'status': 'REJECTED',
-          'version': 1,
-          'updated_at': '2026-10-12T00:00:00Z',
-          'decision': 'rejected',
-          'decision_actor': 'user',
-        },
-      ],
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: AuditScreen(
-          repository: repository,
-          skippedPort: const _FakeSkippedPapersPort(),
-          restorePort: port,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Rejected by you').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('audit-restore-$_rejectedA')));
-    await tester.pumpAndSettle();
-
-    expect(port.restoredIds, <String>[_rejectedA]);
-    expect(find.byKey(const ValueKey('audit-restore-notice')), findsNothing);
   });
 }

@@ -7,8 +7,6 @@ import '../../core/theme/app_theme_tokens.dart';
 import '../../core/ui/app_controls.dart';
 import '../../core/ui/app_fields.dart';
 import '../../core/ui/app_rows.dart';
-import '../../core/ui/app_state_views.dart';
-import '../notifications/notification_preference_port.dart';
 import '../settings/settings_workflow_models.dart';
 import 'onboarding_welcome_models.dart';
 
@@ -243,13 +241,6 @@ class OnboardingFormatStep extends StatelessWidget {
         ),
         for (final option in options)
           _formatRow(tokens, option, option.version == selectedVersion),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-          child: Text(
-            'Want something different? Create your own formats later in Settings › My formats.',
-            style: TextStyle(fontSize: 13, height: 1.5, color: tokens.inkSoft),
-          ),
-        ),
       ],
     );
   }
@@ -336,18 +327,16 @@ class OnboardingFormatStep extends StatelessWidget {
   }
 }
 
-/// Menampilkan toggle notifikasi nonaktif dan waktu harian nyata.
-class OnboardingNotifyStep extends StatelessWidget {
-  /// Membuat langkah notify dengan snapshot port dan waktu tersimpan.
-  const OnboardingNotifyStep({
+/// Menampilkan jadwal harian yang tersimpan dan pemilih waktunya.
+class OnboardingScheduleStep extends StatelessWidget {
+  /// Membuat langkah jadwal harian dengan waktu tersimpan.
+  const OnboardingScheduleStep({
     super.key,
-    required this.snapshot,
     required this.dailyTime,
     required this.timezone,
     required this.onPickTime,
   });
 
-  final NotificationPreferenceSnapshot? snapshot;
   final TimeOfDay? dailyTime;
   final String timezone;
   final VoidCallback onPickTime;
@@ -355,10 +344,6 @@ class OnboardingNotifyStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    final preferences = snapshot?.preferences;
-    final message = snapshot == null || snapshot!.message.isEmpty
-        ? 'You can change these later in Settings.'
-        : snapshot!.message;
     final time = dailyTime == null
         ? 'Not set'
         : formatOnboardingTime(dailyTime!);
@@ -371,7 +356,7 @@ class OnboardingNotifyStep extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(
-                'Stay in the loop',
+                'Set your daily schedule',
                 style: TextStyle(
                   fontSize: 28,
                   height: 1.15,
@@ -381,7 +366,7 @@ class OnboardingNotifyStep extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                'We tell you when a list is ready or a report finishes. Nothing else.',
+                'Choose when the app prepares your arXiv list. You can adjust this later in Settings.',
                 style: TextStyle(fontSize: 15, height: 1.5, color: tokens.ink2),
               ),
               const SizedBox(height: 16),
@@ -393,15 +378,6 @@ class OnboardingNotifyStep extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              for (final kind in NotificationKind.values)
-                AppSwitchRow(
-                  key: ValueKey(
-                    'onboarding-notification-toggle-${kind.keyName}',
-                  ),
-                  title: kind.label,
-                  value: preferences?.isEnabled(kind) ?? false,
-                  onChanged: null,
-                ),
               AppValueRow(
                 key: const ValueKey('onboarding-daily-time'),
                 label: 'Daily list time',
@@ -409,14 +385,6 @@ class OnboardingNotifyStep extends StatelessWidget {
                 onTap: onPickTime,
               ),
             ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-          child: AppStatusBanner(
-            key: const ValueKey('onboarding-notification-notice'),
-            message: message,
-            tone: AppStatusTone.info,
           ),
         ),
       ],

@@ -14,16 +14,12 @@ class SettingsAccountScreen extends StatelessWidget {
     required this.accountLabel,
     this.onSignOutRequested,
     this.onHelp,
-    this.onSendFeedback,
-    this.onPrivacy,
     this.onAbout,
   });
 
   final String accountLabel;
   final VoidCallback? onSignOutRequested;
   final VoidCallback? onHelp;
-  final VoidCallback? onSendFeedback;
-  final VoidCallback? onPrivacy;
   final VoidCallback? onAbout;
 
   @override
@@ -38,8 +34,6 @@ class SettingsAccountScreen extends StatelessWidget {
             accountLabel: accountLabel,
             onSignOutRequested: onSignOutRequested,
             onHelp: onHelp,
-            onSendFeedback: onSendFeedback,
-            onPrivacy: onPrivacy,
             onAbout: onAbout,
           ),
         ],

@@ -21,6 +21,35 @@ import 'package:cortex_research_client/features/report_pipeline/report_pipeline_
 void main() {
   final reports = LibraryFixtures.reports();
 
+  test('sort changes clear old cursor and preserve server ordering', () async {
+    final pending = Completer<LibraryPageResult>();
+    final serverOrder = reports.reversed.toList(growable: false);
+    final repository = FakeLibraryRepository(
+      cachedReports: reports,
+      pageHandler: (_, filters) async => filters.sort == LibrarySortOrder.newest
+          ? LibraryPageResult.success(
+              reports.take(1).toList(),
+              nextCursor: 'old-cursor',
+            )
+          : pending.future,
+    );
+    final viewModel = LibraryViewModel(repository: repository);
+    await viewModel.load();
+    final changing = viewModel.setFilters(
+      const LibraryFilters(sort: LibrarySortOrder.highestRated),
+    );
+    expect(viewModel.state.nextCursor, isNull);
+    await viewModel.loadMore();
+    expect(repository.requestedCursors, <String?>[null, null]);
+    pending.complete(LibraryPageResult.success(serverOrder));
+    await changing;
+    expect(
+      viewModel.state.reports.map((report) => report.id),
+      serverOrder.map((report) => report.id),
+    );
+    viewModel.dispose();
+  });
+
   test(
     'library filters and cursor are forwarded to the Core report API',
     () async {
@@ -43,6 +72,7 @@ void main() {
         keyword: 'retrieval',
         category: 'machine-learning',
         pipelineVersion: proseSummaryV1,
+        sort: LibrarySortOrder.highestRated,
       );
 
       final first = await repository.fetchPage(filters: filters);
@@ -51,6 +81,7 @@ void main() {
 
       final firstPath = client.paths.first;
       expect(firstPath, contains('page_size=25'));
+      expect(firstPath, contains('sort=highest_rated'));
       expect(firstPath, contains('keyword=retrieval'));
       expect(firstPath, contains('category=machine-learning'));
       expect(firstPath, contains('pipeline_version=$proseSummaryV1'));

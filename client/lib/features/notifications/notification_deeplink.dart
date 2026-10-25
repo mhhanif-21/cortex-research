@@ -13,7 +13,6 @@ enum NotificationDeepLinkKind {
   report,
   autonomousLibrary,
   accessRevoked,
-  export,
 }
 
 class NotificationDeepLinkTarget {
@@ -84,16 +83,6 @@ class NotificationDeepLinkParser {
         return NotificationDeepLinkTarget(
           kind: NotificationDeepLinkKind.report,
           routeName: AppRoutes.report(resourceId),
-          resourceId: resourceId,
-        );
-      }
-    }
-    if (uri.path.startsWith('/export/') && uri.queryParameters.isEmpty) {
-      final resourceId = uri.path.substring('/export/'.length);
-      if (isUuidValue(resourceId)) {
-        return NotificationDeepLinkTarget(
-          kind: NotificationDeepLinkKind.export,
-          routeName: AppRoutes.export(resourceId),
           resourceId: resourceId,
         );
       }

@@ -4,7 +4,7 @@
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
 import '../../core/api/json_codec.dart';
-import '../../core/utils/date_time.dart';
+import '../../core/utils/account_calendar.dart';
 import 'today_models.dart';
 import 'today_repository.dart';
 
@@ -18,11 +18,17 @@ class CoreTodayRepository implements TodayRepository {
     DateTime Function()? nowUtc,
   }) : _client = client,
        _metadataFactory = metadataFactory,
-       _nowUtc = nowUtc ?? (() => DateTime.now().toUtc());
+       _nowUtc = nowUtc ?? (() => DateTime.now().toUtc()),
+       _calendar = AccountCalendar(
+         client: client,
+         metadata: () => metadataFactory(),
+         nowUtc: nowUtc,
+       );
 
   final CoreApiClient _client;
   final TodayRequestMetadataFactory _metadataFactory;
   final DateTime Function() _nowUtc;
+  final AccountCalendar _calendar;
   List<DailyPaper> _cache = const <DailyPaper>[];
 
   @override
@@ -30,7 +36,23 @@ class CoreTodayRepository implements TodayRepository {
 
   @override
   Future<ApiResult<TodaySnapshot>> refresh({String? targetDate}) async {
-    final localDate = targetDate ?? jakartaDate(_nowUtc());
+    String? yesterday;
+    if (targetDate == null) {
+      final day = await _calendar.loadDay();
+      if (!day.isSuccess) {
+        return ApiResult<TodaySnapshot>.failure(day.error!);
+      }
+      targetDate = day.value!.today;
+      yesterday = day.value!.yesterday;
+    }
+    return _refreshDate(targetDate, yesterday: yesterday);
+  }
+
+  /// Memuat satu tanggal eksplisit dengan fallback kemarin paling banyak sekali.
+  Future<ApiResult<TodaySnapshot>> _refreshDate(
+    String localDate, {
+    String? yesterday,
+  }) async {
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(
         path: '/v1/daily-lists/$localDate',
@@ -38,21 +60,15 @@ class CoreTodayRepository implements TodayRepository {
       ),
     );
     if (!result.isSuccess) {
-      if (result.error?.kind == ApiErrorKind.notFound && targetDate == null) {
-        final yesterday = jakartaDate(
-          _nowUtc().subtract(const Duration(days: 1)),
-        );
-        return refresh(targetDate: yesterday);
+      if (result.error?.kind == ApiErrorKind.notFound && yesterday != null) {
+        return _refreshDate(yesterday);
       }
       return ApiResult<TodaySnapshot>.failure(result.error!);
     }
     try {
       final papers = _papersFromPayload(result.value);
-      if (papers.isEmpty && targetDate == null) {
-        final yesterday = jakartaDate(
-          _nowUtc().subtract(const Duration(days: 1)),
-        );
-        return refresh(targetDate: yesterday);
+      if (papers.isEmpty && yesterday != null) {
+        return _refreshDate(yesterday);
       }
       _cache = List<DailyPaper>.unmodifiable(papers);
       return ApiResult<TodaySnapshot>.success(

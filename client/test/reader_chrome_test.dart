@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:cortex_research_client/features/export/export_port.dart';
 import 'package:cortex_research_client/features/reader/reader_models.dart';
 import 'package:cortex_research_client/features/reader/reader_screen.dart';
 import 'package:cortex_research_client/features/reader/reader_view_model.dart';
@@ -37,26 +36,6 @@ class _RecordingLinkOpener implements ExternalLinkOpener {
   }
 }
 
-class _RecordingExportPort implements ExportPort {
-  final List<String> requestedReportIds = <String>[];
-
-  @override
-  Future<ExportJobSnapshot> requestExport({
-    required String reportId,
-    required ExportOptions options,
-  }) async {
-    requestedReportIds.add(reportId);
-    return const ExportJobSnapshot(
-      state: ExportJobState.ready,
-      jobId: 'job-reader',
-    );
-  }
-
-  @override
-  Future<ExportJobSnapshot> loadStatus({required String jobId}) async =>
-      const ExportJobSnapshot(state: ExportJobState.ready, jobId: 'job-reader');
-}
-
 ReaderReport _report({String sourceUri = ''}) => ReaderReport(
   id: _reportId,
   title: 'Reliable Retrieval for Small Research Teams',
@@ -70,8 +49,6 @@ Future<ReaderViewModel> _pumpReader(
   WidgetTester tester, {
   ReaderReport? report,
   ExternalLinkOpener? opener,
-  ExportPort? exportPort,
-  VoidCallback? onReportProblem,
 }) async {
   final target = report ?? ReaderFixtures.reports().first;
   final viewModel = ReaderViewModel(
@@ -83,8 +60,6 @@ Future<ReaderViewModel> _pumpReader(
       home: ReaderScreen(
         viewModel: viewModel,
         externalLinkOpener: opener ?? const NoopExternalLinkOpener(),
-        exportPort: exportPort,
-        onReportProblem: onReportProblem,
       ),
     ),
   );
@@ -103,18 +78,16 @@ void main() {
     for (final key in <String>[
       'reader-menu-open-original',
       'reader-menu-copy-link',
-      'reader-menu-share',
-      'reader-menu-export',
       'reader-menu-rate',
       'reader-menu-generate',
-      'reader-menu-problem',
       'reader-menu-delete',
       'reader-menu-cancel',
     ]) {
       expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
     }
-    expect(find.text('Sharing is not available yet.'), findsOneWidget);
-    expect(find.text('PDF export is not available yet.'), findsOneWidget);
+    expect(find.text('Share report'), findsNothing);
+    expect(find.text('Export PDF'), findsNothing);
+    expect(find.text('Report a problem'), findsNothing);
     expect(find.text('Not rated'), findsOneWidget);
     viewModel.dispose();
   });
@@ -153,34 +126,6 @@ void main() {
       (copyCall.arguments as Map<Object?, Object?>)['text'],
       'https://arxiv.org/abs/2502.07071',
     );
-    viewModel.dispose();
-  });
-
-  testWidgets('more menu export opens the export options sheet', (
-    tester,
-  ) async {
-    final exportPort = _RecordingExportPort();
-    final viewModel = await _pumpReader(tester, exportPort: exportPort);
-
-    await _openMenu(tester);
-    await _tapMenu(tester, 'reader-menu-export');
-
-    expect(find.byKey(const ValueKey('export-options')), findsOneWidget);
-    viewModel.dispose();
-  });
-
-  testWidgets('more menu report a problem uses the injected callback', (
-    tester,
-  ) async {
-    var problems = 0;
-    final viewModel = await _pumpReader(
-      tester,
-      onReportProblem: () => problems += 1,
-    );
-
-    await _openMenu(tester);
-    await _tapMenu(tester, 'reader-menu-problem');
-    expect(problems, 1);
     viewModel.dispose();
   });
 

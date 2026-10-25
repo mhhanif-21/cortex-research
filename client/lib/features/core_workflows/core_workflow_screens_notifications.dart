@@ -83,7 +83,6 @@ class _CoreNotificationWorkflowScreenState
       NotificationEventType.reportComplete => Icons.task_alt,
       NotificationEventType.reportFailed => Icons.error_outline,
       NotificationEventType.inactivityPapersSelected => Icons.auto_awesome,
-      NotificationEventType.exportReady => Icons.download_done,
       NotificationEventType.accessRevoked => Icons.lock_outline,
       _ => event.isRead ? Icons.notifications_none : Icons.notifications_active,
     };

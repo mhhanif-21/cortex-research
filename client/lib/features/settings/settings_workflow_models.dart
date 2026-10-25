@@ -264,19 +264,3 @@ class CategoryCatalog {
     return null;
   }
 }
-
-class PickedOnnxFile {
-  const PickedOnnxFile({
-    required this.name,
-    required this.bytes,
-    this.contentType = 'application/onnx',
-  });
-
-  final String name;
-  final List<int> bytes;
-  final String contentType;
-}
-
-abstract interface class ModelArtifactPicker {
-  Future<PickedOnnxFile?> pickOnnx();
-}

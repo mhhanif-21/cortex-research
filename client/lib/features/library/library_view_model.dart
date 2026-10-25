@@ -53,7 +53,7 @@ class LibraryViewModel extends ChangeNotifier {
     final cached = await repository.loadCached();
     if (cached.isNotEmpty) {
       state = state.copyWith(
-        reports: _sortReports(cached, state.filters.sort),
+        reports: cached,
         syncState: LibrarySyncState.stale,
         message: 'Showing local library data while refreshing.',
       );
@@ -88,6 +88,8 @@ class LibraryViewModel extends ChangeNotifier {
           ? '${filters.activeLabels.length} filters active; loading results from server...'
           : 'Loading all reports from server...',
       clearRatingReport: true,
+      clearNextCursor: true,
+      isLoadingMore: true,
     );
     notifyListeners();
     final result = await repository.fetchPage(filters: filters);
@@ -119,10 +121,10 @@ class LibraryViewModel extends ChangeNotifier {
       return;
     }
     final seen = state.reports.map((report) => report.id).toSet();
-    final merged = _sortReports(<LibraryReport>[
+    final merged = <LibraryReport>[
       ...state.reports,
       ...result.reports.where((report) => !seen.contains(report.id)),
-    ], filters.sort);
+    ];
     state = state.copyWith(
       reports: merged,
       syncState: merged.isEmpty
@@ -162,6 +164,10 @@ class LibraryViewModel extends ChangeNotifier {
         clearRatingReport: true,
       );
     }
+    if (outcome.state == RatingOutcomeState.saved &&
+        state.filters.sort == LibrarySortOrder.highestRated) {
+      await refresh();
+    }
     _publishMessage(outcome.message);
   }
 
@@ -184,12 +190,13 @@ class LibraryViewModel extends ChangeNotifier {
       state = state.copyWith(
         syncState: result.syncState,
         message: result.message,
+        isLoadingMore: false,
       );
       notifyListeners();
       return;
     }
     state = state.copyWith(
-      reports: _sortReports(result.reports, state.filters.sort),
+      reports: result.reports,
       syncState: result.syncState,
       nextCursor: result.nextCursor,
       clearNextCursor: result.nextCursor == null,
@@ -197,23 +204,6 @@ class LibraryViewModel extends ChangeNotifier {
       message: result.message,
     );
     notifyListeners();
-  }
-
-  /// Mengurutkan laporan sesuai pilihan sort tanpa mengubah data sumber.
-  List<LibraryReport> _sortReports(
-    List<LibraryReport> reports,
-    LibrarySortOrder order,
-  ) {
-    final sorted = List<LibraryReport>.of(reports);
-    switch (order) {
-      case LibrarySortOrder.newest:
-        sorted.sort((a, b) => b.publishedAtUtc.compareTo(a.publishedAtUtc));
-      case LibrarySortOrder.oldest:
-        sorted.sort((a, b) => a.publishedAtUtc.compareTo(b.publishedAtUtc));
-      case LibrarySortOrder.highestRated:
-        sorted.sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0));
-    }
-    return sorted;
   }
 
   bool _keepsLocalCache(LibraryPageResult result) =>

@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import '../../core/navigation/primary_navigation.dart';
 import '../../core/theme/app_theme_tokens.dart';
 import '../../core/ui/app_state_views.dart';
-import '../notifications/notification_preference_port.dart';
 import '../report_pipeline/report_pipeline_models.dart';
 import '../settings/core_settings_workflow_repository.dart';
 import '../settings/settings_workflow_models.dart';
@@ -24,13 +23,11 @@ class OnboardingWelcomeScreen extends StatefulWidget {
     required this.settingsRepository,
     required this.progressStore,
     required this.onFinished,
-    this.notificationPreference = const UnavailableNotificationPreferencePort(),
     this.onBrowseCategories,
   });
 
   final String accountId;
   final CoreSettingsWorkflowRepository settingsRepository;
-  final NotificationPreferencePort notificationPreference;
   final WelcomeProgressStore progressStore;
   final VoidCallback onFinished;
   final VoidCallback? onBrowseCategories;
@@ -43,7 +40,6 @@ class OnboardingWelcomeScreen extends StatefulWidget {
 /// Mengelola muatan server, pilihan pengguna, dan penyelesaian wizard.
 class _OnboardingWelcomeScreenState extends State<OnboardingWelcomeScreen> {
   SettingsWorkflowData? _data;
-  NotificationPreferenceSnapshot? _notificationSnapshot;
   SettingsWorkflowFailure? _failure;
   String? _notice;
   final Set<String> _selectedKeys = <String>{};
@@ -59,7 +55,7 @@ class _OnboardingWelcomeScreenState extends State<OnboardingWelcomeScreen> {
     _load();
   }
 
-  /// Memuat pengaturan, katalog, dan snapshot notifikasi secara terpisah.
+  /// Memuat pengaturan dan katalog yang diperlukan wizard.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -68,16 +64,9 @@ class _OnboardingWelcomeScreenState extends State<OnboardingWelcomeScreen> {
     });
     try {
       final data = await widget.settingsRepository.load();
-      NotificationPreferenceSnapshot? snapshot;
-      try {
-        snapshot = await widget.notificationPreference.load();
-      } on Object {
-        snapshot = null;
-      }
       if (!mounted) return;
       setState(() {
         _data = data;
-        _notificationSnapshot = snapshot;
         _selectedKeys
           ..clear()
           ..addAll(_activeSubcategoryKeys(data));
@@ -196,7 +185,7 @@ class _OnboardingWelcomeScreenState extends State<OnboardingWelcomeScreen> {
     }
   }
 
-  /// Menyimpan format default ke server lalu maju ke langkah notify.
+  /// Menyimpan format bawaan ke server lalu maju ke pengaturan jadwal.
   Future<void> _saveFormat() async {
     final data = _data;
     final pipeline = _selectedPipeline;
@@ -402,8 +391,7 @@ class _OnboardingWelcomeScreenState extends State<OnboardingWelcomeScreen> {
           _notice = null;
         }),
       ),
-      _ => OnboardingNotifyStep(
-        snapshot: _notificationSnapshot,
+      _ => OnboardingScheduleStep(
         dailyTime: _dailyTime,
         timezone: data.settings.timezone,
         onPickTime: _pickDailyTime,

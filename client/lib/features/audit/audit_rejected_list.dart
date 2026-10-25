@@ -1,13 +1,10 @@
 // Menampilkan daftar paper yang ditolak pengguna sesuai board RejectedList.
-// Aksi Restore memakai RestorePaperPort dan jujur saat backend belum tersedia.
 
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme_tokens.dart';
-import '../../core/ui/app_controls.dart';
 import '../../core/ui/app_state_views.dart';
 import 'audit_widgets.dart';
-import 'restore_paper_port.dart';
 
 /// Menyimpan satu paper yang ditolak pengguna beserta waktu keputusannya.
 class RejectedPaper {
@@ -27,74 +24,42 @@ class RejectedPaper {
   final DateTime? decidedAt;
 }
 
-/// Menampilkan daftar rejected dengan pengelompokan tanggal dan aksi restore.
-class AuditRejectedList extends StatefulWidget {
-  /// Membuat daftar rejected dengan data, state muat, dan port restore.
+/// Menampilkan daftar rejected dengan pengelompokan tanggal.
+class AuditRejectedList extends StatelessWidget {
+  /// Membuat daftar rejected dengan data dan state muat.
   const AuditRejectedList({
     super.key,
     required this.papers,
     required this.isLoading,
     required this.onRetry,
-    required this.onRestored,
     this.errorMessage,
-    this.restorePort = const UnavailableRestorePaperPort(),
   });
 
   final List<RejectedPaper> papers;
   final bool isLoading;
   final VoidCallback onRetry;
-  final VoidCallback onRestored;
   final String? errorMessage;
-  final RestorePaperPort restorePort;
-
-  @override
-  State<AuditRejectedList> createState() => _AuditRejectedListState();
-}
-
-class _AuditRejectedListState extends State<AuditRejectedList> {
-  String? _busyPaperId;
-  String? _notice;
-
-  /// Memanggil port restore dan melaporkan hasilnya secara jujur.
-  Future<void> _restore(RejectedPaper paper) async {
-    setState(() {
-      _busyPaperId = paper.id;
-      _notice = null;
-    });
-    final result = await widget.restorePort.restore(paper.id);
-    if (!mounted) return;
-    setState(() => _busyPaperId = null);
-    if (result.isRestored) {
-      widget.onRestored();
-      return;
-    }
-    setState(() {
-      _notice = result.message.isEmpty
-          ? 'Restoring rejected papers is not available yet.'
-          : result.message;
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    if (widget.isLoading && widget.papers.isEmpty) {
+    if (isLoading && papers.isEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 48),
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    if (widget.errorMessage != null && widget.papers.isEmpty) {
+    if (errorMessage != null && papers.isEmpty) {
       return AppEmptyState(
         key: const ValueKey('audit-rejected-unavailable'),
         icon: Icons.cloud_off_outlined,
         title: 'Rejected by you',
-        message: widget.errorMessage!,
+        message: errorMessage!,
         actionLabel: 'Try again',
-        onAction: widget.onRetry,
+        onAction: onRetry,
       );
     }
-    final groups = _groupByDay(widget.papers);
+    final groups = _groupByDay(papers);
     return Column(
       key: const ValueKey('audit-rejected-list'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -113,28 +78,18 @@ class _AuditRejectedListState extends State<AuditRejectedList> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
           child: Text(
-            '${widget.papers.length} paper'
-            '${widget.papers.length == 1 ? '' : 's'} · last 7 days',
+            '${papers.length} paper'
+            '${papers.length == 1 ? '' : 's'} · last 7 days',
             style: TextStyle(fontSize: 12.5, color: tokens.inkSoft),
           ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
           child: Text(
-            'Rejected papers are not offered again. Restore brings a paper '
-            'back so you can choose it.',
+            'Rejected papers are not offered again.',
             style: TextStyle(fontSize: 12.5, color: tokens.inkSoft),
           ),
         ),
-        if (_notice != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-            child: AppStatusBanner(
-              key: const ValueKey('audit-restore-notice'),
-              message: _notice!,
-              tone: AppStatusTone.info,
-            ),
-          ),
         if (groups.isEmpty)
           const AppEmptyState(
             key: ValueKey('audit-rejected-empty'),
@@ -173,13 +128,6 @@ class _AuditRejectedListState extends State<AuditRejectedList> {
               meta: paper.decidedAt == null
                   ? 'Rejected by you'
                   : 'Rejected by you · ${auditShortDate(paper.decidedAt!)}',
-              trailing: AppTextLink(
-                key: ValueKey('audit-restore-${paper.id}'),
-                label: _busyPaperId == paper.id ? 'Restoring...' : 'Restore',
-                onPressed: _busyPaperId == paper.id
-                    ? null
-                    : () => _restore(paper),
-              ),
             ),
         ],
         const SizedBox(height: 24),

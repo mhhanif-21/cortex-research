@@ -6,8 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cortex_research_client/core/theme/app_theme.dart';
 import 'package:cortex_research_client/core/ui/app_controls.dart';
-import 'package:cortex_research_client/core/ui/app_fields.dart';
-import 'package:cortex_research_client/features/notifications/notification_preference_port.dart';
 import 'package:cortex_research_client/features/onboarding/onboarding_welcome_screen.dart';
 import 'package:cortex_research_client/features/onboarding/welcome_progress_store.dart';
 import 'package:cortex_research_client/features/report_pipeline/report_pipeline_models.dart';
@@ -22,7 +20,6 @@ void main() {
     tester,
   ) async {
     final repository = _FakeSettingsRepository();
-    final notifications = _FakeNotificationPort();
     final progress = _FakeProgressStore();
 
     await pumpForAllThemes(
@@ -30,7 +27,6 @@ void main() {
       (context) => OnboardingWelcomeScreen(
         accountId: 'account-theme',
         settingsRepository: repository,
-        notificationPreference: notifications,
         progressStore: progress,
         onFinished: () {},
       ),
@@ -79,7 +75,6 @@ void main() {
         home: OnboardingWelcomeScreen(
           accountId: 'account-1',
           settingsRepository: _FakeSettingsRepository(),
-          notificationPreference: _FakeNotificationPort(),
           progressStore: _FakeProgressStore(),
           onFinished: () {},
           onBrowseCategories: () => browsed = true,
@@ -157,65 +152,32 @@ void main() {
     expect(find.text('Step 3 of 3'), findsOneWidget);
   });
 
-  testWidgets('notify toggles stay disabled and the daily time is saved', (
-    tester,
-  ) async {
+  testWidgets('daily schedule saves and setup finishes', (tester) async {
     final repository = _FakeSettingsRepository();
-    final notifications = _FakeNotificationPort();
     final progress = _FakeProgressStore();
     var finished = false;
     await _pumpWizard(
       tester,
       repository: repository,
-      notifications: notifications,
       progress: progress,
       onFinished: () => finished = true,
     );
-    await _advanceToNotify(tester);
-
-    for (final kind in NotificationKind.values) {
-      final toggle = tester.widget<AppSwitchRow>(
-        find.byKey(ValueKey('onboarding-notification-toggle-${kind.keyName}')),
-      );
-      expect(toggle.onChanged, isNull);
-    }
-    expect(
-      find.text('Notification settings are not available yet.'),
-      findsOneWidget,
-    );
+    await _advanceToSchedule(tester);
+    expect(find.text('Set your daily schedule'), findsOneWidget);
+    expect(find.text('Allow notifications'), findsNothing);
 
     await _pickDailyTime(tester, hour: '08', minute: '30');
     expect(repository.savedFetchTime, '08:30');
     expect(find.textContaining('Daily time saved.'), findsOneWidget);
 
-    await tester.tap(
-      find.byKey(const ValueKey('onboarding-allow-notifications')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(progress.markedAccounts, <String>['account-1']);
-    expect(finished, isTrue);
-    expect(notifications.setEnabledCalls, 0);
-  });
-
-  testWidgets('not now also completes the wizard honestly', (tester) async {
-    final progress = _FakeProgressStore();
-    var finished = false;
-    await _pumpWizard(
-      tester,
-      progress: progress,
-      onFinished: () => finished = true,
-    );
-    await _advanceToNotify(tester);
-
-    await tester.tap(find.byKey(const ValueKey('onboarding-not-now')));
+    await tester.tap(find.byKey(const ValueKey('onboarding-finish-setup')));
     await tester.pumpAndSettle();
 
     expect(progress.markedAccounts, <String>['account-1']);
     expect(finished, isTrue);
   });
 
-  testWidgets('format and notify steps fit all themes at text scale 1.3', (
+  testWidgets('format and schedule steps fit all themes at text scale 1.3', (
     tester,
   ) async {
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -228,7 +190,6 @@ void main() {
             key: ValueKey('onboarding-$colorTheme-$mode'),
             accountId: 'account-scale',
             settingsRepository: repository,
-            notificationPreference: _FakeNotificationPort(),
             progressStore: _FakeProgressStore(),
             onFinished: () {},
           ),
@@ -236,11 +197,11 @@ void main() {
           mode: mode,
           textScale: 1.3,
         );
-        await _advanceToNotify(tester);
+        await _advanceToSchedule(tester);
         expect(
           tester.takeException(),
           isNull,
-          reason: 'Langkah format atau notify gagal pada $colorTheme $mode.',
+          reason: 'Langkah format atau jadwal gagal pada $colorTheme $mode.',
         );
       }
     }
@@ -251,7 +212,6 @@ void main() {
 Future<void> _pumpWizard(
   WidgetTester tester, {
   _FakeSettingsRepository? repository,
-  _FakeNotificationPort? notifications,
   _FakeProgressStore? progress,
   VoidCallback? onFinished,
 }) async {
@@ -261,7 +221,6 @@ Future<void> _pumpWizard(
       home: OnboardingWelcomeScreen(
         accountId: 'account-1',
         settingsRepository: repository ?? _FakeSettingsRepository(),
-        notificationPreference: notifications ?? _FakeNotificationPort(),
         progressStore: progress ?? _FakeProgressStore(),
         onFinished: onFinished ?? () {},
       ),
@@ -286,8 +245,8 @@ Future<void> _advanceToFormat(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// Menyimpan format bawaan lalu masuk ke langkah notify.
-Future<void> _advanceToNotify(WidgetTester tester) async {
+/// Menyimpan format bawaan lalu masuk ke pengaturan jadwal harian.
+Future<void> _advanceToSchedule(WidgetTester tester) async {
   await _advanceToFormat(tester);
   await tester.tap(find.byKey(const ValueKey('onboarding-format-continue')));
   await tester.pumpAndSettle();
@@ -320,7 +279,6 @@ class _FakeSettingsRepository extends CoreSettingsWorkflowRepository {
     : data = data ?? _workflowData(),
       super(
         client: RecordingCoreApiClient(),
-        multipartClient: RecordingCoreApiClient(),
         metadataFactory: settingsReaderMetadata,
       );
 
@@ -394,28 +352,6 @@ class _FakeSettingsRepository extends CoreSettingsWorkflowRepository {
       modelRoutes: data.modelRoutes,
       modelStatuses: data.modelStatuses,
     );
-  }
-}
-
-/// Menyediakan snapshot preferensi notifikasi belum tersedia dan mencatat panggilan.
-class _FakeNotificationPort implements NotificationPreferencePort {
-  int setEnabledCalls = 0;
-
-  static const _unavailable = NotificationPreferenceSnapshot(
-    state: NotificationPreferenceState.unavailable,
-    message: 'Notification settings are not available yet.',
-  );
-
-  @override
-  Future<NotificationPreferenceSnapshot> load() async => _unavailable;
-
-  @override
-  Future<NotificationPreferenceSnapshot> setEnabled(
-    NotificationKind kind,
-    bool enabled,
-  ) async {
-    setEnabledCalls += 1;
-    return _unavailable;
   }
 }
 

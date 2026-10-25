@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -22,7 +21,6 @@ void main() {
       );
       final repository = CoreSettingsWorkflowRepository(
         client: client,
-        multipartClient: client,
         metadataFactory: settingsReaderMetadata,
       );
 
@@ -70,7 +68,6 @@ void main() {
       final client = RecordingCoreApiClient();
       final repository = CoreSettingsWorkflowRepository(
         client: client,
-        multipartClient: client,
         metadataFactory: settingsReaderMetadata,
       );
       const settings = ServerSettings(
@@ -170,7 +167,6 @@ void main() {
       );
       final repository = CoreSettingsWorkflowRepository(
         client: client,
-        multipartClient: client,
         metadataFactory: settingsReaderMetadata,
       );
       const settings = ServerSettings(
@@ -206,45 +202,6 @@ void main() {
       );
     },
   );
-
-  test('model upload derives tenant scope from the Core configuration', () async {
-    final client = RecordingCoreApiClient();
-    final repository = CoreSettingsWorkflowRepository(
-      client: client,
-      multipartClient: client,
-      metadataFactory: settingsReaderMetadata,
-    );
-    const configuration = SettingsConfiguration(
-      tenantId: settingsReaderTenantId,
-      userId: settingsReaderUserId,
-      categories: <SettingsCategory>[],
-      topicSlots: <RankedTopic>[],
-      plans: <TopicPlanSummary>[],
-      limits: ConfigurationLimits(
-        maxTopics: 30,
-        activeTopicSlots: 10,
-        maxPlans: 7,
-        minReports: 1,
-        maxReports: 4,
-      ),
-    );
-
-    await repository.uploadModel(
-      configuration: configuration,
-      file: const PickedOnnxFile(name: 'model.onnx', bytes: <int>[8, 1]),
-      manifestJson:
-          '{"tenant_id":"untrusted","user_id":"untrusted","artifact_id":"model"}',
-      metricsJson: '{"accuracy":0.9}',
-    );
-
-    final upload = client.multipartCommands.single;
-    final manifest =
-        jsonDecode(upload.fields['manifest']!) as Map<String, Object?>;
-    expect(manifest['tenant_id'], settingsReaderTenantId);
-    expect(manifest['user_id'], settingsReaderUserId);
-    expect(upload.file.fieldName, 'artifact');
-    expect(upload.file.bytes, <int>[8, 1]);
-  });
 
   test(
     'production composition binds Core adapters and no local reader preference port',

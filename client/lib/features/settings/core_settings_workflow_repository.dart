@@ -1,7 +1,5 @@
-// Purpose: menghubungkan permukaan pengaturan ke API Core terautentikasi dan durable untuk konfigurasi, rute Gemini, serta siklus model ONNX privat.
-// Adaptor ini hanya memetakan DTO aman; tidak menyimpan pengaturan lokal, mengirim cakupan tenant dari formulir, atau mengekspos byte artefak setelah unggah.
-
-import 'dart:convert';
+// Menghubungkan pengaturan pengguna yang dirilis ke API Core terautentikasi.
+// Data konfigurasi dan katalog dibaca dari Core; perubahan tetap memakai versi server.
 
 import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
@@ -16,14 +14,11 @@ typedef SettingsWorkflowMetadataFactory =
 class CoreSettingsWorkflowRepository {
   CoreSettingsWorkflowRepository({
     required CoreApiClient client,
-    required MultipartCoreApiClient multipartClient,
     required SettingsWorkflowMetadataFactory metadataFactory,
   }) : _client = client,
-       _multipartClient = multipartClient,
        _metadataFactory = metadataFactory;
 
   final CoreApiClient _client;
-  final MultipartCoreApiClient _multipartClient;
   final SettingsWorkflowMetadataFactory _metadataFactory;
 
   /// Loads only server data required by the daily controls and category catalog.
@@ -113,64 +108,6 @@ class CoreSettingsWorkflowRepository {
     );
   }
 
-  Future<void> replaceGoal(String goal) {
-    return _sendVoid(
-      ApiCommand<Object?>(
-        method: 'PUT',
-        path: '/v1/settings/goals',
-        metadata: _metadataFactory(),
-        body: <String, Object?>{'goal_text': goal.trim()},
-      ),
-      'Tujuan riset belum tersimpan.',
-    );
-  }
-
-  Future<void> createCategory({required String name, String? description}) {
-    return _sendVoid(
-      ApiCommand<Object?>(
-        path: '/v1/settings/categories',
-        metadata: _metadataFactory(),
-        body: <String, Object?>{
-          'name': name.trim(),
-          if (description != null && description.trim().isNotEmpty)
-            'description': description.trim(),
-        },
-      ),
-      'Kategori belum tersimpan.',
-    );
-  }
-
-  Future<void> setCategoryState({
-    required SettingsCategory category,
-    bool? locked,
-    bool? archived,
-  }) {
-    return _sendVoid(
-      ApiCommand<Object?>(
-        method: 'PATCH',
-        path: '/v1/settings/categories/${Uri.encodeComponent(category.id)}',
-        metadata: _metadataFactory(),
-        body: <String, Object?>{
-          if (locked != null) 'is_locked': locked,
-          if (archived != null) 'archived': archived,
-        },
-      ),
-      'Status kategori belum diperbarui.',
-    );
-  }
-
-  Future<void> replaceTopics(List<String> categoryIds) {
-    return _sendVoid(
-      ApiCommand<Object?>(
-        method: 'PUT',
-        path: '/v1/settings/topics',
-        metadata: _metadataFactory(),
-        body: <String, Object?>{'category_ids': categoryIds},
-      ),
-      'Urutan topik belum tersimpan.',
-    );
-  }
-
   /// Mengganti seluruh subkategori aktif; klien menegakkan batas sepuluh slot.
   Future<void> replaceCategorySelection(List<String> subcategoryKeys) async {
     if (subcategoryKeys.isEmpty || subcategoryKeys.length > 10) {
@@ -187,119 +124,6 @@ class CoreSettingsWorkflowRepository {
         body: <String, Object?>{'subcategory_keys': subcategoryKeys},
       ),
       'Subkategori aktif belum tersimpan.',
-    );
-  }
-
-  Future<void> pinTopic(String categoryId) {
-    return _sendVoid(
-      ApiCommand<Object?>(
-        method: 'PUT',
-        path: '/v1/settings/topics/${Uri.encodeComponent(categoryId)}/pin',
-        metadata: _metadataFactory(),
-      ),
-      'Pin topik belum diperbarui.',
-    );
-  }
-
-  Future<void> createPlan({
-    required String startDate,
-    required String endDate,
-    required List<String> categoryIds,
-    required int minReports,
-    required int maxReports,
-  }) {
-    return _sendVoid(
-      ApiCommand<Object?>(
-        path: '/v1/settings/plans',
-        metadata: _metadataFactory(),
-        body: <String, Object?>{
-          'start_date': startDate,
-          'end_date': endDate,
-          'category_ids': categoryIds,
-          'generation_config': <String, Object?>{
-            'min_reports': minReports,
-            'max_reports': maxReports,
-          },
-        },
-      ),
-      'Rencana topik belum tersimpan.',
-    );
-  }
-
-  Future<void> saveModelRoute(GeminiRouteConfiguration route) {
-    return _sendVoid(
-      ApiCommand<Object?>(
-        method: 'PATCH',
-        path: '/v1/model-routes/${Uri.encodeComponent(route.routeKey)}',
-        metadata: _metadataFactory(),
-        body: <String, Object?>{
-          'expected_version': route.version,
-          'model_order': route.modelOrder,
-        },
-      ),
-      'Urutan model belum tersimpan.',
-    );
-  }
-
-  Future<void> uploadModel({
-    required SettingsConfiguration configuration,
-    required PickedOnnxFile file,
-    required String manifestJson,
-    required String metricsJson,
-  }) async {
-    final manifest = _jsonObject(
-      manifestJson,
-      'Manifest model harus berupa JSON object.',
-    );
-    final metrics = _jsonObject(
-      metricsJson,
-      'Metrics model harus berupa JSON object.',
-    );
-    // Scope never comes from a free-form field. Core validates this same
-    // authenticated scope before any private artifact is written.
-    manifest['tenant_id'] = configuration.tenantId;
-    manifest['user_id'] = configuration.userId;
-    final result = await _multipartClient.sendMultipart<Object?>(
-      ApiMultipartCommand<Object?>(
-        path: '/v1/personalization-models',
-        metadata: _metadataFactory(),
-        fields: <String, String>{
-          'manifest': jsonEncode(manifest),
-          'metrics': jsonEncode(metrics),
-        },
-        file: ApiMultipartFile(
-          fieldName: 'artifact',
-          fileName: file.name,
-          contentType: file.contentType,
-          bytes: file.bytes,
-        ),
-      ),
-    );
-    _require(result, 'Model belum dapat diunggah.');
-  }
-
-  Future<void> activateModel({
-    required PersonalizationModelStatus model,
-    required int expectedPreviousAssignmentVersion,
-  }) {
-    return _sendVoid(
-      ApiCommand<Object?>(
-        path:
-            '/v1/personalization-models/${Uri.encodeComponent(model.artifactId)}/${Uri.encodeComponent(model.artifactVersion)}/activate?expected_previous_assignment_version=$expectedPreviousAssignmentVersion',
-        metadata: _metadataFactory(),
-      ),
-      'Model belum dapat diaktifkan.',
-    );
-  }
-
-  Future<void> rollbackModel(int expectedPreviousAssignmentVersion) {
-    return _sendVoid(
-      ApiCommand<Object?>(
-        path:
-            '/v1/personalization-models/rollback?expected_previous_assignment_version=$expectedPreviousAssignmentVersion',
-        metadata: _metadataFactory(),
-      ),
-      'Model sebelumnya belum dapat dipulihkan.',
     );
   }
 

@@ -153,7 +153,7 @@ void main() {
   test('library query forwards report format as pipeline version', () async {
     final client = FakeCoreApiClient()
       ..respondWith<Object?>(
-        '/v1/reports?page_size=25&category=cs.ai&pipeline_version=$proseSummaryV1',
+        '/v1/reports?page_size=25&category=cs.ai&pipeline_version=$proseSummaryV1&sort=newest',
         ApiResult<Object?>.success(<String, Object?>{
           'items': <Object?>[],
           'next_cursor': null,
@@ -170,7 +170,7 @@ void main() {
 
     expect(
       client.requests.single.path,
-      '/v1/reports?page_size=25&category=cs.ai&pipeline_version=$proseSummaryV1',
+      '/v1/reports?page_size=25&category=cs.ai&pipeline_version=$proseSummaryV1&sort=newest',
     );
   });
 

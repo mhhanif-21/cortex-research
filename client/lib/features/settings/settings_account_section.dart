@@ -15,16 +15,12 @@ class SettingsAccountSection extends StatelessWidget {
     required this.accountLabel,
     this.onSignOutRequested,
     this.onHelp,
-    this.onSendFeedback,
-    this.onPrivacy,
     this.onAbout,
   });
 
   final String accountLabel;
   final VoidCallback? onSignOutRequested;
   final VoidCallback? onHelp;
-  final VoidCallback? onSendFeedback;
-  final VoidCallback? onPrivacy;
   final VoidCallback? onAbout;
 
   @override
@@ -38,16 +34,6 @@ class SettingsAccountSection extends StatelessWidget {
           title: 'Help',
           subtitle: 'User guide, FAQ and contact',
           onTap: onHelp,
-        ),
-        SettingsRow(
-          key: const ValueKey('settings-send-feedback-help'),
-          title: 'Send feedback',
-          onTap: onSendFeedback,
-        ),
-        SettingsRow(
-          key: const ValueKey('settings-privacy'),
-          title: 'Privacy and data',
-          onTap: onPrivacy,
         ),
         SettingsRow(
           key: const ValueKey('settings-about'),

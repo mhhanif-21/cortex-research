@@ -69,9 +69,7 @@ class CorePendingRepository implements PendingRepository {
     }
     try {
       final page = _pageFromPayload(result.value);
-      final papers = status == 'report_failed'
-          ? await _enrichFailedReasons(page.papers)
-          : page.papers;
+      final papers = page.papers;
       final cached = cursor == null
           ? papers
           : <PendingPaper>[...?_cacheByStatus[status], ...papers];
@@ -83,40 +81,6 @@ class CorePendingRepository implements PendingRepository {
         'Daftar paper menerima data yang tidak valid.',
       );
     }
-  }
-
-  /// Mengambil alasan job nyata untuk paper gagal tanpa pernah menyimpan pesan internal.
-  Future<List<PendingPaper>> _enrichFailedReasons(
-    List<PendingPaper> papers,
-  ) async {
-    final enriched = <PendingPaper>[];
-    for (final paper in papers) {
-      final jobId = paper.jobId;
-      if (jobId == null || jobId.isEmpty) {
-        enriched.add(paper);
-        continue;
-      }
-      final result = await _reportApi.getStatus(
-        jobId: jobId,
-        metadata: _metadataFactory(),
-      );
-      final job = result.isSuccess ? result.value : null;
-      if (job == null) {
-        enriched.add(paper);
-        continue;
-      }
-      enriched.add(
-        paper.copyWith(
-          failureReason: PendingPaper.safeFailureReason(
-            failureCode: job.failureCode,
-            errorReason: job.errorReason,
-          ),
-          pipelineVersion: job.pipelineVersion,
-          formatLabel: reportFormatLabels[job.pipelineVersion],
-        ),
-      );
-    }
-    return enriched;
   }
 
   @override
@@ -182,6 +146,11 @@ class CorePendingRepository implements PendingRepository {
             reportId: requireJsonStringOrNull(paper, 'report_id'),
             nextAttemptAt: readJsonDateTimeUtc(paper, 'next_attempt_at'),
             reportFailed: rawStatus == 'REPORT_FAILED',
+            failureReason: PendingPaper.safeFailureReason(
+              failureCode: requireJsonStringOrNull(paper, 'failure_code'),
+            ),
+            pipelineVersion: requireJsonStringOrNull(paper, 'pipeline_version'),
+            formatLabel: reportFormatLabels[paper['pipeline_version']],
           );
         })
         .toList(growable: false);

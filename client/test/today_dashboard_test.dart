@@ -70,6 +70,10 @@ void main() {
   ) async {
     final client = FakeCoreApiClient()
       ..respondWith<Object?>(
+        '/v1/settings',
+        ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+      )
+      ..respondWith<Object?>(
         '/v1/dashboard/summary',
         ApiResult<Object?>.success(summary()),
       )
@@ -115,6 +119,10 @@ void main() {
     'offer opens selection with fallback date and generates that date',
     (tester) async {
       final client = FakeCoreApiClient()
+        ..respondWith<Object?>(
+          '/v1/settings',
+          ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+        )
         ..respondWith<Object?>(
           '/v1/dashboard/summary',
           ApiResult<Object?>.success(summary(count: 0)),
@@ -188,6 +196,10 @@ void main() {
     tester,
   ) async {
     final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/settings',
+        ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+      )
       ..respondWith<Object?>(
         '/v1/dashboard/summary',
         ApiResult<Object?>.failure(ApiError.fromStatusCode(503)),

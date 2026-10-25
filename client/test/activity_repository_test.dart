@@ -12,6 +12,30 @@ import 'package:cortex_research_client/features/today/today_models.dart';
 import 'support/fake_core_api_client.dart';
 
 void main() {
+  test('100 failed papers use one listing request and safe metadata', () async {
+    final items = List<Object?>.generate(
+      100,
+      (index) => <String, Object?>{
+        ..._paperPayload('failed-$index', 'REPORT_FAILED'),
+        if (index > 0) 'active_job_id': 'job-$index',
+        if (index > 0) 'failure_code': 'PROVIDER_TIMEOUT',
+        if (index > 0) 'pipeline_version': 'prose_summary_v1',
+      },
+    );
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(_path('report_failed'), _page(items));
+    final result = await _coreRepository(client).loadFailed();
+    expect(result.papers, hasLength(100));
+    expect(client.requests, hasLength(1));
+    expect(result.papers.first.jobId, isNull);
+    expect(result.papers.first.failureReason, isNull);
+    expect(
+      result.papers.last.failureReason,
+      'The AI step took too long and stopped.',
+    );
+    expect(result.papers.last.formatLabel, 'Prose Summary');
+  });
+
   test(
     'assigns parallel status results when responses complete in reverse',
     () async {

@@ -22,7 +22,6 @@ void main() {
     );
     final repository = CoreSettingsWorkflowRepository(
       client: client,
-      multipartClient: client,
       metadataFactory: settingsReaderMetadata,
     );
     final preferences = ReaderPreferencesStore(
@@ -58,7 +57,6 @@ void main() {
     );
     final repository = CoreSettingsWorkflowRepository(
       client: client,
-      multipartClient: client,
       metadataFactory: settingsReaderMetadata,
     );
     final preferences = ReaderPreferencesStore(
@@ -97,7 +95,6 @@ void main() {
     );
     final repository = CoreSettingsWorkflowRepository(
       client: client,
-      multipartClient: client,
       metadataFactory: settingsReaderMetadata,
     );
     final preferences = ReaderPreferencesStore(
@@ -152,7 +149,6 @@ void main() {
     );
     final repository = CoreSettingsWorkflowRepository(
       client: client,
-      multipartClient: client,
       metadataFactory: settingsReaderMetadata,
     );
     final readerPreferences = ReaderPreferencesStore(

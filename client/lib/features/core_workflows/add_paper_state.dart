@@ -39,20 +39,45 @@ class AddPaperSubmission {
 const List<({String value, String label})> addPaperAcceptedFormats =
     <({String value, String label})>[
       (value: '2610.04821', label: 'arXiv ID'),
-      (value: 'arxiv.org/abs/2610.04821', label: 'arXiv link'),
+      (value: 'https://arxiv.org/abs/2610.04821', label: 'arXiv link'),
     ];
 
 /// Memvalidasi apakah teks masukan berupa ID atau URL arXiv yang sah.
 bool isArxivInput(String value) {
-  var normalized = value.trim();
-  if (normalized.contains('?')) normalized = normalized.split('?').first;
-  if (normalized.contains('#')) normalized = normalized.split('#').first;
-  while (normalized.endsWith('/')) {
-    normalized = normalized.substring(0, normalized.length - 1);
+  final normalized = value.trim();
+  if (RegExp(r'\s').hasMatch(normalized)) {
+    return false;
   }
-  final identifier = RegExp(r'^\d{4}\.\d{4,5}(?:v\d+)?$');
-  final url = RegExp(
-    r'^(?:https?://)?arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?$',
-  );
-  return identifier.hasMatch(normalized) || url.hasMatch(normalized);
+  final identifier = RegExp(r'^([0-9]{4}\.[0-9]{4,5})(?:v([1-9][0-9]*))?$');
+  var match = identifier.firstMatch(normalized);
+  if (match == null) {
+    final uri = Uri.tryParse(normalized);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.authority != 'arxiv.org' ||
+        !const {'', 'download=true'}.contains(uri.query) ||
+        !const {'', 'abstract'}.contains(uri.fragment)) {
+      return false;
+    }
+    var path = uri.path;
+    if (path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    if (path.startsWith('/pdf/')) {
+      path = path.substring(5);
+      if (path.endsWith('.pdf')) {
+        path = path.substring(0, path.length - 4);
+      }
+    } else if (path.startsWith('/abs/')) {
+      path = path.substring(5);
+    } else {
+      return false;
+    }
+    match = identifier.firstMatch(path);
+  }
+  if (match == null) {
+    return false;
+  }
+  final month = int.parse(match.group(1)!.substring(2, 4));
+  return month >= 1 && month <= 12;
 }

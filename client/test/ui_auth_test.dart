@@ -9,9 +9,7 @@ import 'package:cortex_research_client/features/auth/change_password_screen.dart
 import 'package:cortex_research_client/features/auth/email_verified_screen.dart';
 import 'package:cortex_research_client/features/auth/forgot_password_screen.dart';
 import 'package:cortex_research_client/features/auth/reset_sent_screen.dart';
-import 'package:cortex_research_client/features/auth/session_expired_screen.dart';
 import 'package:cortex_research_client/features/auth/sign_in_screen.dart';
-import 'package:cortex_research_client/features/auth/sign_out_confirm.dart';
 import 'package:cortex_research_client/features/auth/sign_up_screen.dart';
 import 'package:cortex_research_client/features/auth/verify_email_screen.dart';
 import 'package:cortex_research_client/features/auth/verify_expired_screen.dart';
@@ -70,10 +68,6 @@ void main() {
     await pumpForAllThemes(
       tester,
       (context) => ChangePasswordScreen(repository: repository),
-    );
-    await pumpForAllThemes(
-      tester,
-      (context) => SessionExpiredScreen(onSignInAgain: () {}),
     );
   });
 
@@ -158,6 +152,7 @@ void main() {
     await pumpAuthScreen(
       tester,
       SignInScreen(
+        allowRegistration: true,
         controller: controller,
         onAuthenticated: () {},
         onCreateAccount: () => created = true,
@@ -385,40 +380,5 @@ void main() {
 
     expect(repository.changeCalls, 0);
     expect(find.textContaining('belum sama'), findsOneWidget);
-  });
-
-  testWidgets('sign out confirm dialog cancels and confirms honestly', (
-    tester,
-  ) async {
-    bool? confirmed;
-    await pumpAuthScreen(
-      tester,
-      Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: TextButton(
-              key: const ValueKey('open-sign-out'),
-              onPressed: () async {
-                confirmed = await showSignOutConfirmDialog(context);
-              },
-              child: const Text('Open'),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(find.byKey(const ValueKey('open-sign-out')));
-    await tester.pumpAndSettle();
-    expect(find.text('Sign out?'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(confirmed, isFalse);
-
-    await tester.tap(find.byKey(const ValueKey('open-sign-out')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign out'));
-    await tester.pumpAndSettle();
-    expect(confirmed, isTrue);
   });
 }

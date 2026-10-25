@@ -43,6 +43,10 @@ void main() {
   test('canonical Today repository maps the Core daily-list payload', () async {
     final client = FakeCoreApiClient()
       ..respondWith<Object?>(
+        '/v1/settings',
+        ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+      )
+      ..respondWith<Object?>(
         todayPath(),
         ApiResult<Object?>.success(<String, Object?>{
           'can_select': true,
@@ -69,13 +73,20 @@ void main() {
       'Studi praktis kualitas retrieval.',
     );
     expect(result.value!.papers.last.status, 'accepted');
-    expect(client.requests.single.path, todayPath());
+    expect(client.requests.map((request) => request.path), [
+      '/v1/settings',
+      todayPath(),
+    ]);
   });
 
   testWidgets('daily selection without eligibility remains read-only', (
     tester,
   ) async {
     final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/settings',
+        ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+      )
       ..respondWith<Object?>(
         todayPath(),
         ApiResult<Object?>.success(<String, Object?>{
@@ -121,6 +132,10 @@ void main() {
   ) async {
     final client = FakeCoreApiClient()
       ..respondWith<Object?>(
+        '/v1/settings',
+        ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+      )
+      ..respondWith<Object?>(
         todayPath(),
         ApiResult<Object?>.success(<String, Object?>{
           'items': <Object?>[
@@ -160,7 +175,11 @@ void main() {
   testWidgets('Today surfaces an explicit failure state without cache', (
     tester,
   ) async {
-    final client = FakeCoreApiClient();
+    final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/settings',
+        ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+      );
     final repository = CoreWorkflowRepository(
       client: client,
       metadataFactory: metadata,
@@ -190,6 +209,10 @@ void main() {
     String dailyListPath(DateTime value) =>
         '/v1/daily-lists/${jakartaDate(value)}';
     final client = FakeCoreApiClient()
+      ..respondWith<Object?>(
+        '/v1/settings',
+        ApiResult<Object?>.success({'timezone': 'Asia/Jakarta'}),
+      )
       ..respondWith<Object?>(
         dailyListPath(fixedNow),
         ApiResult<Object?>.success(<String, Object?>{'items': <Object?>[]}),

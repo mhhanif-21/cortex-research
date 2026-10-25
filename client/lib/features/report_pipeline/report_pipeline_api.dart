@@ -66,11 +66,17 @@ abstract interface class ReportFormatsApi {
 }
 
 class ReportLibraryQuery {
-  const ReportLibraryQuery({this.keyword, this.category, this.pipelineVersion});
+  const ReportLibraryQuery({
+    this.keyword,
+    this.category,
+    this.pipelineVersion,
+    this.sort = 'newest',
+  });
 
   final String? keyword;
   final String? category;
   final String? pipelineVersion;
+  final String sort;
 }
 
 class CoreReportPipelineApi
@@ -193,6 +199,7 @@ class CoreReportPipelineApi
     _putText(queryParameters, 'keyword', query.keyword);
     _putText(queryParameters, 'category', query.category);
     _putText(queryParameters, 'pipeline_version', query.pipelineVersion);
+    queryParameters['sort'] = query.sort;
     final queryString = Uri(queryParameters: queryParameters).query;
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(path: '/v1/reports?$queryString', metadata: metadata),
@@ -418,7 +425,7 @@ ReportLibraryItem _libraryItemFromJson(Map<String, Object?> value) {
     reportId: requireJsonUuid(value, 'id'),
     paperId: requireJsonUuid(value, 'paper_id'),
     status: requireJsonString(value, 'status'),
-    markdownContent: requireJsonString(value, 'content_markdown'),
+    summary: requireJsonString(value, 'summary'),
     pipelineVersion: requireJsonNullableString(value, 'pipeline_version'),
     signalRefs: signalRefs is List
         ? signalRefs.map((item) => '$item').toList(growable: false)

@@ -5,6 +5,7 @@ import '../../core/api/api_models.dart';
 import '../report_pipeline/report_pipeline_api.dart';
 import '../report_pipeline/report_pipeline_models.dart';
 import 'library_models.dart';
+import '../reader/report_cache_invalidator.dart';
 
 typedef LibraryRequestMetadataFactory =
     ApiRequestMetadata Function({String? idempotencyKey});
@@ -13,15 +14,19 @@ class CoreLibraryRepository implements LibraryRepository {
   CoreLibraryRepository({
     required ReportLibraryApi api,
     required LibraryRequestMetadataFactory metadataFactory,
+    this.cacheInvalidator,
   }) : _api = api,
        _metadataFactory = metadataFactory;
 
+  final ReportCacheInvalidator? cacheInvalidator;
   final ReportLibraryApi _api;
   final LibraryRequestMetadataFactory _metadataFactory;
   List<LibraryReport> _cache = const <LibraryReport>[];
 
   @override
-  Future<List<LibraryReport>> loadCached() async => _cache;
+  Future<List<LibraryReport>> loadCached() async => _cache
+      .where((report) => cacheInvalidator?.allows(report.id) ?? true)
+      .toList(growable: false);
 
   /// Memuat facet lengkap agar opsi tidak terbatas pada halaman aktif.
   @override
@@ -55,7 +60,14 @@ class CoreLibraryRepository implements LibraryRepository {
       final message =
           result.error?.message ?? 'Library could not be loaded from Core API.';
       if (cursor != null) return LibraryPageResult.failure(message);
-      if (_cache.isNotEmpty) return LibraryPageResult.offline(reports: _cache);
+      if (result.error?.kind == ApiErrorKind.unauthorized ||
+          result.error?.kind == ApiErrorKind.forbidden) {
+        _cache = const [];
+      }
+      final cached = await loadCached();
+      if (result.error?.kind == ApiErrorKind.offline && cached.isNotEmpty) {
+        return LibraryPageResult.offline(reports: cached);
+      }
       return LibraryPageResult.failure(message);
     }
     final page = result.value!;
@@ -92,6 +104,7 @@ class CoreLibraryRepository implements LibraryRepository {
       metadata: _metadataFactory(),
     );
     if (result.isSuccess) {
+      await cacheInvalidator?.invalidate(reportId);
       _cache = _cache
           .where((report) => report.id != reportId)
           .toList(growable: false);
@@ -108,6 +121,11 @@ class CoreLibraryRepository implements LibraryRepository {
       keyword: keyword.isEmpty ? null : keyword,
       category: filters.category,
       pipelineVersion: filters.pipelineVersion,
+      sort: switch (filters.sort) {
+        LibrarySortOrder.newest => 'newest',
+        LibrarySortOrder.oldest => 'oldest',
+        LibrarySortOrder.highestRated => 'highest_rated',
+      },
     );
   }
 
@@ -116,9 +134,9 @@ class CoreLibraryRepository implements LibraryRepository {
       id: item.reportId,
       paperId: item.paperId,
       pipelineVersion: item.pipelineVersion ?? '',
-      title: item.title ?? _titleFromMarkdown(item.markdownContent),
+      title: item.title ?? '',
       authors: item.authors.join(', '),
-      summary: _summaryFromMarkdown(item.markdownContent),
+      summary: item.summary,
       category: item.categories.isEmpty ? '' : item.categories.first,
       relevanceTags: item.relevanceTags.toSet(),
       contributionType: item.contributionTypes.isEmpty
@@ -127,33 +145,5 @@ class CoreLibraryRepository implements LibraryRepository {
       publishedAtUtc: item.generatedAt,
       rating: item.rating,
     );
-  }
-
-  static String _titleFromMarkdown(String markdown) {
-    for (final line in markdown.split('\n')) {
-      final trimmed = line.trim();
-      if (trimmed.startsWith('# ')) {
-        final title = trimmed.substring(2).trim();
-        if (title.isNotEmpty) return title;
-      }
-    }
-    return '';
-  }
-
-  static String _summaryFromMarkdown(String markdown) {
-    var passedTitle = false;
-    for (final line in markdown.split('\n')) {
-      final trimmed = line.trim();
-      if (trimmed.isEmpty) continue;
-      if (trimmed.startsWith('#')) {
-        passedTitle = true;
-        continue;
-      }
-      if (!passedTitle) continue;
-      final summary = trimmed.replaceFirst(RegExp(r'^[-*] '), '').trim();
-      if (summary.isEmpty) continue;
-      return summary.length > 240 ? '${summary.substring(0, 240)}…' : summary;
-    }
-    return '';
   }
 }

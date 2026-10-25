@@ -130,7 +130,7 @@ class ReportLibraryItem {
     required this.reportId,
     required this.paperId,
     required this.status,
-    required this.markdownContent,
+    required this.summary,
     this.pipelineVersion,
     required this.signalRefs,
     required this.generatedAt,
@@ -146,7 +146,7 @@ class ReportLibraryItem {
   final String reportId;
   final String paperId;
   final String status;
-  final String markdownContent;
+  final String summary;
   final String? pipelineVersion;
   final List<String> signalRefs;
   final DateTime generatedAt;

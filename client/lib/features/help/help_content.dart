@@ -1,4 +1,4 @@
-// Menyimpan copy statis HelpHome, FAQ, About, privasi, dan feedback.
+// Menyimpan copy statis HelpHome, FAQ, About, dan kebijakan privasi.
 // Konten di sini tidak memerlukan backend dan dipakai langsung oleh layar Help.
 
 /// Menyimpan satu entri FAQ dengan kategori, pertanyaan, dan jawaban nyata.
@@ -55,10 +55,6 @@ abstract final class HelpContent {
     ),
   ];
 
-  static const contactItems = <HelpInfoItem>[
-    HelpInfoItem(title: 'Send feedback', subtitle: 'Ideas and problems'),
-  ];
-
   // Copy halaman About.
 
   static const aboutName = 'Cortex Research';
@@ -100,72 +96,9 @@ abstract final class HelpContent {
     HelpTextSection(
       title: '4. Your choices',
       body:
-          'You can export your data or delete your account at any time from '
-          'Privacy and data.',
+          'For questions about your account or stored data, contact the '
+          'person who manages your workspace.',
     ),
-  ];
-
-  // Copy halaman Privacy and data.
-
-  static const privacyKeeps = <HelpInfoItem>[
-    HelpInfoItem(
-      title: 'Your account',
-      subtitle: 'Your email address and sign-in.',
-    ),
-    HelpInfoItem(
-      title: 'Your activity',
-      subtitle: 'Papers you choose, reject and rate.',
-    ),
-    HelpInfoItem(
-      title: 'Your reports',
-      subtitle: 'Every report generated for you.',
-    ),
-  ];
-
-  static const privacyDiagnostics = <HelpInfoItem>[
-    HelpInfoItem(
-      title: 'Send crash reports',
-      subtitle: 'Helps us fix problems. Contains no papers or reports.',
-    ),
-    HelpInfoItem(
-      title: 'Share anonymous usage',
-      subtitle: 'Which screens are used, never what you read.',
-    ),
-  ];
-
-  // Copy halaman Delete account.
-
-  static const deleteAccountTitle = 'Delete your account?';
-  static const deleteAccountBody =
-      'This removes your account, your picks and ratings, and all your '
-      'reports. It cannot be undone. Export your data first if you want a copy.';
-  static const deleteAccountConfirmLabel = 'Type DELETE to confirm';
-  static const deleteAccountConfirmationWord = 'DELETE';
-
-  // Copy halaman feedback dan report problem.
-
-  static const feedbackTitle = 'Send feedback';
-  static const feedbackSubtitle = 'Tell us what to fix or add';
-  static const feedbackFieldLabel = 'What happened?';
-  static const feedbackMaxLength = 1000;
-  static const feedbackSentTitle = 'Thanks, we got it';
-  static const feedbackSentBody =
-      'Your note helps us decide what to fix next. '
-      'If it needs an answer, we will write to you.';
-  static const reportProblemTitle = 'Report a problem';
-  static const reportProblemSubtitle =
-      'Tell us what looks wrong. We read every report.';
-  static const reportProblemSentTitle = 'Report sent';
-  static const reportProblemSentBody =
-      'Thanks. We will look at this report. '
-      'If we need more detail we will reach out by email.';
-
-  static const reportProblemReasons = <String>[
-    'Something is wrong or made up',
-    'Something important is missing',
-    'A table or figure looks broken',
-    'Hard to read or in the wrong language',
-    'Something else',
   ];
 
   // Copy FAQ.

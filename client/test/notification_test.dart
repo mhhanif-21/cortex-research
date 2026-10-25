@@ -1,4 +1,4 @@
-// Purpose: verify T08 inbox persistence, payload privacy, and safe deeplink routing.
+// Memverifikasi persistensi inbox, privasi payload, dan rute deep link aman.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,10 +7,8 @@ import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
 import 'package:cortex_research_client/features/notifications/core_notification_repository.dart';
 import 'package:cortex_research_client/features/notifications/notification_deeplink.dart';
-import 'package:cortex_research_client/features/notifications/notification_handler.dart';
 import 'package:cortex_research_client/features/notifications/notification_inbox_screen.dart';
 import 'package:cortex_research_client/features/notifications/notification_models.dart';
-import 'package:cortex_research_client/features/notifications/notification_repository.dart';
 import 'support/fake_core_api_client.dart';
 import 'support/fake_repositories.dart';
 import 'support/notification_fixtures.dart';
@@ -31,25 +29,21 @@ void main() {
     expect(result.error, contains('forbidden'));
   });
 
-  test('nested forbidden and unknown fields never reach persistence', () async {
-    final repository = _RecordingNotificationRepository();
-    final handler = NotificationHandler(repository: repository);
-
-    final nestedForbidden = await handler.handle({
+  test('nested forbidden and unknown payload fields are rejected', () {
+    final nestedForbidden = NotificationEvent.tryParse({
       ..._payload(deepLink: '/today'),
       'metadata': <String, Object?>{
         'tenant_id': 'cross-tenant-secret',
         'raw_signal': <String, Object?>{'private': 'payload'},
       },
-    }, pushSucceeds: false);
-    final unknownField = await handler.handle({
+    });
+    final unknownField = NotificationEvent.tryParse({
       ..._payload(notificationId: 'notification-unknown'),
       'unexpected_field': 'must not be persisted',
-    }, pushSucceeds: false);
+    });
 
     expect(nestedForbidden.isValid, isFalse);
     expect(unknownField.isValid, isFalse);
-    expect(repository.persistCalls, 0);
   });
 
   test('inbox persists before failed push and deduplicates event id', () async {
@@ -105,6 +99,7 @@ void main() {
     expect(parser.parse('https://example.com/reports/$ownedId'), isNull);
     expect(parser.parse('/reports/$ownedId?raw=true'), isNull);
     expect(parser.parse('/reports/not-a-uuid'), isNull);
+    expect(parser.parse('/export/$ownedId'), isNull);
     expect(parser.parse('/library?source=other'), isNull);
     expect(
       parser.parse('/library?source=autonomous')?.routeName,
@@ -336,10 +331,8 @@ void main() {
     expect(complete.isDailyListEvent, isFalse);
   });
 
-  test('handler routes daily-list events by the 24-hour age metadata', () {
-    final handler = NotificationHandler(
-      repository: _RecordingNotificationRepository(),
-    );
+  test('authorizer routes daily-list events by the 24-hour age metadata', () {
+    final authorizer = NotificationDeepLinkAuthorizer();
     const session = SessionState(isActive: true);
 
     final fresh = NotificationEvent.tryParse({
@@ -353,9 +346,12 @@ void main() {
       'is_expired': true,
     }).event!;
 
-    expect(handler.authorize(fresh, session).routeName, AppRoutes.today);
     expect(
-      handler.authorize(stale, session).routeName,
+      authorizer.authorizeEvent(fresh, session).routeName,
+      AppRoutes.today,
+    );
+    expect(
+      authorizer.authorizeEvent(stale, session).routeName,
       AppRoutes.dailyListHistory('2026-01-31'),
     );
   });
@@ -462,36 +458,4 @@ class _RecordingObserver extends NavigatorObserver {
     lastRouteName = route.settings.name;
     super.didPush(route, previousRoute);
   }
-}
-
-class _RecordingNotificationRepository implements NotificationRepository {
-  int persistCalls = 0;
-
-  @override
-  Future<List<NotificationEvent>> load() async => const <NotificationEvent>[];
-
-  @override
-  Future<NotificationPage> loadPage({
-    String? cursor,
-    int pageSize = 25,
-  }) async => const NotificationPage(
-    items: <NotificationEvent>[],
-    nextCursor: null,
-    unreadCount: 0,
-  );
-
-  @override
-  Future<bool> persistBeforePush(
-    NotificationEvent event, {
-    required bool pushSucceeds,
-  }) async {
-    persistCalls += 1;
-    return true;
-  }
-
-  @override
-  Future<void> markRead(String notificationId) async {}
-
-  @override
-  Future<int> markAllRead() async => 0;
 }

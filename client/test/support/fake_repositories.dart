@@ -12,7 +12,6 @@ import 'package:cortex_research_client/features/settings/core_settings_repositor
 import 'package:cortex_research_client/features/settings/settings_models.dart';
 import 'package:cortex_research_client/features/today/today_models.dart';
 import 'package:cortex_research_client/features/today/today_repository.dart';
-import 'package:cortex_research_client/features/triage/triage_models.dart';
 
 import 'fixtures.dart';
 
@@ -215,7 +214,7 @@ class FakeLibraryRepository implements LibraryRepository {
     LibraryFilters filters,
   ) {
     final keyword = filters.keyword.trim().toLowerCase();
-    return reports
+    final selected = reports
         .where((report) {
           final text = '${report.title} ${report.authors} ${report.summary}'
               .toLowerCase();
@@ -226,6 +225,20 @@ class FakeLibraryRepository implements LibraryRepository {
                   report.pipelineVersion == filters.pipelineVersion);
         })
         .toList(growable: false);
+    selected.sort((a, b) {
+      if (filters.sort == LibrarySortOrder.highestRated) {
+        final score = (b.rating ?? 0).compareTo(a.rating ?? 0);
+        if (score != 0) return score;
+      }
+      final time = filters.sort == LibrarySortOrder.oldest
+          ? a.publishedAtUtc.compareTo(b.publishedAtUtc)
+          : b.publishedAtUtc.compareTo(a.publishedAtUtc);
+      if (time != 0) return time;
+      return filters.sort == LibrarySortOrder.oldest
+          ? a.id.compareTo(b.id)
+          : b.id.compareTo(a.id);
+    });
+    return selected;
   }
 }
 
@@ -328,48 +341,5 @@ class FakeSettingsRepository implements SettingsRepository {
   Future<SettingsSnapshot> save(SettingsSnapshot settings) async {
     saved = settings.copyWith(version: saved.version + 1);
     return saved;
-  }
-}
-
-class FakeTriageOutbox implements TriageOutbox {
-  final Map<String, TriageMutation> _mutations = <String, TriageMutation>{};
-
-  List<TriageMutation> get stagedMutations => _mutations.values
-      .where((mutation) => mutation.status == TriageMutationStatus.staged)
-      .toList(growable: false);
-
-  List<TriageMutation> get pendingSyncMutations => _mutations.values
-      .where((mutation) => mutation.status == TriageMutationStatus.pendingSync)
-      .toList(growable: false);
-
-  List<TriageMutation> get cancelledMutations => _mutations.values
-      .where((mutation) => mutation.status == TriageMutationStatus.cancelled)
-      .toList(growable: false);
-
-  @override
-  Future<void> stage(TriageMutation mutation) async {
-    _mutations[mutation.id] = mutation;
-  }
-
-  @override
-  Future<void> release(String mutationId) async {
-    final mutation = _mutations[mutationId];
-    if (mutation == null || mutation.status != TriageMutationStatus.staged) {
-      return;
-    }
-    _mutations[mutationId] = mutation.copyWith(
-      status: TriageMutationStatus.pendingSync,
-    );
-  }
-
-  @override
-  Future<void> cancel(String mutationId) async {
-    final mutation = _mutations[mutationId];
-    if (mutation == null || mutation.status != TriageMutationStatus.staged) {
-      return;
-    }
-    _mutations[mutationId] = mutation.copyWith(
-      status: TriageMutationStatus.cancelled,
-    );
   }
 }

@@ -18,9 +18,6 @@ class HelpHomeScreen extends StatefulWidget {
     this.onOpenFaq,
     this.onOpenAbout,
     this.onOpenPrivacy,
-    this.onOpenFeedback,
-    this.onOpenReportProblem,
-    this.onOpenData,
     this.onBack,
   });
 
@@ -28,9 +25,6 @@ class HelpHomeScreen extends StatefulWidget {
   final VoidCallback? onOpenFaq;
   final VoidCallback? onOpenAbout;
   final VoidCallback? onOpenPrivacy;
-  final VoidCallback? onOpenFeedback;
-  final VoidCallback? onOpenReportProblem;
-  final VoidCallback? onOpenData;
   final VoidCallback? onBack;
 
   @override
@@ -68,23 +62,7 @@ class _HelpHomeScreenState extends State<HelpHomeScreen> {
         subtitle: HelpContent.answerItems[0].subtitle,
         onTap: widget.onOpenFaq,
       ),
-      _HelpEntry(
-        section: 'Contact',
-        title: HelpContent.contactItems[0].title,
-        subtitle: HelpContent.contactItems[0].subtitle,
-        onTap: widget.onOpenFeedback,
-      ),
     ];
-    if (widget.onOpenReportProblem != null) {
-      entries.add(
-        _HelpEntry(
-          section: 'Contact',
-          title: 'Report a problem',
-          subtitle: 'Tell us what looks wrong',
-          onTap: widget.onOpenReportProblem,
-        ),
-      );
-    }
     if (widget.onOpenAbout != null) {
       entries.add(
         _HelpEntry(
@@ -102,16 +80,6 @@ class _HelpHomeScreenState extends State<HelpHomeScreen> {
           title: 'Privacy policy',
           subtitle: HelpContent.privacyUpdated,
           onTap: widget.onOpenPrivacy,
-        ),
-      );
-    }
-    if (widget.onOpenData != null) {
-      entries.add(
-        _HelpEntry(
-          section: 'More',
-          title: 'Privacy and data',
-          subtitle: 'What the app keeps and how to manage it',
-          onTap: widget.onOpenData,
         ),
       );
     }

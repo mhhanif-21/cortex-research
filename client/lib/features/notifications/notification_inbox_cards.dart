@@ -193,7 +193,6 @@ class NotificationInboxCard extends StatelessWidget {
         tokens.terracottaTint,
         tokens.terracottaText,
       ),
-      NotificationEventType.exportReady => (tokens.steelTint, tokens.steelText),
       NotificationEventType.dailyListReady ||
       NotificationEventType.dailyReminder => (tokens.copperTint, tokens.copper),
     };
@@ -211,7 +210,6 @@ class NotificationInboxCard extends StatelessWidget {
         Icons.auto_awesome_outlined,
       NotificationEventType.autonomousSummaryReady => Icons.insights_outlined,
       NotificationEventType.accessRevoked => Icons.lock_outline,
-      NotificationEventType.exportReady => Icons.download_outlined,
     };
   }
 

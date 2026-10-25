@@ -1,7 +1,6 @@
 import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/core/api/core_api_client.dart';
 import 'package:cortex_research_client/features/reader/reader_preferences.dart';
-import 'package:cortex_research_client/features/settings/settings_workflow_models.dart';
 
 const settingsReaderTenantId = '11111111-1111-1111-1111-111111111111';
 const settingsReaderUserId = '22222222-2222-2222-2222-222222222222';
@@ -205,7 +204,7 @@ Map<String, Object?> settingsReaderWideConfigurationPayload() =>
       },
     };
 
-class RecordingCoreApiClient implements CoreApiClient, MultipartCoreApiClient {
+class RecordingCoreApiClient implements CoreApiClient {
   RecordingCoreApiClient({
     this.fetchResults = const <String, ApiResult<Object?>>{},
     this.commandResults = const <String, ApiResult<Object?>>{},
@@ -214,8 +213,6 @@ class RecordingCoreApiClient implements CoreApiClient, MultipartCoreApiClient {
   final Map<String, ApiResult<Object?>> fetchResults;
   final Map<String, ApiResult<Object?>> commandResults;
   final List<ApiCommand<Object?>> commands = <ApiCommand<Object?>>[];
-  final List<ApiMultipartCommand<Object?>> multipartCommands =
-      <ApiMultipartCommand<Object?>>[];
 
   @override
   Future<ApiResult<T>> fetch<T>(ApiQuery<T> query) async =>
@@ -225,12 +222,6 @@ class RecordingCoreApiClient implements CoreApiClient, MultipartCoreApiClient {
   Future<ApiResult<T>> send<T>(ApiCommand<T> command) async {
     commands.add(command as ApiCommand<Object?>);
     return _result<T>(commandResults[command.path]);
-  }
-
-  @override
-  Future<ApiResult<T>> sendMultipart<T>(ApiMultipartCommand<T> command) async {
-    multipartCommands.add(command as ApiMultipartCommand<Object?>);
-    return _result<T>(null);
   }
 
   ApiResult<T> _result<T>(ApiResult<Object?>? result) =>
@@ -244,9 +235,4 @@ class SettingsReaderPreferencesDouble implements ReaderPreferencesRepository {
   @override
   Future<ReaderPreferences> save(ReaderPreferences preferences) async =>
       preferences;
-}
-
-class SettingsReaderNoopPicker implements ModelArtifactPicker {
-  @override
-  Future<PickedOnnxFile?> pickOnnx() async => null;
 }

@@ -51,8 +51,6 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
           preferencesStore: _readerPreferences,
         ),
         reportFormatsApi: _reportFormatsApi,
-        exportPort: const UnavailableExportPort(),
-        highlightPort: const UnavailableReaderHighlightPort(),
         reportMetadataFactory: _reportRequestMetadataFactory,
         onGenerateFormatRequested: (paperId, pipelineVersion) =>
             _generateAnotherFormat(context, paperId, pipelineVersion),
@@ -85,11 +83,6 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
         onOpenAbout: () => Navigator.of(context).pushNamed(AppRoutes.helpAbout),
         onOpenPrivacy: () =>
             Navigator.of(context).pushNamed(AppRoutes.helpPrivacy),
-        onOpenFeedback: () =>
-            Navigator.of(context).pushNamed(AppRoutes.helpFeedback),
-        onOpenReportProblem: () =>
-            Navigator.of(context).pushNamed(AppRoutes.helpReportProblem),
-        onOpenData: () => Navigator.of(context).pushNamed(AppRoutes.helpData),
       );
     }
     if (decision.path == AppRoutes.helpGuide) {
@@ -125,28 +118,6 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
         onBack: () => Navigator.of(context).maybePop(),
       );
     }
-    if (decision.path == AppRoutes.helpData) {
-      return PrivacyDataScreen(
-        port: const UnavailableAccountDataPort(),
-        onBack: () => Navigator.of(context).maybePop(),
-        onOpenPrivacy: () =>
-            Navigator.of(context).pushNamed(AppRoutes.helpPrivacy),
-      );
-    }
-    if (decision.path == AppRoutes.helpFeedback) {
-      return SendFeedbackScreen(
-        port: const UnavailableFeedbackPort(),
-        onBack: () => Navigator.of(context).maybePop(),
-        onBackToHelp: () => Navigator.of(context).maybePop(),
-      );
-    }
-    if (decision.path == AppRoutes.helpReportProblem) {
-      return ReportProblemScreen(
-        port: const UnavailableFeedbackPort(),
-        onBack: () => Navigator.of(context).maybePop(),
-        onBackToHelp: () => Navigator.of(context).maybePop(),
-      );
-    }
     if (decision.path == AppRoutes.changePassword) {
       return ChangePasswordScreen(
         repository: CoreAuthRepository(auth: runtime.auth),
@@ -158,30 +129,12 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
         onRetry: () => Navigator.of(context).maybePop(),
       );
     }
-    if (decision.path == AppRoutes.systemMaintenance) {
-      return const MaintenanceScreen();
-    }
-    if (decision.path == AppRoutes.systemUpdateRequired) {
-      return const UpdateRequiredScreen();
-    }
     if (decision.path == AppRoutes.settingsAccount) {
       return SettingsAccountScreen(
         accountLabel: runtime.auth.userId ?? 'Account',
-        onSignOutRequested: () => unawaited(_signOut(context)),
+        onSignOutRequested: () => unawaited(_signOut()),
         onHelp: () => Navigator.of(context).pushNamed(AppRoutes.help),
-        onSendFeedback: () =>
-            Navigator.of(context).pushNamed(AppRoutes.helpFeedback),
-        onPrivacy: () => Navigator.of(context).pushNamed(AppRoutes.helpData),
         onAbout: () => Navigator.of(context).pushNamed(AppRoutes.helpAbout),
-      );
-    }
-    if (decision.path == AppRoutes.settingsUsage) {
-      return const SettingsUsageScreen(port: UnavailableUsageSummaryPort());
-    }
-    if (decision.path == AppRoutes.settingsLanguage) {
-      return SettingsLanguageScreen(
-        port: const UnavailableLanguagePreferencePort(),
-        onDone: () => Navigator.of(context).maybePop(),
       );
     }
     if (_primaryTabPaths.contains(decision.path)) {
@@ -202,8 +155,11 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
               Navigator.of(context).pushNamed('/not-found');
               return;
             }
-            final date =
-                authorized.resourceId ?? jakartaDate(event.createdAt.toUtc());
+            final date = authorized.resourceId;
+            if (date == null) {
+              Navigator.of(context).pushNamed(AppRoutes.today);
+              return;
+            }
             final route = event.isExpiredDailyList
                 ? AppRoutes.dailyListHistory(date)
                 : AppRoutes.dailyListSelection(date);
@@ -213,11 +169,7 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
       );
     }
     if (decision.path == AppRoutes.accessRevoked) {
-      return AccessRevokedScreen(onSignOut: () => unawaited(_signOut(context)));
-    }
-    if (path.startsWith('/export/')) {
-      final jobId = path.substring('/export/'.length).trim();
-      return ExportJobScreen(jobId: jobId);
+      return AccessRevokedScreen(onSignOut: () => unawaited(_signOut()));
     }
     if (path.startsWith('/daily-lists/')) {
       final routeValue = path.substring('/daily-lists/'.length).trim();
@@ -268,7 +220,6 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
       return AuditScreen(
         repository: runtime.workflowRepository,
         skippedPort: const UnavailableSkippedPapersPort(),
-        restorePort: const UnavailableRestorePaperPort(),
         onOpenPaper: (paper) => Navigator.of(
           context,
         ).pushNamed(AppRoutes.auditSkippedDetail(paper.paperId)),

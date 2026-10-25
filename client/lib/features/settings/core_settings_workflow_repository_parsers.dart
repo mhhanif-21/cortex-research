@@ -150,18 +150,6 @@ extension CoreSettingsWorkflowParsers on CoreSettingsWorkflowRepository {
     );
   }
 
-  Map<String, Object?> _jsonObject(String source, String errorMessage) {
-    try {
-      final decoded = jsonDecode(source);
-      return _map(decoded, errorMessage);
-    } on FormatException {
-      throw SettingsWorkflowFailure(
-        errorMessage,
-        kind: ApiErrorKind.validation,
-      );
-    }
-  }
-
   Map<String, Object?> _map(Object? payload, String errorMessage) {
     try {
       return requireJsonObject(payload);

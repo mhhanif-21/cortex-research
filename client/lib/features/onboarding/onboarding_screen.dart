@@ -15,6 +15,7 @@ class OnboardingScreen extends StatelessWidget {
     required this.controller,
     required this.onAuthenticated,
     this.authRepository,
+    this.allowRegistration = false,
     this.onCreateAccount,
     this.onForgotPassword,
   });
@@ -22,6 +23,7 @@ class OnboardingScreen extends StatelessWidget {
   final OnboardingController controller;
   final VoidCallback onAuthenticated;
   final AuthRepository? authRepository;
+  final bool allowRegistration;
   final VoidCallback? onCreateAccount;
   final VoidCallback? onForgotPassword;
 
@@ -31,6 +33,7 @@ class OnboardingScreen extends StatelessWidget {
       controller: controller,
       onAuthenticated: onAuthenticated,
       authRepository: authRepository,
+      allowRegistration: allowRegistration,
       onCreateAccount: onCreateAccount,
       onForgotPassword: onForgotPassword,
     );

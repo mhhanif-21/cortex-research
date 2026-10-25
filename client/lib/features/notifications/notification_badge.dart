@@ -12,6 +12,14 @@ class NotificationBadgeController extends ChangeNotifier {
 
   final NotificationRepository _repository;
   int _unreadCount = 0;
+  bool _disposed = false;
+
+  /// Mengabaikan hasil pemuatan lencana dari scope akun yang sudah dibuang.
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   int get unreadCount => _unreadCount;
 
@@ -29,7 +37,7 @@ class NotificationBadgeController extends ChangeNotifier {
 
   /// Menyimpan jumlah baru dan memberi tahu pendengar hanya saat nilainya berubah.
   void _updateCount(int count) {
-    if (count == _unreadCount) return;
+    if (_disposed || count == _unreadCount) return;
     _unreadCount = count;
     notifyListeners();
   }

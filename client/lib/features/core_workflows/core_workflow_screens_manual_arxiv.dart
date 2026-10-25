@@ -291,7 +291,7 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
       key: const ValueKey('manual-arxiv-input'),
       label: 'Paper link or arXiv ID',
       controller: _input,
-      hint: 'arxiv.org/abs/2610.04821 or 2610.04821',
+      hint: 'https://arxiv.org/abs/2610.04821 or 2610.04821',
       enabled: !_busy,
       errorText: _stage == AddPaperStage.invalid ? _message : null,
       keyboardType: TextInputType.url,
