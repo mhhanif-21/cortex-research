@@ -10,16 +10,15 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 from uuid import UUID, uuid4
+from persistence.report_admission import ReportQuotaExceeded, ensure_report_capacity, lock_report_account
 
 import asyncpg
 
 from contracts.api.v1.papers import TriageRequest, TriageResult
+from contracts.redaction import redact_sensitive_fields
 from core_service.domain.identifier import parse_uuid
 from core_service.domain.job_queue_enqueue import enqueue_job
 from core_service.domain.report_format_settings import resolve_pipeline_version
-
-
-MANUAL_REPORT_QUOTA_CAPABILITY = "manual-report-generation"
 
 
 def _configured_manual_daily_quota() -> int | None:
@@ -59,6 +58,7 @@ class AsyncpgTriageRepository:
         now: Callable[[], datetime] | None = None,
         manual_daily_quota: int | None = None,
     ) -> None:
+        """Mengikat pool, undo_secret, now, manual_daily_quota untuk operasi AsyncpgTriageRepository."""
         self._pool = pool
         self._secret = undo_secret.encode("utf-8")
         self._now = now or (lambda: datetime.now(timezone.utc))
@@ -73,12 +73,14 @@ class AsyncpgTriageRepository:
         return parse_uuid(value, error_message="triage scope identifiers must be UUIDs")
 
     def _token(self, decision_id: UUID, paper_id: UUID, user_id: UUID, expires_at: datetime) -> str:
+        """Membuat token undo bertanda tangan yang terikat pada keputusan, paper dan pengguna."""
         payload = {"decision_id": str(decision_id), "paper_id": str(paper_id), "user_id": str(user_id), "exp": expires_at.isoformat()}
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         signature = hmac.new(self._secret, encoded, hashlib.sha256).hexdigest()
         return base64.urlsafe_b64encode(encoded + b"." + signature.encode("ascii")).decode("ascii").rstrip("=")
 
     def _verify_token(self, token: str, paper_id: UUID, user_id: UUID) -> UUID:
+        """Memverifikasi tanda tangan, scope dan kedaluwarsa token undo triase."""
         try:
             raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
             encoded, signature = raw.rsplit(b".", 1)
@@ -98,6 +100,7 @@ class AsyncpgTriageRepository:
 
     @staticmethod
     def _score(request: TriageRequest, training_help: bool) -> tuple[int | None, str]:
+        """Memvalidasi skor manual atau menetapkan sumber skor proxy sesuai pengaturan latih."""
         if training_help:
             if request.interest_score is None:
                 raise ValueError("interest_score is required when training_help is enabled")
@@ -111,10 +114,12 @@ class AsyncpgTriageRepository:
         idempotency_key: str, correlation_id: UUID,
     ) -> TriageResult:
         """Menerapkan triage paper secara transaksional beserta token undo."""
+        correlation_id = parse_uuid(str(correlation_id), error_message="correlation_id must be a UUID")
         tenant, user, paper = self._uuid(tenant_id), self._uuid(user_id), self._uuid(paper_id)
         now = self._now()
         async with self._pool.acquire() as conn:
             async with conn.transaction():
+                await lock_report_account(conn, tenant, user)
                 current = await conn.fetchrow(
                     "SELECT id, status, version FROM papers WHERE id=$1 AND tenant_id=$2 AND user_id=$3 FOR UPDATE",
                     paper, tenant, user,
@@ -138,14 +143,10 @@ class AsyncpgTriageRepository:
                 training_help = bool(config.get("training_help", False))
                 action = request.action
                 quota_deferred = False
-                if action == "accept" and self._manual_daily_quota is not None:
-                    used = await conn.fetchval(
-                        """SELECT COALESCE(sum(units),0) FROM quota_usage_log
-                           WHERE tenant_id=$1 AND user_id=$2 AND capability=$3 AND period_start=CURRENT_DATE""",
-                        tenant, user, MANUAL_REPORT_QUOTA_CAPABILITY,
-                    )
-                    # FR-TRG-020: kuota manual habis mengalihkan Terima menjadi Tunda.
-                    if int(used or 0) >= self._manual_daily_quota:
+                if action == "accept":
+                    try:
+                        await ensure_report_capacity(conn, tenant, user, limit=self._manual_daily_quota)
+                    except ReportQuotaExceeded:
                         action = "defer"
                         quota_deferred = True
                 score, source = self._score(request, training_help)
@@ -197,12 +198,6 @@ class AsyncpgTriageRepository:
                         correlation_id=correlation_id,
                         conflict="touch_now",
                     )
-                    if self._manual_daily_quota is not None:
-                        await conn.execute(
-                            """INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units,correlation_id)
-                               VALUES($1,$2,$3,$4,'gemini',CURRENT_DATE,1,$5)""",
-                            uuid4(), tenant, user, MANUAL_REPORT_QUOTA_CAPABILITY, correlation_id,
-                        )
                 if action == "reject":
                     await conn.execute(
                         "INSERT INTO exclusions (id, tenant_id, user_id, paper_id, reason, created_at, updated_at) VALUES ($1,$2,$3,$4,'user_rejected',$5,$5) ON CONFLICT (user_id,paper_id) DO NOTHING",
@@ -234,6 +229,7 @@ class AsyncpgTriageRepository:
 
     async def undo(self, *, tenant_id: str, user_id: str, paper_id: str, undo_token: str, correlation_id: UUID) -> None:
         """Membatalkan triage paper secara transaksional berdasarkan token undo."""
+        correlation_id = parse_uuid(str(correlation_id), error_message="correlation_id must be a UUID")
         tenant, user, paper = self._uuid(tenant_id), self._uuid(user_id), self._uuid(paper_id)
         decision_id = self._verify_token(undo_token, paper, user)
         now = self._now()
@@ -255,4 +251,12 @@ class AsyncpgTriageRepository:
     async def list_audit(self, *, tenant_id: str, user_id: str) -> list[dict[str, object]]:
         """Mendaftar catatan audit triage pengguna dalam 30 hari terakhir."""
         rows = await self._pool.fetch("SELECT id,event_type,entity_type,entity_id,reason,metadata,created_at FROM audit_log WHERE tenant_id=$1 AND user_id=$2 AND created_at >= $3 ORDER BY created_at DESC,id DESC", self._uuid(tenant_id), self._uuid(user_id), self._now() - timedelta(days=30))
-        return [dict(row) for row in rows]
+        result = []
+        for row in rows:
+            entry = dict(row)
+            metadata = entry["metadata"]
+            if isinstance(metadata, str):
+                metadata = json.loads(metadata)
+            entry["metadata"] = redact_sensitive_fields(metadata) if isinstance(metadata, dict) else {}
+            result.append(entry)
+        return result

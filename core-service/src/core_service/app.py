@@ -1,7 +1,8 @@
 """Factory aplikasi FastAPI layanan inti dan komposisi router."""
 
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 import os
+import httpx
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI
@@ -16,6 +17,7 @@ from .middleware.errors import (
     http_exception_handler,
     validation_exception_handler,
     global_exception_handler,
+    report_quota_error_handler,
 )
 from .api import health
 from .infrastructure.supabase_runtime import (
@@ -35,28 +37,32 @@ async def _lifespan(app: FastAPI):
     """Mengikat runtime khusus aplikasi dan menutup pool miliknya saat shutdown."""
 
     mode = app.state.core_runtime_mode
-    with capture_runtime_bindings() as bindings:
-        if mode != "production":
-            bindings.update(legacy_runtime_bindings())
-        pool = await configure_core_runtime_from_environment(
-            mode, app.state.enabled_core_capabilities
-        )
-    app.state.core_runtime_bindings = bindings
-    if pool is not None:
-        bindings["database_pool"] = pool
-    if pool is not None:
-        try:
-            from .infrastructure.daily_schedule_coordinator import reconcile_all_active_schedules
-            await reconcile_all_active_schedules(pool)
-        except Exception as exc:
-            import logging
-            logging.getLogger(__name__).warning("Failed to reconcile daily schedules on startup: %s", exc)
-    try:
-        yield
-    finally:
+    async with AsyncExitStack() as resources:
+        client = None
+        if mode == "production" and "library" in app.state.enabled_core_capabilities:
+            client = await resources.enter_async_context(httpx.AsyncClient(timeout=10.0))
+        with capture_runtime_bindings() as bindings:
+            if mode != "production":
+                bindings.update(legacy_runtime_bindings())
+            kwargs = {"http_client": client} if client is not None else {}
+            pool = await configure_core_runtime_from_environment(
+                mode, app.state.enabled_core_capabilities, **kwargs
+            )
         if pool is not None:
-            await pool.close()
-        app.state.core_runtime_bindings = {}
+            resources.push_async_callback(pool.close)
+            bindings["database_pool"] = pool
+        app.state.core_runtime_bindings = bindings
+        try:
+            if pool is not None:
+                try:
+                    from .infrastructure.daily_schedule_coordinator import reconcile_all_active_schedules
+                    await reconcile_all_active_schedules(pool)
+                except Exception as exc:
+                    import logging
+                    logging.getLogger(__name__).warning("Failed to reconcile daily schedules on startup: %s", exc)
+            yield
+        finally:
+            app.state.core_runtime_bindings = {}
 
 
 def create_app() -> FastAPI:
@@ -81,6 +87,8 @@ def create_app() -> FastAPI:
 
     # Handler exception dipasang agar seluruh error memakai envelope API.
     app.add_exception_handler(ApplicationError, application_error_handler)
+    from persistence.report_admission import ReportQuotaExceeded
+    app.add_exception_handler(ReportQuotaExceeded, report_quota_error_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(Exception, global_exception_handler)

@@ -18,6 +18,7 @@ from contracts.arxiv import (
     resolve_catalog_entry,
     resolve_catalog_key,
 )
+from contracts.arxiv_catalog import resolve_category_metadata
 from core_service.domain.identifier import parse_uuid
 from core_service.domain.job_queue_enqueue import enqueue_job
 from contracts.arxiv_count_scheduling import lock_arxiv_count_scope, sync_arxiv_count_schedule
@@ -109,10 +110,11 @@ class CategoryCatalogMixin:
 
         tenant = parse_uuid(tenant_id, error_message="tenant_id must be a UUID")
         user = parse_uuid(user_id, error_message="user_id must be a UUID")
+        groups, _ = await load_arxiv_catalog()
         entries: list[tuple[str, str, str]] = []
         seen: set[str] = set()
         for value in subcategory_keys:
-            entry = resolve_catalog_entry(value)
+            entry = resolve_catalog_entry(value, groups)
             if entry is None:
                 raise ValueError(f"unknown system subcategory: {value}")
             if entry[0] in seen:
@@ -158,7 +160,7 @@ class CategoryCatalogMixin:
         """Menjalankan migrasi kategori lama tanpa membuka transaksi baru."""
 
         rows = await connection.fetch(
-            """SELECT id, name FROM categories
+            """SELECT id, name, description FROM categories
                WHERE tenant_id=$1 AND user_id=$2 AND archived_at IS NULL
                ORDER BY created_at, id
                FOR UPDATE""",
@@ -170,7 +172,7 @@ class CategoryCatalogMixin:
         for row in rows:
             category_id = UUID(str(row["id"]))
             legacy_name = str(row["name"])
-            entry = resolve_catalog_entry(legacy_name)
+            entry = resolve_category_metadata(legacy_name, row["description"])
             if entry is None:
                 await self._archive_legacy_category(connection, tenant, user, category_id, legacy_name)
                 archived += 1

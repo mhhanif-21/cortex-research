@@ -30,6 +30,7 @@ def _uuid(value: str | UUID) -> UUID:
 
 
 def _generation_config(value: dict[str, Any] | None, *, strict: bool = True) -> dict[str, int]:
+    """Memvalidasi batas minimum dan maksimum laporan pada konfigurasi generasi."""
     if isinstance(value, str):
         value = json.loads(value)
     value = value or {"min_reports": MIN_REPORTS, "max_reports": MAX_REPORTS}
@@ -54,6 +55,7 @@ class AsyncpgConfigurationRepository(CategoryCatalogMixin):
     """Persist goals, categories, ranks, pins and date-bounded plans."""
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgConfigurationRepository."""
         self._pool = pool
 
     async def get_configuration(self, tenant_id: str, user_id: str) -> dict[str, Any]:

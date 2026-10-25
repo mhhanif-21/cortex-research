@@ -53,12 +53,7 @@ def _required_uuid(value: str, setting_name: str) -> UUID:
 
 
 async def _resolve_owner_membership(conn: Any, owner_user_id: UUID) -> tuple[UUID, bool]:
-    """Return one active owner membership or create it when no membership exists.
-
-    Existing guest, revoked, pending, or multiple memberships are deliberately
-    rejected rather than promoted. That prevents this one-time command from
-    changing another tenant relationship.
-    """
+    """Mengambil atau membuat membership owner tunggal dan menolak promosi guest, revoked atau scope ambigu."""
 
     memberships = await conn.fetch(
         """

@@ -27,6 +27,7 @@ DEFAULT_PIPELINE_VERSION = PIPELINE_VERSION_SOURCE_READTHROUGH
 
 
 def _parse_hhmm(value: str, field_name: str) -> time:
+    """Mengubah waktu HH:MM menjadi objek waktu yang tervalidasi."""
     if not isinstance(value, str):
         raise ValueError(f"{field_name} must use HH:MM")
     normalized = value.strip()
@@ -41,6 +42,7 @@ def _parse_hhmm(value: str, field_name: str) -> time:
 
 
 def _format_time(value: Any) -> str:
+    """Memformat waktu database ke representasi HH:MM untuk kontrak API."""
     if isinstance(value, time):
         return value.strftime("%H:%M")
     text = str(value).strip()
@@ -50,6 +52,7 @@ def _format_time(value: Any) -> str:
 
 
 def _json_object(value: Any) -> dict[str, Any] | None:
+    """Mengurai nilai JSON konfigurasi menjadi objek pemetaan."""
     if value is None:
         return None
     if isinstance(value, str):
@@ -96,6 +99,7 @@ def _with_default_pipeline_version(
 
 
 def _default_settings() -> UserSettings:
+    """Membangun pengaturan awal pengguna berdasarkan nilai default kontrak."""
     return UserSettings(
         timezone=DEFAULT_TIMEZONE,
         fetch_time=DEFAULT_FETCH_TIME,
@@ -113,6 +117,7 @@ def _default_settings() -> UserSettings:
 
 
 def _settings_from_row(row: Any) -> UserSettings:
+    """Memetakan baris pengaturan PostgreSQL ke model respons pengguna."""
     return UserSettings(
         timezone=str(row["timezone"]),
         fetch_time=_format_time(row["fetch_time"]),
@@ -138,6 +143,7 @@ class AsyncpgSettingsRepository(SettingsRepository):
     """
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgSettingsRepository."""
         self._pool = pool
 
     async def get_settings(self, tenant_id: str, user_id: str) -> UserSettings:

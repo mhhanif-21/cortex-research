@@ -29,13 +29,7 @@ class TokenVerifier(ABC):
         """Memvalidasi token dan mengembalikan subject pengguna terverifikasi."""
 
 class SupabaseTokenVerifier(TokenVerifier):
-    """Verify Supabase access tokens with one explicitly selected algorithm.
-
-    Production uses the project's HTTPS JWKS endpoint and accepts ES256 only.
-    A symmetric secret remains available for local/test runtimes that still
-    issue legacy HS256 fixtures.  The two modes are mutually exclusive so an
-    attacker cannot downgrade an asymmetric token to a shared-secret path.
-    """
+    """Memverifikasi JWT Supabase dengan ES256/JWKS HTTPS atau HS256 lokal yang dipilih secara eksklusif."""
 
     def __init__(
         self,
@@ -46,6 +40,7 @@ class SupabaseTokenVerifier(TokenVerifier):
         require_exp: bool = False,
         jwks_client: Optional[Any] = None,
     ):
+        """Mengikat jwt_secret, jwks_url, audience, issuer, require_exp, jwks_client untuk operasi SupabaseTokenVerifier."""
         has_secret = bool(jwt_secret and jwt_secret.strip())
         has_jwks = bool(jwks_url and jwks_url.strip())
         if has_secret == has_jwks:

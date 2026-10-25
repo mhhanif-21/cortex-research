@@ -6,6 +6,8 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
+from persistence.report_admission import REPORT_JOB_TYPES, lock_report_account, reserve_report_job
+
 ConflictMode = Literal["nothing", "reschedule", "touch", "touch_now"]
 ReturningMode = Literal["none", "job_id", "status"]
 
@@ -74,13 +76,29 @@ async def enqueue_job(
 ) -> Any:
     """Menulis job idempoten melalui executor asyncpg dengan mode eksplisit."""
 
+    job_id = job_id or uuid4()
+    if job_type in REPORT_JOB_TYPES:
+        if not executor.is_in_transaction():
+            raise RuntimeError("report enqueue requires a transaction")
+        await lock_report_account(executor, tenant_id, user_id)
+        existing = await executor.fetchrow(
+            """SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2
+               AND job_type=$3 AND business_key=$4
+               AND (idempotency_key=$5 OR status IN ('queued','running','retryable'))
+               ORDER BY (idempotency_key=$5) DESC,created_at DESC LIMIT 1""",
+            tenant_id,user_id,job_type,business_key,idempotency_key,
+        )
+        if existing is not None:
+            return existing if returning != "none" else None
+        await reserve_report_job(executor, tenant=tenant_id, user=user_id, job_id=job_id)
+
     sql = build_enqueue_sql(
         conflict=conflict,
         update_priority=update_priority,
         returning=returning,
     )
     args = (
-        job_id or uuid4(),
+        job_id,
         tenant_id,
         user_id,
         job_type,

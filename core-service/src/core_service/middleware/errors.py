@@ -7,6 +7,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from typing import Any, Dict, Optional
 
 from contracts.errors import ErrorCode
+from contracts.redaction import redact_sensitive_fields
+from persistence.report_admission import ReportQuotaExceeded
 
 from .context import request_context_var
 
@@ -15,6 +17,7 @@ class ApplicationError(Exception):
     """Error aplikasi dengan kode dari enum bersama dan status HTTP eksplisit."""
 
     def __init__(self, code: ErrorCode | str, message: str, status_code: int = 400, details: Optional[Dict[str, Any]] = None):
+        """Menetapkan pesan dan metadata kegagalan ApplicationError dari parameter konstruktor."""
         self.code = code.value if isinstance(code, ErrorCode) else code
         self.message = message
         self.status_code = status_code
@@ -40,7 +43,7 @@ class ApiErrorMapper:
                     "code": error_code.value if isinstance(error_code, ErrorCode) else error_code,
                     "message": message,
                     "correlation_id": correlation_id,
-                    "details": details or {}
+                    "details": redact_sensitive_fields(details or {})
                 }
             }
         )
@@ -54,6 +57,11 @@ async def application_error_handler(request: Request, exc: ApplicationError):
         status_code=exc.status_code,
         details=exc.details
     )
+
+
+async def report_quota_error_handler(request: Request, exc: ReportQuotaExceeded):
+    """Mengembalikan penolakan kuota laporan tanpa membocorkan state internal."""
+    return ApiErrorMapper.to_response(ErrorCode.QUOTA_EXHAUSTED, str(exc), 429)
 
 
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):

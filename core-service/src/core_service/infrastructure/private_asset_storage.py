@@ -18,7 +18,11 @@ _BUCKET = re.compile(r"^[a-z0-9][a-z0-9-]{2,62}$")
 class SupabasePrivateAssetGateway:
     """Issue short-lived reads and delete reconciled keys with service credentials."""
 
-    def __init__(self, *, base_url: str, service_key: str, bucket: str, expiry_seconds: int = 120) -> None:
+    def __init__(
+        self, *, base_url: str, service_key: str, bucket: str,
+        expiry_seconds: int = 120, client: httpx.AsyncClient | None = None,
+    ) -> None:
+        """Mengikat konfigurasi immutable dan client milik lifespan atau pemilik adapter."""
         if (
             not base_url.startswith("https://")
             or not service_key.strip()
@@ -30,9 +34,11 @@ class SupabasePrivateAssetGateway:
         self._service_key = service_key
         self._bucket = bucket
         self._expiry_seconds = expiry_seconds
+        self._owns_client = client is None
+        self._client = client if client is not None else httpx.AsyncClient(timeout=10.0)
 
     @classmethod
-    def from_environment(cls) -> "SupabasePrivateAssetGateway":
+    def from_environment(cls, *, client: httpx.AsyncClient | None = None) -> "SupabasePrivateAssetGateway":
         """Fail closed when a production asset endpoint lacks a signing boundary."""
 
         raw_expiry = os.getenv("SUPABASE_REPORT_ASSET_URL_TTL_SECONDS", "120")
@@ -45,19 +51,25 @@ class SupabasePrivateAssetGateway:
             service_key=os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip(),
             bucket=os.getenv("SUPABASE_REPORT_ASSET_BUCKET", "private-report-assets").strip(),
             expiry_seconds=expiry,
+            client=client,
         )
 
+    async def aclose(self) -> None:
+        """Menutup client yang dibuat adapter; client injeksi tetap dimiliki lifespan pemanggil."""
+        if self._owns_client:
+            await self._client.aclose()
+
     def _headers(self) -> dict[str, str]:
+        """Membangun header autentikasi layanan privat tanpa membagikannya antarpermintaan."""
         return {"Authorization": f"Bearer {self._service_key}", "apikey": self._service_key}
 
     async def signed_read_url(self, object_key: str) -> str:
         """Create a bounded Storage link without leaking the service credential."""
 
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.post(
-                f"{self._base_url}/storage/v1/object/sign/{self._bucket}/{object_key}",
-                headers=self._headers(), json={"expiresIn": self._expiry_seconds},
-            )
+        response = await self._client.post(
+            f"{self._base_url}/storage/v1/object/sign/{self._bucket}/{object_key}",
+            headers=self._headers(), json={"expiresIn": self._expiry_seconds},
+        )
         if response.status_code != 200:
             raise PrivateAssetStorageConfigurationError("private asset signing did not succeed")
         value = response.json().get("signedURL")
@@ -71,11 +83,10 @@ class SupabasePrivateAssetGateway:
 
         if not object_keys:
             return
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.request(
-                "DELETE", f"{self._base_url}/storage/v1/object/{self._bucket}",
-                headers=self._headers(), json={"prefixes": list(object_keys)},
-            )
+        response = await self._client.request(
+            "DELETE", f"{self._base_url}/storage/v1/object/{self._bucket}",
+            headers=self._headers(), json={"prefixes": list(object_keys)},
+        )
         if response.status_code not in {200, 204}:
             raise PrivateAssetStorageConfigurationError("private asset deletion did not succeed")
 

@@ -1,0 +1,155 @@
+"""Pembacaan ringkasan laporan dan paginasi global berdasarkan urutan terpilih."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime
+from uuid import UUID
+
+from contracts.api.v1.report_pipeline import ReportListItem, ReportPage, ReportSort
+from contracts.report_formats import SUPPORTED_PIPELINE_VERSIONS
+from core_service.domain.json_lists import string_list
+from core_service.domain.report_cursor import decode_report_cursor, encode_report_cursor
+from core_service.domain.report_pipeline_helpers import report_summary
+
+
+class ReportLibraryReadMixin:
+    """Menyajikan daftar ringan sambil mempertahankan pencarian isi di PostgreSQL."""
+
+    async def list_reports(
+        self, *, tenant_id: str, user_id: str, cursor: str | None, page_size: int,
+        keyword: str | None = None, contribution_type: str | None = None, min_rating: int | None = None,
+        category: str | None = None, relevance_tag: str | None = None, status: str | None = None,
+        generated_from: datetime | None = None,
+        generated_to: datetime | None = None,
+        pipeline_version: str | None = None,
+        sort: ReportSort = "newest",
+    ) -> ReportPage:
+        """Mendaftar laporan pengguna dengan filter dan paginasi."""
+        context = hashlib.sha256(json.dumps({
+            "tenant": tenant_id, "user": user_id, "keyword": keyword,
+            "contribution_type": contribution_type, "min_rating": min_rating,
+            "category": category, "relevance_tag": relevance_tag, "status": status,
+            "generated_from": generated_from.isoformat() if generated_from else None,
+            "generated_to": generated_to.isoformat() if generated_to else None,
+            "pipeline_version": pipeline_version,
+        }, sort_keys=True).encode()).hexdigest()
+        cursor_value = decode_report_cursor(cursor, sort=sort, context=context)
+        tenant_uuid = UUID(tenant_id)
+        user_uuid = UUID(user_id)
+        report_status = status or "report_ready"
+
+        query = """
+            SELECT r.id, r.paper_id, r.status, r.pipeline_version, LEFT(r.content_markdown, 1024) AS summary_source,
+                   r.generated_at, r.version,
+                   p.title, COALESCE(p.authors, '[]'::jsonb) AS authors,
+                   COALESCE((
+                       SELECT array_agg(ct.tag_code ORDER BY ct.tag_code)
+                       FROM report_contribution_tags ct
+                       WHERE ct.report_id = r.id AND ct.dimension = 'category'
+                   ), ARRAY[]::text[]) AS categories,
+                   COALESCE((
+                       SELECT array_agg(ct.tag_code ORDER BY ct.tag_code)
+                       FROM report_contribution_tags ct
+                       WHERE ct.report_id = r.id AND ct.dimension = 'relevance'
+                   ), ARRAY[]::text[]) AS relevance_tags,
+                   COALESCE((
+                       SELECT array_agg(ct.tag_code ORDER BY ct.tag_code)
+                       FROM report_contribution_tags ct
+                       WHERE ct.report_id = r.id AND ct.dimension = 'contribution_type'
+                   ), ARRAY[]::text[]) AS contribution_types,
+                   (SELECT rt.score FROM ratings rt WHERE rt.report_id = r.id AND rt.tenant_id = $1 AND rt.user_id = $2) AS rating,
+                   COALESCE(
+                       array_agg(rs.id ORDER BY rs.created_at)
+                       FILTER (WHERE rs.id IS NOT NULL),
+                       ARRAY[]::uuid[]
+                   ) AS signal_refs
+            FROM reports r
+            JOIN papers p ON p.id = r.paper_id AND p.tenant_id = r.tenant_id AND p.user_id = r.user_id
+            JOIN report_pipeline_artifacts a ON a.report_id = r.id
+            LEFT JOIN report_signals rs ON rs.report_id = r.id
+            WHERE r.tenant_id = $1 AND r.user_id = $2
+              AND r.deleted_at IS NULL
+              AND r.status = $3
+              AND r.pipeline_version = ANY($4::text[])
+              AND r.content_markdown IS NOT NULL
+        """
+        args: list[object] = [
+            tenant_uuid, user_uuid, report_status, list(SUPPORTED_PIPELINE_VERSIONS)
+        ]
+        if keyword:
+            # Kata kunci menjangkau judul paper maupun isi laporan yang sudah tersimpan.
+            query += f" AND (p.title ILIKE ${len(args)+1} OR r.content_markdown ILIKE ${len(args)+1})\n"
+            args.append(f"%{keyword.strip()}%")
+        if contribution_type:
+            query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='contribution_type' AND ct.tag_code=${len(args)+1})\n"
+            args.append(contribution_type)
+        if category:
+            query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='category' AND ct.tag_code=${len(args)+1})\n"
+            args.append(category)
+        if relevance_tag:
+            query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='relevance' AND ct.tag_code=${len(args)+1})\n"
+            args.append(relevance_tag)
+        if pipeline_version:
+            query += f" AND r.pipeline_version=${len(args)+1}\n"
+            args.append(pipeline_version)
+        if min_rating is not None:
+            query += f" AND EXISTS (SELECT 1 FROM ratings rt WHERE rt.report_id=r.id AND rt.user_id=$2 AND rt.score >= ${len(args)+1})\n"
+            args.append(min_rating)
+        if generated_from is not None:
+            query += f" AND r.generated_at >= ${len(args)+1}\n"
+            args.append(generated_from)
+        if generated_to is not None:
+            query += f" AND r.generated_at <= ${len(args)+1}\n"
+            args.append(generated_to)
+        rating_key = "COALESCE((SELECT rt.score FROM ratings rt WHERE rt.report_id=r.id AND rt.tenant_id=$1 AND rt.user_id=$2), 0)"
+        ascending = sort == "oldest"
+        direction = "ASC" if ascending else "DESC"
+        keys = "r.generated_at, r.id"
+        order = f"r.generated_at {direction}, r.id {direction}"
+        position = list(cursor_value[:2]) if cursor_value else []
+        if sort == "highest_rated":
+            keys = f"{rating_key}, r.generated_at, r.id"
+            order = f"rating DESC NULLS LAST, {order}"
+            position = [cursor_value[2], *position] if cursor_value else []
+        if cursor_value is not None:
+            placeholders = ", ".join(f"${len(args)+i+1}" for i in range(len(position)))
+            query += f" AND ({keys}) {'>' if ascending else '<'} ({placeholders})\n"
+            args.extend(position)
+        query += f" GROUP BY r.id, p.id ORDER BY {order} LIMIT ${len(args)+1}"
+        args.append(page_size + 1)
+
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(query, *args)
+
+        has_more = len(rows) > page_size
+        selected = rows[:page_size]
+        items = [
+            ReportListItem(
+                id=row["id"],
+                paper_id=row["paper_id"],
+                status=str(row["status"]),
+                pipeline_version=str(row["pipeline_version"]),
+                summary=report_summary(row["summary_source"]),
+                signal_refs=list(row["signal_refs"] or []),
+                title=str(row["title"]),
+                authors=string_list(row["authors"]),
+                categories=string_list(row["categories"]),
+                relevance_tags=string_list(row["relevance_tags"]),
+                contribution_types=string_list(row["contribution_types"]),
+                rating=int(row["rating"]) if row["rating"] is not None else None,
+                generated_at=row["generated_at"],
+                version=row["version"] or 1,
+            )
+            for row in selected
+        ]
+        next_cursor = None
+        if has_more and selected:
+            last = selected[-1]
+            next_cursor = encode_report_cursor(
+                last["generated_at"], last["id"], sort=sort,
+                rating=last["rating"] or 0, context=context,
+            )
+        return ReportPage(items=items, next_cursor=next_cursor)
+

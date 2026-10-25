@@ -66,6 +66,7 @@ async def list_triage_audit(
         raise ApplicationError(code=ErrorCode.UNAVAILABLE, message="Triage audit is not configured", status_code=503)
     rows = await repository.list_audit(tenant_id=scope.tenant_id, user_id=ctx.principal.user_id)
     def _safe_metadata(val: Any) -> dict[str, Any]:
+        """Mengurai metadata audit menjadi objek JSON dan mengabaikan bentuk yang tidak didukung."""
         if isinstance(val, dict):
             return val
         if isinstance(val, str):

@@ -1,7 +1,7 @@
 """Inventaris objek milik Cortex untuk migrasi dan verifikasi isolasi database."""
 
 SCHEMA = "cortex"
-HEAD = "b9cortexnamespace01"
+HEAD = "c10reportadmission01"
 TABLES = (
     "profiles", "memberships", "invitations", "user_settings", "categories",
     "research_goals", "topic_slots", "topic_plans", "topic_plan_items",
@@ -25,3 +25,5 @@ FUNCTIONS = (
     "set_daily_list_publication_window()", "preserve_successful_report_timestamp()",
 )
 ROLES = ("cortex_api", "cortex_worker")
+PRE_ADMISSION_TABLES = TABLES
+TABLES = TABLES + ("report_admissions",)

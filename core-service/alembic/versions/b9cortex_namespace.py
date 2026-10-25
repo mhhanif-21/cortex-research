@@ -1,7 +1,7 @@
 """Mengisolasi objek Cortex beserta role layanan tanpa mengubah identitas atau data."""
 
 from alembic import op
-from persistence.cortex_namespace import ENUMS, FUNCTIONS, ROLES, TABLES
+from persistence.cortex_namespace import ENUMS, FUNCTIONS, ROLES, PRE_ADMISSION_TABLES as TABLES
 
 revision = "b9cortexnamespace01"
 down_revision = "b8fase2runtime01"

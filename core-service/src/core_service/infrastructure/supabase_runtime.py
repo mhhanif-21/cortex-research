@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import asyncpg
+import httpx
 
 from contracts.auth import MembershipStatus, Principal, Role, TenantScope
 from contracts.runtime_guard import (
@@ -64,6 +65,7 @@ class AsyncpgMembershipRepository(MembershipRepository):
     """Resolve only active memberships for a verified Supabase subject."""
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgMembershipRepository."""
         self._pool = pool
 
     async def get_principal(self, user_id: str) -> Principal | None:
@@ -96,6 +98,7 @@ class AsyncpgMembershipRepository(MembershipRepository):
 
 
 def _required_setting(name: str) -> str:
+    """Membaca konfigurasi wajib dan menolak nilai environment yang kosong."""
     value = os.getenv(name, "").strip()
     if not value or value.lower().startswith("replace-with"):
         raise RuntimeConfigurationError(f"{name} must be configured for database runtime")
@@ -103,6 +106,7 @@ def _required_setting(name: str) -> str:
 
 
 def _runtime_mode() -> str:
+    """Menentukan mode runtime yang tervalidasi dari konfigurasi environment."""
     mode = os.getenv("CORE_RUNTIME_MODE", "local").strip().lower()
     if mode not in {"local", "production", "test"}:
         raise RuntimeConfigurationError("CORE_RUNTIME_MODE must be local, test, or production")
@@ -124,12 +128,7 @@ def validate_core_runtime_configuration(
     runtime_mode: str | None = None,
     capabilities: frozenset[str] | None = None,
 ) -> None:
-    """Reject non-production Core adapter selection before startup opens resources.
-
-    ``CORE_REPOSITORY_BINDING`` is an adapter identifier, never a connection
-    string or credential. Later repository tasks will bind the concrete
-    Supabase/PostgreSQL adapters behind this fail-closed boundary.
-    """
+    """Menolak binding repository nonproduksi sebelum startup Core membuka pool dan layanan privat."""
 
     mode = runtime_mode or _runtime_mode()
     try:
@@ -179,14 +178,9 @@ def validate_core_runtime_configuration(
 async def configure_core_runtime_from_environment(
     runtime_mode: str | None = None,
     capabilities: frozenset[str] | None = None,
+    *, http_client: httpx.AsyncClient | None = None,
 ) -> asyncpg.Pool | None:
-    """Bind Core auth and report persistence when DATABASE_URL is configured.
-
-    A test that injects auth dependencies owns its in-process composition and
-    is left untouched. A real database runtime always requires a JWT secret;
-    production additionally requires the Supabase project URL and verifies
-    token expiry.
-    """
+    """Mengikat autentikasi dan repository PostgreSQL sesuai mode runtime tanpa mengganti injeksi test yang eksplisit."""
 
     mode = runtime_mode or _runtime_mode()
     capabilities = capabilities if capabilities is not None else enabled_core_capabilities()
@@ -233,55 +227,64 @@ async def configure_core_runtime_from_environment(
         max_size=3,
         server_settings=CORE_DATABASE_SERVER_SETTINGS,
     )
-    if "papers" in capabilities:
-        set_paper_read_repo(AsyncpgPaperRepository(pool))
-        set_dashboard_repo(AsyncpgDashboardRepository(pool))
-        set_daily_list_generation_repo(AsyncpgDailyListGenerationRepository(pool))
-    if "triage" in capabilities:
-        triage_repository = AsyncpgTriageRepository(pool, _required_setting("UNDO_SECRET_KEY"))
-        set_triage_service(PersistentTriageService(triage_repository, uuid4))
-    if "library" in capabilities:
-        asset_gateway = SupabasePrivateAssetGateway.from_environment() if mode == "production" else None
-        set_report_pipeline_repo(AsyncpgReportPipelineRepository(pool, asset_gateway=asset_gateway))
-        set_notification_repo(AsyncpgNotificationRepository(pool))
-    if "settings" in capabilities:
-        set_settings_repo(AsyncpgSettingsRepository(pool))
-        set_configuration_repo(AsyncpgConfigurationRepository(pool))
-    if "model-routes" in capabilities:
-        set_model_route_repo(AsyncpgModelRouteRepository(pool))
-    if "personalization-models" in capabilities:
-        from core_service.infrastructure.onnx_model_runtime import (
-            AsyncpgModelArtifactRepository,
-            PersonalizationModelService,
-            SupabasePrivateModelStorage,
-            set_personalization_model_service,
-        )
+    asset_gateway = None
+    try:
+        if "papers" in capabilities:
+            set_paper_read_repo(AsyncpgPaperRepository(pool))
+            set_dashboard_repo(AsyncpgDashboardRepository(pool))
+            set_daily_list_generation_repo(AsyncpgDailyListGenerationRepository(pool))
+        if "triage" in capabilities:
+            triage_repository = AsyncpgTriageRepository(pool, _required_setting("UNDO_SECRET_KEY"))
+            set_triage_service(PersistentTriageService(triage_repository, uuid4))
+        if "library" in capabilities:
+            asset_gateway = SupabasePrivateAssetGateway.from_environment(client=http_client) if mode == "production" else None
+            set_report_pipeline_repo(AsyncpgReportPipelineRepository(pool, asset_gateway=asset_gateway))
+            set_notification_repo(AsyncpgNotificationRepository(pool))
+        if "settings" in capabilities:
+            set_settings_repo(AsyncpgSettingsRepository(pool))
+            set_configuration_repo(AsyncpgConfigurationRepository(pool))
+        if "model-routes" in capabilities:
+            set_model_route_repo(AsyncpgModelRouteRepository(pool))
+        if "personalization-models" in capabilities:
+            from core_service.infrastructure.onnx_model_runtime import (
+                AsyncpgModelArtifactRepository,
+                PersonalizationModelService,
+                SupabasePrivateModelStorage,
+                set_personalization_model_service,
+            )
 
-        if mode != "production":
-            raise RuntimeConfigurationError("personalization models require production private Storage configuration")
-        set_personalization_model_service(
-            PersonalizationModelService(AsyncpgModelArtifactRepository(pool), SupabasePrivateModelStorage.from_environment())
+            if mode != "production":
+                raise RuntimeConfigurationError("personalization models require production private Storage configuration")
+            set_personalization_model_service(
+                PersonalizationModelService(AsyncpgModelArtifactRepository(pool), SupabasePrivateModelStorage.from_environment())
+            )
+        if "manual-arxiv" in capabilities:
+            raw_limit = os.getenv("MANUAL_REPORT_DAILY_QUOTA", "").strip()
+            if not raw_limit:
+                raise RuntimeConfigurationError("MANUAL_REPORT_DAILY_QUOTA is required for manual-arxiv")
+            try:
+                daily_limit = int(raw_limit)
+                repository = AsyncpgManualArxivRepository(pool, daily_limit)
+            except ValueError as exc:
+                raise RuntimeConfigurationError("MANUAL_REPORT_DAILY_QUOTA must be an integer from 1 to 100") from exc
+            set_manual_arxiv_service(ManualArxivService(repository, ArxivLiveMetadataAdapter()))
+        if "custom-search" in capabilities:
+            from core_service.infrastructure.custom_search_runtime import AsyncpgCustomSearchRepository, CustomSearchService
+            from core_service.api.custom_search import set_custom_search_service
+            set_custom_search_service(
+                CustomSearchService(AsyncpgCustomSearchRepository(pool), ArxivLiveMetadataAdapter())
+            )
+        set_auth_deps(
+            token_verifier,
+            AsyncpgMembershipRepository(pool),
         )
-    if "manual-arxiv" in capabilities:
-        raw_limit = os.getenv("MANUAL_REPORT_DAILY_QUOTA", "").strip()
-        if not raw_limit:
-            raise RuntimeConfigurationError("MANUAL_REPORT_DAILY_QUOTA is required for manual-arxiv")
+    except BaseException:
         try:
-            daily_limit = int(raw_limit)
-            repository = AsyncpgManualArxivRepository(pool, daily_limit)
-        except ValueError as exc:
-            raise RuntimeConfigurationError("MANUAL_REPORT_DAILY_QUOTA must be an integer from 1 to 100") from exc
-        set_manual_arxiv_service(ManualArxivService(repository, ArxivLiveMetadataAdapter()))
-    if "custom-search" in capabilities:
-        from core_service.infrastructure.custom_search_runtime import AsyncpgCustomSearchRepository, CustomSearchService
-        from core_service.api.custom_search import set_custom_search_service
-        set_custom_search_service(
-            CustomSearchService(AsyncpgCustomSearchRepository(pool), ArxivLiveMetadataAdapter())
-        )
-    set_auth_deps(
-        token_verifier,
-        AsyncpgMembershipRepository(pool),
-    )
+            if asset_gateway is not None:
+                await asset_gateway.aclose()
+        finally:
+            await pool.close()
+        raise
     return pool
 
 

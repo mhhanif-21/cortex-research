@@ -1,9 +1,4 @@
-"""Koordinator jadwal harian durable dan sadar zona waktu pada tabel job_queue.
-
-Modul ini menghitung jadwal berikutnya dari user_settings (timezone, fetch_time,
-reminder_time) lalu mempersistensinya sebagai job queued via repository enqueue
-kanonik. Perhitungan jadwal berasal dari contracts.daily_scheduling.
-"""
+"""Koordinator jadwal harian durable dan sadar zona waktu pada tabel job_queue."""
 
 from __future__ import annotations
 
@@ -29,11 +24,7 @@ async def sync_user_schedules(
     *,
     now_utc: datetime | None = None,
 ) -> list[UUID]:
-    """Memastikan jadwal harian mendatang ada di job_queue untuk pengguna ini.
-
-    Memakai ON CONFLICT berparameter untuk memperbarui next_attempt_at selama
-    job masih berstatus queued.
-    """
+    """Memastikan jadwal harian mendatang ada di job_queue untuk pengguna ini."""
 
     row = await conn.fetchrow(
         """
@@ -159,11 +150,7 @@ async def sync_user_schedules(
 
 
 async def reconcile_all_active_schedules(pool: Any, *, batch_size: int = 100) -> int:
-    """Memindai membership aktif dan menyemai jadwal harian secara terpaginasi.
-
-    Setiap batch dibatasi `batch_size` baris dan iterasi berlanjut hingga seluruh
-    pengguna terproses, sehingga pemindaian tidak pernah memuat tabel penuh.
-    """
+    """Memindai membership aktif dan menyemai jadwal harian secara terpaginasi."""
 
     count = 0
     async with pool.acquire() as conn:

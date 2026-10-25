@@ -7,16 +7,11 @@ from datetime import date, datetime, timezone
 from typing import List, Optional
 
 from tests.support_arxiv_adapter import ArxivAdapter, ArxivMetadata
-from tests.support_audit import AuditEvent, AuditRepository
-from tests.support_category import Category
-from tests.support_category_repository import CategoryRepository
 from core_service.domain.exclusion_repository import ExclusionRepository
 from core_service.domain.job_repository import JobRepository
-from tests.support_library import LibraryFilter, ReportLibraryRepository, ReportSummary
 from core_service.domain.paper import Paper, PaperStatus
 from core_service.domain.paper_repository import PaperRepository
 from core_service.domain.quota_service import QuotaService
-from tests.support_research_goal import ResearchGoal, ResearchGoalRepository
 from core_service.domain.sync_resolver import SyncResolver
 from contracts.api.v1.jobs import Job
 from contracts.api.v1.papers import DailyList, PaperPage
@@ -169,117 +164,3 @@ class MockJobRepository(JobRepository):
         if job_id in self._jobs and tenant_id == "t1":
             return self._jobs[job_id]
         return None
-
-
-class MockAuditRepository(AuditRepository):
-    """Repositori audit in-memory untuk memverifikasi redaksi metadata."""
-
-    def __init__(self):
-        self.events = []
-
-    def save(self, event: AuditEvent) -> None:
-        self.events.append(event)
-
-
-class MockCategoryRepository(CategoryRepository):
-    """Repositori kategori in-memory untuk pengujian domain kategori."""
-
-    def __init__(self):
-        self.categories = {}
-
-    def save(self, category: Category) -> None:
-        self.categories[(category.tenant_id, category.user_id, category.id)] = category
-
-    def get(self, tenant_id: str, user_id: str, category_id: str) -> Optional[Category]:
-        return self.categories.get((tenant_id, user_id, category_id))
-
-    def get_by_name(self, tenant_id: str, user_id: str, name: str) -> Optional[Category]:
-        for cat in self.categories.values():
-            if cat.tenant_id == tenant_id and cat.user_id == user_id and cat.name.lower() == name.lower() and not cat.is_archived():
-                return cat
-        return None
-
-    def get_all_active(self, tenant_id: str, user_id: str) -> List[Category]:
-        active = []
-        for cat in self.categories.values():
-            if cat.tenant_id == tenant_id and cat.user_id == user_id and not cat.is_archived():
-                active.append(cat)
-        return active
-
-    def get_active_unlocked(self, tenant_id: str, user_id: str) -> List[Category]:
-        unlocked = []
-        for cat in self.categories.values():
-            if cat.tenant_id == tenant_id and cat.user_id == user_id and not cat.is_archived() and not cat.is_locked:
-                unlocked.append(cat)
-        return unlocked
-
-
-class MockResearchGoalRepository(ResearchGoalRepository):
-    """Repositori research goal in-memory untuk pengujian versi goal."""
-
-    def __init__(self):
-        self.goals = {}
-
-    def save(self, goal: ResearchGoal) -> None:
-        self.goals[goal.id] = goal
-
-    def get_active(self, tenant_id: str, user_id: str) -> Optional[ResearchGoal]:
-        for goal in self.goals.values():
-            if goal.tenant_id == tenant_id and goal.user_id == user_id and goal.is_active():
-                return goal
-        return None
-
-
-class MockReportLibraryRepository(ReportLibraryRepository):
-    """Repositori pustaka laporan in-memory untuk pengujian filter dan rating."""
-
-    def __init__(self):
-        self.reports = {}
-
-    def save(self, report: ReportSummary) -> None:
-        self.reports[report.id] = report
-
-    def search(self, tenant_id: str, user_id: str, filters: LibraryFilter) -> List[ReportSummary]:
-        results = []
-        for report in self.reports.values():
-            if report.tenant_id != tenant_id or report.user_id != user_id:
-                continue
-            if report.deleted_at is not None:
-                continue
-
-            if filters.category and filters.category not in report.categories:
-                continue
-            if filters.tag and filters.tag not in report.tags:
-                continue
-            if filters.contribution_type and filters.contribution_type not in report.contribution_types:
-                continue
-            if filters.date_from and report.generated_at < filters.date_from:
-                continue
-            if filters.date_to and report.generated_at > filters.date_to:
-                continue
-            if filters.min_rating is not None and (report.rating is None or report.rating < filters.min_rating):
-                continue
-
-            if filters.keyword:
-                kw = filters.keyword.lower()
-                if kw not in report.title.lower() and kw not in report.content_markdown.lower():
-                    continue
-
-            results.append(report)
-
-        return results
-
-    def rate_report(self, tenant_id: str, user_id: str, report_id: str, score: int) -> None:
-        if report_id in self.reports:
-            report = self.reports[report_id]
-            if report.tenant_id == tenant_id and report.user_id == user_id and report.deleted_at is None:
-                report.rating = score
-
-    def delete_report(self, tenant_id: str, user_id: str, report_id: str) -> bool:
-        if report_id in self.reports:
-            report = self.reports[report_id]
-            if report.tenant_id == tenant_id and report.user_id == user_id:
-                if report.deleted_at is None:
-                    report.deleted_at = datetime.now()
-                return True
-        return False

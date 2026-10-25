@@ -20,7 +20,7 @@ from core_service.domain.report_pipeline_base import (
     ReportPipelineNotFoundError,
     ReportPipelineRepository,
 )
-from core_service.domain.report_pipeline_helpers import report_title
+from core_service.domain.report_pipeline_helpers import report_title, report_summary
 
 
 class InMemoryReportPipelineRepository(ReportPipelineRepository):
@@ -157,8 +157,9 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
         category: str | None = None, relevance_tag: str | None = None, status: str | None = None,
         generated_from: datetime | None = None, generated_to: datetime | None = None,
         pipeline_version: str | None = None,
+        sort: str = "newest",
     ) -> ReportPage:
-        cursor_value = decode_report_cursor(cursor)
+        cursor_value = decode_report_cursor(cursor, sort=sort)
         report_status = status or "report_ready"
         reports = [
             report
@@ -210,13 +211,16 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
             reports = [report for report in reports if report.generated_at >= generated_from]
         if generated_to is not None:
             reports = [report for report in reports if report.generated_at <= generated_to]
-        reports.sort(key=lambda item: (item.generated_at, item.report_id), reverse=True)
+        def position(report):
+            """Menyusun kunci urutan sesuai kontrak keyset produksi."""
+            base = (report.generated_at, report.report_id)
+            return (int(metadata_of(report).get("rating") or 0), *base) if sort == "highest_rated" else base
+
+        reports.sort(key=position, reverse=sort != "oldest")
         if cursor_value is not None:
-            reports = [
-                report
-                for report in reports
-                if (report.generated_at, report.report_id) < cursor_value
-            ]
+            boundary = (cursor_value[2], *cursor_value[:2]) if sort == "highest_rated" else cursor_value[:2]
+            reports = [report for report in reports if
+                       (position(report) > boundary if sort == "oldest" else position(report) < boundary)]
 
         has_more = len(reports) > page_size
         selected = reports[:page_size]
@@ -226,7 +230,7 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
                 paper_id=report.paper_id,
                 status=str(metadata_of(report).get("status", "report_ready")),
                 pipeline_version=report.pipeline_version,
-                content_markdown=report.markdown_content,
+                summary=report_summary(report.markdown_content),
                 title=str(metadata_of(report).get("title") or report_title(report.markdown_content)),
                 authors=list(metadata_of(report).get("authors", [])),
                 categories=list(metadata_of(report).get("categories", [])),
@@ -245,7 +249,7 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
         next_cursor = None
         if has_more and selected:
             last = selected[-1]
-            next_cursor = encode_report_cursor(last.generated_at, last.report_id)
+            next_cursor = encode_report_cursor(last.generated_at, last.report_id, sort=sort, rating=int(metadata_of(last).get("rating") or 0))
         return ReportPage(items=items, next_cursor=next_cursor)
 
     def publish_for_test(

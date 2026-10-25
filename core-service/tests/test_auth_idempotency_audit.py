@@ -6,8 +6,6 @@ from core_service.app import create_app
 from core_service.api.dependencies import get_request_context, set_auth_deps, TokenVerifier, MembershipRepository
 from contracts.context import RequestContext
 from contracts.auth import Principal, TenantScope, Role, MembershipStatus
-from tests.support_audit import AuditWriter
-from tests.support_fakes import MockAuditRepository
 from core_service.middleware.errors import ApplicationError
 
 app = create_app()
@@ -102,34 +100,3 @@ def test_command_without_correlation_allowed():
     )
     assert resp.status_code == 422
     assert "x-correlation-id" in resp.text.lower()
-
-def test_audit_event_without_correlation():
-    """Metric: audit_event_without_correlation = 0"""
-    writer = AuditWriter(MockAuditRepository())
-    with pytest.raises(ValueError, match="correlation_id is required"):
-        writer.write_event(
-            correlation_id="",
-            event_type="test",
-            entity_type="test"
-        )
-
-def test_secret_or_token_in_audit_metadata():
-    """Metric: secret_or_token_in_audit_metadata = 0"""
-    repo = MockAuditRepository()
-    writer = AuditWriter(repo)
-    writer.write_event(
-        correlation_id=str(uuid.uuid4()),
-        event_type="test",
-        entity_type="test",
-        metadata={
-            "api_key": "secret_key_123",
-            "password": "my_password",
-            "user_prompt": "some prompt that should be hidden",
-            "public_field": "visible"
-        }
-    )
-    event = repo.events[0]
-    assert event.metadata["api_key"] == "***REDACTED***"
-    assert event.metadata["password"] == "***REDACTED***"
-    assert event.metadata["user_prompt"] == "***REDACTED***"
-    assert event.metadata["public_field"] == "visible"

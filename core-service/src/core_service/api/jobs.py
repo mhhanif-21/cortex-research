@@ -17,11 +17,7 @@ def get_job_status(
     ctx: RequestContext = Depends(get_request_context),
     scope: TenantScope = Depends(require_active_tenant),
 ):
-    """
-    Get the status of an async job.
-    This endpoint is used for polling async operations (e.g. export, report generation).
-    Tenant scoping ensures users can only read jobs created within their tenant.
-    """
+    """Membaca status job asinkron hanya dalam scope tenant yang telah terautentikasi."""
     tenant_id = scope.tenant_id
     repo = get_job_repo()
     job = repo.get_job(tenant_id=tenant_id, job_id=job_id)

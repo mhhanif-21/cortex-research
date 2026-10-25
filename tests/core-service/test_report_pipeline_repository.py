@@ -273,7 +273,7 @@ async def test_v2_report_list_is_keyset_paginated_and_scope_filtered(empty_db):
                             'report_ready', $8)
                     """,
                     report_id, tenant_id, owner_id, paper, job_id,
-                    f"# Report {index}", f"hash-{index}", generated_at,
+                    f"# Report {index}\n\nSummary {index}", f"hash-{index}", generated_at,
                 )
                 await conn.execute(
                     """
@@ -299,14 +299,15 @@ async def test_v2_report_list_is_keyset_paginated_and_scope_filtered(empty_db):
         )
         assert len(first.items) == 1
         assert first.next_cursor is not None
-        assert first.items[0].content_markdown == "# Report 0"
+        assert first.items[0].summary == "Summary 0"
+        assert "content_markdown" not in first.items[0].model_dump()
 
         second = await repository.list_reports(
             tenant_id=str(tenant_id), user_id=str(user_id),
             cursor=first.next_cursor, page_size=1,
         )
         assert len(second.items) == 1
-        assert second.items[0].content_markdown == "# Report 1"
+        assert second.items[0].summary == "Summary 1"
         assert second.next_cursor is None
     finally:
         await pool.close()

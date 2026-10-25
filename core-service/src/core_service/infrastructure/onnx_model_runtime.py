@@ -26,6 +26,7 @@ class PersonalizationModelService:
     """Coordinate private storage and PostgreSQL without using a test-only runtime adapter."""
 
     def __init__(self, repository: AsyncpgModelArtifactRepository, storage: SupabasePrivateModelStorage, validator: OnnxRuntimeValidator | None = None) -> None:
+        """Mengikat repository, storage, validator untuk operasi PersonalizationModelService."""
         self._repository, self._storage, self._validator = repository, storage, validator or OnnxRuntimeValidator()
 
     async def upload(self, *, tenant_id: str, user_id: str, manifest: OnnxModelManifest, metrics: OnnxModelMetrics, content_type: str, payload: bytes, correlation_id: UUID) -> OnnxModelStatus:

@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
+from persistence.report_admission import ensure_report_capacity, ReportQuotaExceeded
 
 from contracts.digests import sha256_text
 from core_service.infrastructure.custom_search_errors import (
@@ -16,7 +17,6 @@ from core_service.infrastructure.custom_search_errors import (
     UnknownCandidateError,
 )
 from core_service.infrastructure.custom_search_decision_support import (
-    CUSTOM_SEARCH_QUOTA_CAPABILITY,
     DEFAULT_SESSION_TTL,
     configured_custom_search_daily_quota as _configured_custom_search_daily_quota,
     load_completed_replay,
@@ -32,6 +32,7 @@ class AsyncpgCustomSearchRepository:
     """Tenant- and user-scoped custom search persistence adapter."""
 
     def __init__(self, pool: Any, session_ttl: timedelta | None = None) -> None:
+        """Mengikat pool, session_ttl untuk operasi AsyncpgCustomSearchRepository."""
         self._pool = pool
         self._session_ttl = session_ttl or DEFAULT_SESSION_TTL
 
@@ -178,11 +179,7 @@ class AsyncpgCustomSearchRepository:
         correlation_id: UUID,
         idempotency_key: str,
     ) -> tuple[int, int, list[dict]]:
-        """Generate report jobs for selected candidates and debit the quota ledger.
-
-        Permintaan ditolak lebih dulu bila kuota harian tidak cukup untuk seluruh
-        kandidat terpilih sehingga tidak ada job atau debit yang ditulis sebagian.
-        """
+        """Mengantre seluruh kandidat terpilih dan mendebit kuota atomik tanpa publikasi batch parsial."""
         tenant, user = UUID(tenant_id), UUID(user_id)
         generated_count = 0
         skipped_count = 0
@@ -239,15 +236,10 @@ class AsyncpgCustomSearchRepository:
                     raise UnknownCandidateError("Kandidat tidak dikenal: " + ", ".join(sorted(unknown)))
 
                 cap = _configured_custom_search_daily_quota()
-                used = await conn.fetchval("""
-                    SELECT COALESCE(sum(units),0) FROM quota_usage_log
-                    WHERE tenant_id=$1 AND user_id=$2 AND capability=$3
-                      AND period_start=CURRENT_DATE
-                """, tenant, user, CUSTOM_SEARCH_QUOTA_CAPABILITY)
-                if int(used or 0) + len(selected_candidate_ids) > cap:
-                    raise CustomSearchQuotaError(
-                        f"Kuota generate custom search harian habis: {int(used or 0)} dari {cap} unit terpakai."
-                    )
+                try:
+                    await ensure_report_capacity(conn, tenant, user, units=len(selected_candidate_ids), limit=cap)
+                except ReportQuotaExceeded as exc:
+                    raise CustomSearchQuotaError(str(exc)) from exc
 
                 selected_set = set(selected_candidate_ids)
 
@@ -290,12 +282,6 @@ class AsyncpgCustomSearchRepository:
                         if persisted_job is not None:
                             job_id = UUID(str(persisted_job["job_id"]))
 
-                        await conn.execute("""
-                            INSERT INTO quota_usage_log (
-                                id, tenant_id, user_id, capability, provider,
-                                period_start, units, correlation_id
-                            ) VALUES ($1,$2,$3,$4,'gemini',CURRENT_DATE,1,$5)
-                        """, uuid4(), tenant, user, CUSTOM_SEARCH_QUOTA_CAPABILITY, correlation_id)
 
                         await conn.execute("""
                             INSERT INTO audit_log (

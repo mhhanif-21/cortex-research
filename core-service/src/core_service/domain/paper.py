@@ -5,17 +5,7 @@ from typing import Optional, List
 from pydantic import BaseModel, Field
 
 class PaperStatus(str, Enum):
-    """
-    State machine for Paper.
-    Transitions:
-    - DISCOVERED -> OFFERED
-    - OFFERED -> PENDING_TRIAGE
-    - PENDING_TRIAGE -> ACCEPTED | DEFERRED | REJECTED
-    - ACCEPTED -> PROCESSING
-    - PROCESSING -> REPORT_READY | REPORT_FAILED
-    - DEFERRED -> PENDING_TRIAGE
-    - REPORT_FAILED -> PROCESSING
-    """
+    """Status lifecycle paper dari penemuan, triase dan pemrosesan sampai hasil laporan atau kegagalan."""
     DISCOVERED = "DISCOVERED"
     OFFERED = "OFFERED"
     PENDING_TRIAGE = "PENDING_TRIAGE"
@@ -85,6 +75,7 @@ class TriageDecision(BaseModel):
 class InvalidTransitionError(Exception):
     """Kesalahan transisi status paper yang tidak sah."""
     def __init__(self, from_status: PaperStatus, action: str):
+        """Menetapkan pesan dan metadata kegagalan InvalidTransitionError dari parameter konstruktor."""
         super().__init__(f"Invalid transition from {from_status} via {action}")
         self.from_status = from_status
         self.action = action

@@ -21,6 +21,7 @@ class AsyncpgModelArtifactRepository:
     """Durable registry, audit, and atomic active-pointer adapter scoped per owner."""
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgModelArtifactRepository."""
         self._pool = pool
 
     async def create_quarantined(

@@ -30,11 +30,13 @@ def _undo_secret_key() -> bytes:
 class PaperNotFoundError(Exception):
     """Kesalahan saat paper tidak ditemukan."""
     def __init__(self, paper_id: str):
+        """Menetapkan pesan dan metadata kegagalan PaperNotFoundError dari parameter konstruktor."""
         super().__init__(f"Paper not found: {paper_id}")
 
 class UndoExpiredError(Exception):
     """Kesalahan saat jendela pembatalan triage telah kedaluwarsa."""
     def __init__(self):
+        """Menetapkan pesan dan metadata kegagalan UndoExpiredError dari parameter konstruktor."""
         super().__init__("Undo window has expired")
 
 class TriageService(ABC):
@@ -71,6 +73,7 @@ class DefaultTriageService(TriageService):
         quota_service: Optional[QuotaService] = None,
         exclusion_repo: Optional[ExclusionRepository] = None
     ):
+        """Mengikat repo, settings_repo, quota_service, exclusion_repo untuk operasi DefaultTriageService."""
         self.repo = repo or get_paper_repo()
         self.settings_repo = settings_repo or get_settings_repo()
         self.quota_service = quota_service or get_quota_service()
@@ -219,6 +222,7 @@ class PersistentTriageService(TriageService):
     """Production facade over the Asyncpg T05 transaction repository."""
 
     def __init__(self, repository, correlation_id) -> None:
+        """Mengikat repository, correlation_id untuk operasi PersistentTriageService."""
         self._repository = repository
         self._correlation_id = correlation_id
 

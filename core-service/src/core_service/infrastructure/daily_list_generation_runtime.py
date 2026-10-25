@@ -6,6 +6,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 from uuid import UUID, uuid4
+from persistence.report_admission import lock_report_account
 
 from contracts.api.v1.daily_generation import DailyListGenerateResponse, DailyListGeneratedPaper
 from core_service.domain.daily_list_generation import (
@@ -23,7 +24,6 @@ from core_service.infrastructure.daily_list_decision_support import (
 from core_service.infrastructure.paper_decision_persistence import persist_proxy_decision
 
 
-DAILY_LIST_GENERATION_CAPABILITY = "daily-list-report-generation"
 REPORT_JOB_TYPE = "report_generation_v2"
 UNSELECTED_EXCLUSION_REASON = "unselected_daily"
 ELIGIBLE_PAPER_STATUSES = (
@@ -42,6 +42,7 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
     """Menerapkan Keputusan 1 pada generate batch daftar harian secara atomik."""
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgDailyListGenerationRepository."""
         self._pool = pool
 
     async def generate(
@@ -61,6 +62,7 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
         now = datetime.now(timezone.utc)
         async with self._pool.acquire() as conn:
             async with conn.transaction():
+                await lock_report_account(conn, tenant, user)
                 # Kunci per pengguna mencegah balapan dengan triase dan generate ganda.
                 await conn.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
@@ -198,19 +200,6 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                         job_id = UUID(str(persisted_job["job_id"]))
                     await conn.execute(
                         """
-                        INSERT INTO quota_usage_log (
-                            id, tenant_id, user_id, capability, provider,
-                            period_start, units, correlation_id
-                        ) VALUES ($1,$2,$3,$4,'gemini',CURRENT_DATE,1,$5)
-                        """,
-                        uuid4(),
-                        tenant,
-                        user,
-                        DAILY_LIST_GENERATION_CAPABILITY,
-                        correlation_id,
-                    )
-                    await conn.execute(
-                        """
                         INSERT INTO audit_log (
                             id, tenant_id, user_id, event_type, entity_type,
                             entity_id, reason, metadata, correlation_id
@@ -298,7 +287,6 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
 
 __all__ = [
     "AsyncpgDailyListGenerationRepository",
-    "DAILY_LIST_GENERATION_CAPABILITY",
     "ELIGIBLE_PAPER_STATUSES",
     "REPORT_JOB_TYPE",
     "UNSELECTED_EXCLUSION_REASON",

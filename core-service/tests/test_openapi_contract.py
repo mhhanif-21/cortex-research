@@ -8,7 +8,7 @@ app = create_app()
 @pytest.fixture(scope="module")
 def api_spec():
     """Membaca kontrak kanonik dari root proyek tanpa bergantung pada mount Docker."""
-    spec_path = Path(__file__).resolve().parents[2] / "docs/design/03_api-data/api-openapi-contracts/core-v1.yaml"
+    spec_path = Path(__file__).resolve().parents[2] / "contracts/openapi/core-v1.yaml"
     assert spec_path.is_file(), "Canonical API specification is missing"
         
     with open(spec_path, "r") as f:
@@ -63,16 +63,35 @@ def test_command_missing_required_header_check(app_openapi):
         correlation_param = next(p for p in headers if p.get("name", "").lower() == "x-correlation-id")
         assert correlation_param.get("required") is True, f"X-Correlation-ID must be required in {method.upper()} {path}"
 
-def test_error_envelope_mismatch(app_openapi):
-    # Verify our custom exception handlers map to the expected schema shapes 
-    # (FastAPI generates standard 422 HTTPValidationError, but we override it with ErrorEnvelope)
-    # Just asserting the app boots and we've replaced HTTPValidationError in tests before.
-    # In OpenAPI, FastAPI injects its own 422 shape, let's just make sure 401/404 use ErrorEnvelope if possible,
-    # or just trust the application error handler tests from test_app.py
-    pass
+@pytest.mark.parametrize("status,path", [(401, "/v1/papers"), (404, "/missing-contract-route"), (422, "/contract-query")])
+def test_error_envelope_mismatch(api_spec, status, path):
+    """Memastikan error HTTP nyata sesuai status dan bentuk kontrak executable."""
+    from uuid import uuid4
+    from fastapi.testclient import TestClient
+    from contracts.api.v1.error_envelope import ErrorEnvelope
+
+    application = create_app()
+
+    @application.get("/contract-query")
+    def query(value: int):
+        """Menyediakan boundary validasi query tanpa autentikasi untuk pengujian."""
+        return value
+
+    correlation = str(uuid4())
+    response = TestClient(application).get(path, headers={"X-Correlation-ID": correlation})
+    assert response.status_code == status
+    payload = response.json()
+    validated = ErrorEnvelope.model_validate_json(response.content)
+    schema = api_spec["components"]["schemas"]["ErrorEnvelope"]
+    assert set(schema["required"]) <= payload.keys()
+    error_schema = schema["properties"]["error"]
+    assert set(error_schema["required"]) <= payload["error"].keys()
+    assert str(validated.error.correlation_id) == correlation
+    assert validated.error.code and validated.error.message
+    assert isinstance(validated.error.details, dict)
 
 
-def test_phase2_openapi_contains_published_fields_and_routes(api_spec):
+def test_phase2_openapi_contains_published_fields_and_routes(api_spec, app_openapi):
     """Memastikan kontrak Fase 2 mencantumkan seluruh field baru dan endpoint publik."""
     from contracts.api.v1.dashboard import ArxivDailyCount, ResearchMetrics
 
@@ -84,3 +103,10 @@ def test_phase2_openapi_contains_published_fields_and_routes(api_spec):
     assert "get" in api_spec["paths"]["/v1/reports/facets"]
     assert "post" in api_spec["paths"]["/v1/notifications/read-all"]
     assert "unread_count" in schemas["NotificationPage"]["properties"]
+    from contracts.api.v1.papers import AuditEntry
+
+    assert set(AuditEntry.model_fields) == set(schemas["AuditEntry"]["properties"])
+    assert schemas["AuditEntry"]["required"] == app_openapi["components"]["schemas"]["AuditEntry"]["required"]
+    audit = api_spec["paths"]["/v1/audit/triage"]["get"]
+    assert audit["responses"]["200"]["content"]["application/json"]["schema"]["items"]["$ref"].endswith("/AuditEntry")
+    assert "get" in app_openapi["paths"]["/v1/audit/triage"]

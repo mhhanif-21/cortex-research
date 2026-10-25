@@ -120,6 +120,7 @@ class AsyncpgManualArxivRepository:
     """Repositori transaksional input manual arXiv dengan ledger kuota bersama."""
 
     def __init__(self, pool: Any, daily_limit: int) -> None:
+        """Mengikat pool, daily_limit untuk operasi AsyncpgManualArxivRepository."""
         if not 1 <= daily_limit <= 100:
             raise ValueError("MANUAL_REPORT_DAILY_QUOTA must be 1..100")
         self._pool, self._daily_limit = pool, daily_limit
@@ -144,7 +145,13 @@ class AsyncpgManualArxivRepository:
                 if existing and existing["report_id"]:
                     return ManualArxivResult(outcome="redirect", paper_id=existing["paper_id"], report_id=existing["report_id"], resolved_revision=metadata.revision, status="report_ready")
                 if existing:
-                    active = await conn.fetchrow("SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='report_generation_v2' AND business_key=$3 AND status IN ('queued','running','retryable') ORDER BY created_at DESC LIMIT 1 FOR UPDATE", tenant, user, f"report:{pipeline_version}:{existing['paper_id']}")
+                    replay = await conn.fetchrow(
+                        "SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='report_generation_v2' AND business_key=$3 AND idempotency_key=$4",
+                        tenant, user, f"report:{pipeline_version}:{existing['paper_id']}", idempotency_key,
+                    )
+                    if replay is not None:
+                        return ManualArxivResult(outcome="queued", paper_id=existing["paper_id"], job_id=replay["job_id"], resolved_revision=metadata.revision, status=_normalize_public_status(str(replay["status"])))
+                    active = await conn.fetchrow("SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='report_generation_v2' AND business_key=$3 AND status IN ('queued','running','retryable') ORDER BY created_at DESC LIMIT 1", tenant, user, f"report:{pipeline_version}:{existing['paper_id']}")
                     if active is not None:
                         return ManualArxivResult(outcome="queued", paper_id=existing["paper_id"], job_id=active["job_id"], resolved_revision=metadata.revision, status=_normalize_public_status(str(active["status"])))
                 if metadata.withdrawn:
@@ -162,8 +169,12 @@ class AsyncpgManualArxivRepository:
                     await self._record_translation_provenance(conn, tenant, user, paper_id, metadata.abstract_en, translator_version, correlation_id)
                 if translation is not None and translation.abstract_id is None:
                     await self._ensure_translation_job(conn, tenant, user, paper_id, correlation_id, requeue=existing is not None)
-                used = await conn.fetchval("SELECT COALESCE(sum(units),0) FROM quota_usage_log WHERE tenant_id=$1 AND user_id=$2 AND provider='gemini' AND period_start=CURRENT_DATE", tenant, user)
-                deferred = int(used or 0) >= self._daily_limit
+                from persistence.report_admission import ReportQuotaExceeded, ensure_report_capacity
+                try:
+                    await ensure_report_capacity(conn, tenant, user, limit=self._daily_limit)
+                    deferred = False
+                except ReportQuotaExceeded:
+                    deferred = True
                 status, action = ("deferred", "defer") if deferred else ("processing", "accept")
                 await conn.execute("UPDATE papers SET status=$1::paper_status,decision='selected',decision_actor='user',decided_at=now(),updated_at=now(),version=version+1 WHERE id=$2 AND tenant_id=$3 AND user_id=$4", status, paper_id, tenant, user)
                 await persist_proxy_decision(
@@ -192,7 +203,6 @@ class AsyncpgManualArxivRepository:
                     conflict="touch",
                     returning="job_id",
                 )
-                await conn.execute("INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units,correlation_id) VALUES($1,$2,$3,'manual-report-generation','gemini',CURRENT_DATE,1,$4)", uuid4(), tenant, user, correlation_id)
                 return ManualArxivResult(outcome="queued", paper_id=paper_id, job_id=row["job_id"], resolved_revision=metadata.revision, status="queued")
 
     async def _prepare_translation(self, abstract_en: str, precheck: Any, translator_version: str) -> _PresentationTranslation | None:
@@ -246,6 +256,7 @@ class ManualArxivService:
     """Orkestrasi pratinjau dan pengajuan manual dengan terjemahan presentasi."""
 
     def __init__(self, repository: AsyncpgManualArxivRepository, adapter: ArxivLiveMetadataAdapter) -> None:
+        """Mengikat repository, adapter untuk operasi ManualArxivService."""
         self._repository, self._adapter = repository, adapter
 
     async def preview(self, *, tenant_id: str, user_id: str, arxiv_input: str, pipeline_version: str | None = None) -> ManualArxivPreviewResponse:

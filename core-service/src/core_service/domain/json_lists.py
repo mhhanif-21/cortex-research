@@ -6,11 +6,7 @@ import json
 
 
 def string_list(value: object, *, single_value_fallback: bool = False) -> list[str]:
-    """Mengubah nilai JSON/array menjadi daftar string tanpa entri kosong.
-
-    ``single_value_fallback`` mempertahankan perilaku kolom teks lama yang tidak
-    dapat di-parse sebagai JSON dengan memperlakukannya sebagai satu nilai.
-    """
+    """Mengubah nilai JSON/array menjadi daftar string tanpa entri kosong."""
 
     if isinstance(value, str):
         try:

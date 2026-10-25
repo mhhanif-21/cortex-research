@@ -14,6 +14,7 @@ from contracts.api.v1.report_pipeline import (
     ReportGenerationSubmission,
     ReportPage,
     ReportPipelineStatus,
+    ReportSort,
 )
 from contracts.retry_configuration import (
     DEFAULT_MAX_ATTEMPTS_PER_DAY,
@@ -100,6 +101,7 @@ class ReportPipelineRepository(ABC):
         relevance_tag: str | None = None, status: str | None = None,
         generated_from: datetime | None = None, generated_to: datetime | None = None,
         pipeline_version: str | None = None,
+        sort: ReportSort = "newest",
     ) -> ReportPage:
         """Mendaftar laporan pengguna dengan filter dan paginasi."""
         pass

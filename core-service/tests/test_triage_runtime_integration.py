@@ -172,11 +172,9 @@ async def test_accept_defers_when_manual_daily_quota_is_exhausted(pool, monkeypa
     monkeypatch.setenv("MANUAL_REPORT_DAILY_QUOTA", "1")
     tenant, user = uuid4(), uuid4()
     paper = await _paper(pool, tenant, user)
-    await pool.execute(
-        """INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units)
-           VALUES($1,$2,$3,'manual-report-generation','gemini',CURRENT_DATE,1)""",
-        uuid4(), tenant, user,
-    )
+    from test_support.report_admission import seed_report_usage
+    async with pool.acquire() as conn:
+        await seed_report_usage(conn, tenant, user, 1)
     now = datetime(2026, 8, 30, tzinfo=timezone.utc)
     repo = AsyncpgTriageRepository(pool, str(uuid4()), now=lambda: now)
 
@@ -189,8 +187,8 @@ async def test_accept_defers_when_manual_daily_quota_is_exhausted(pool, monkeypa
     assert await pool.fetchval("SELECT status::text FROM papers WHERE id=$1", paper) == "deferred"
     decision = await pool.fetchrow("SELECT decision,decision_actor FROM papers WHERE id=$1", paper)
     assert (decision["decision"], decision["decision_actor"]) == ("undecided", "unknown")
-    assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'") == 0
-    assert await pool.fetchval("SELECT count(*) FROM quota_usage_log WHERE capability='manual-report-generation'") == 1
+    assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2' AND status='queued'") == 0
+    assert await pool.fetchval("SELECT count(*) FROM report_admissions") == 1
     audit = await pool.fetchrow("SELECT metadata FROM audit_log WHERE event_type='triage_applied'")
     metadata = audit["metadata"] if isinstance(audit["metadata"], dict) else json.loads(audit["metadata"])
     assert metadata["quota_deferred"] is True

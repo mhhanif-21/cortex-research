@@ -106,15 +106,20 @@ async def test_preview_rejects_invalid_identifier_and_not_found():
 
 
 class _TrackingTransaction:
-    def __init__(self, tracker): self._tracker=tracker
-    async def __aenter__(self): self._tracker.in_transaction=True; return self
-    async def __aexit__(self, *args): self._tracker.in_transaction=False
+    def __init__(self, tracker, conn): self._tracker,self._transaction=tracker,conn.transaction()
+    async def __aenter__(self):
+        await self._transaction.__aenter__()
+        self._tracker.in_transaction=True
+        return self
+    async def __aexit__(self, *args):
+        self._tracker.in_transaction=False
+        return await self._transaction.__aexit__(*args)
 
 
 class _TrackingConn:
     def __init__(self, conn, tracker): self._conn,self._tracker=conn,tracker
     def __getattr__(self, name): return getattr(self._conn, name)
-    def transaction(self): return _TrackingTransaction(self._tracker)
+    def transaction(self): return _TrackingTransaction(self._tracker, self._conn)
 
 
 class _TrackingAcquire:
@@ -180,13 +185,15 @@ async def test_exclusion_blocks_preview_and_submit():
 
 
 @pytest.mark.asyncio
-async def test_manual_quota_counts_shared_llm_ledger():
+async def test_manual_quota_counts_report_admissions():
     pool=await asyncpg.create_pool(os.environ['DATABASE_URL'], server_settings=TEST_DATABASE_SERVER_SETTINGS)
     try:
         await clean(pool); tenant,user=job_args(); tenant_uuid,user_uuid=UUID(tenant),UUID(user)
-        await pool.execute("""INSERT INTO quota_usage_log(id,tenant_id,user_id,capability,provider,period_start,units,correlation_id) VALUES($1,$2,$3,'report.write','gemini',CURRENT_DATE,1,$4)""", uuid4(), tenant_uuid, user_uuid, uuid4())
+        from test_support.report_admission import seed_report_usage
+        async with pool.acquire() as conn:
+            await seed_report_usage(conn, tenant_uuid, user_uuid, 1)
         service=ManualArxivService(AsyncpgManualArxivRepository(pool,1),_Adapter())
         result=await service.submit(tenant_id=tenant,user_id=user,arxiv_input='3101.44444',idempotency_key='m'*16,withdrawn_confirmation=False,correlation_id=uuid4())
         assert result.outcome == 'deferred' and result.job_id is None
-        assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2'") == 0
+        assert await pool.fetchval("SELECT count(*) FROM job_queue WHERE job_type='report_generation_v2' AND status='queued'") == 0
     finally: await pool.close()

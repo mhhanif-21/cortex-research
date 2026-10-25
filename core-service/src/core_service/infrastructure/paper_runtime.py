@@ -15,12 +15,15 @@ from core_service.domain.identifier import parse_uuid
 from core_service.domain.json_lists import string_list
 from core_service.domain.paper_repository import AsyncPaperReadRepository
 from core_service.infrastructure.paper_write_operations import PaperWriteMixin
+from core_service.infrastructure.paper_report_projection import REPORT_COLUMNS, REPORT_JOINS
+from core_service.domain.report_pipeline_helpers import public_failure_code
 
 
 class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
     """Tenant- and user-scoped canonical paper, daily-list, and exclusion adapter."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
+        """Mengikat pool untuk operasi AsyncpgPaperRepository."""
         self._pool = pool
 
     @staticmethod
@@ -31,6 +34,7 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
 
     @staticmethod
     def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
+        """Memvalidasi cursor listing paper terhadap scope dan urutan query."""
         if cursor is None:
             return None
         try:
@@ -45,6 +49,7 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
 
     @staticmethod
     def _next_cursor(row: asyncpg.Record) -> str:
+        """Membangun cursor halaman berikutnya dari identitas dan waktu baris terakhir."""
         payload = json.dumps(
             {"updated_at": row["updated_at"].astimezone(timezone.utc).isoformat(), "id": str(row["id"])},
             separators=(",", ":"),
@@ -78,7 +83,10 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
             updated_at=row["updated_at"] if "updated_at" in row else None,
             active_job_id=str(row["active_job_id"]) if "active_job_id" in row and row["active_job_id"] is not None else None,
             report_id=str(row["report_id"]) if "report_id" in row and row["report_id"] is not None else None,
-            next_attempt_at=row["next_attempt_at"] if "next_attempt_at" in row and row["next_attempt_at"] is not None else None,
+            next_attempt_at=row["next_attempt_at"] if "next_attempt_at" in row else None,
+            pipeline_version=row["pipeline_version"] if "pipeline_version" in row else None,
+            job_status=row["job_status"] if "job_status" in row else None,
+            failure_code=public_failure_code(row["error_reason"]) if "error_reason" in row else None,
         )
 
     async def _page(
@@ -91,6 +99,7 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
         status: str | None = None,
         rejected_since: bool = False,
     ) -> PaperPage:
+        """Memetakan hasil query paper menjadi halaman kontrak beserta cursor lanjutannya."""
         tenant_uuid, user_uuid = self._uuid(tenant_id), self._uuid(user_id)
         parsed_cursor = self._cursor(cursor)
         conditions = ["p.tenant_id = $1", "p.user_id = $2"]
@@ -109,37 +118,9 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
             SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en,
                    p.abstract_id, p.translation_status, p.published_at, p.status, p.version, p.updated_at,
                    p.decision, p.decision_actor, p.decided_at,
-                   (
-                       SELECT j.job_id::text
-                       FROM job_queue j
-                       WHERE j.tenant_id = p.tenant_id
-                         AND j.user_id = p.user_id
-                         AND j.job_type = 'report_generation_v2'
-                         AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
-                       ORDER BY j.created_at DESC
-                       LIMIT 1
-                   ) AS active_job_id,
-                   (
-                       SELECT r.id::text
-                       FROM reports r
-                       WHERE r.tenant_id = p.tenant_id
-                         AND r.user_id = p.user_id
-                         AND r.paper_id = p.id
-                         AND r.deleted_at IS NULL
-                       ORDER BY r.created_at DESC
-                       LIMIT 1
-                   ) AS report_id,
-                   (
-                       SELECT j.next_attempt_at
-                       FROM job_queue j
-                       WHERE j.tenant_id = p.tenant_id
-                         AND j.user_id = p.user_id
-                         AND j.job_type = 'report_generation_v2'
-                         AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
-                       ORDER BY j.created_at DESC
-                       LIMIT 1
-                   ) AS next_attempt_at
+                   {REPORT_COLUMNS}
             FROM papers p
+            {REPORT_JOINS}
             WHERE {' AND '.join(conditions)}
             ORDER BY p.updated_at DESC, p.id DESC
             LIMIT ${len(arguments)}
@@ -156,42 +137,13 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
     async def get_paper(self, tenant_id: str, user_id: str, paper_id: str) -> Paper | None:
         """Mengambil satu paper pengguna berdasarkan id-nya."""
         row = await self._pool.fetchrow(
-            """
-            SELECT id, arxiv_id, source_revision, title, authors, abstract_en, abstract_id,
-                   translation_status, published_at, status, version, updated_at,
-                   decision, decision_actor, decided_at,
-                   (
-                       SELECT j.job_id::text
-                       FROM job_queue j
-                       WHERE j.tenant_id = papers.tenant_id
-                         AND j.user_id = papers.user_id
-                         AND j.job_type = 'report_generation_v2'
-                         AND j.business_key = CONCAT('report:html_single_paper_v2:', papers.id)
-                       ORDER BY j.created_at DESC
-                       LIMIT 1
-                   ) AS active_job_id,
-                   (
-                       SELECT r.id::text
-                       FROM reports r
-                       WHERE r.tenant_id = papers.tenant_id
-                         AND r.user_id = papers.user_id
-                         AND r.paper_id = papers.id
-                         AND r.deleted_at IS NULL
-                       ORDER BY r.created_at DESC
-                       LIMIT 1
-                   ) AS report_id,
-                   (
-                       SELECT j.next_attempt_at
-                       FROM job_queue j
-                       WHERE j.tenant_id = papers.tenant_id
-                         AND j.user_id = papers.user_id
-                         AND j.job_type = 'report_generation_v2'
-                         AND j.business_key = CONCAT('report:html_single_paper_v2:', papers.id)
-                       ORDER BY j.created_at DESC
-                       LIMIT 1
-                   ) AS next_attempt_at
-            FROM papers
-            WHERE id = $1 AND tenant_id = $2 AND user_id = $3
+            f"""
+            SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en, p.abstract_id,
+                   p.translation_status, p.published_at, p.status, p.version, p.updated_at,
+                   p.decision, p.decision_actor, p.decided_at, {REPORT_COLUMNS}
+            FROM papers p
+            {REPORT_JOINS}
+            WHERE p.id = $1 AND p.tenant_id = $2 AND p.user_id = $3
             """,
             self._uuid(paper_id), self._uuid(tenant_id), self._uuid(user_id),
         )
@@ -210,44 +162,16 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
         if daily is None:
             return None
         rows = await self._pool.fetch(
-            """
+            f"""
             SELECT p.id, p.arxiv_id, p.source_revision, p.title, p.authors, p.abstract_en,
                    p.abstract_id, p.translation_status, p.published_at, p.status, p.version, p.updated_at,
                    item.triage_state AS triage_state,
                    item.decision, item.decision_actor, item.decided_at,
                    category.name AS category_name,
-                   (
-                       SELECT j.job_id::text
-                       FROM job_queue j
-                       WHERE j.tenant_id = p.tenant_id
-                         AND j.user_id = p.user_id
-                         AND j.job_type = 'report_generation_v2'
-                         AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
-                       ORDER BY j.created_at DESC
-                       LIMIT 1
-                   ) AS active_job_id,
-                   (
-                       SELECT r.id::text
-                       FROM reports r
-                       WHERE r.tenant_id = p.tenant_id
-                         AND r.user_id = p.user_id
-                         AND r.paper_id = p.id
-                         AND r.deleted_at IS NULL
-                       ORDER BY r.created_at DESC
-                       LIMIT 1
-                   ) AS report_id,
-                   (
-                       SELECT j.next_attempt_at
-                       FROM job_queue j
-                       WHERE j.tenant_id = p.tenant_id
-                         AND j.user_id = p.user_id
-                         AND j.job_type = 'report_generation_v2'
-                         AND j.business_key = CONCAT('report:html_single_paper_v2:', p.id)
-                       ORDER BY j.created_at DESC
-                       LIMIT 1
-                   ) AS next_attempt_at
+                   {REPORT_COLUMNS}
             FROM daily_list_items item
             JOIN papers p ON p.id = item.paper_id
+            {REPORT_JOINS}
             LEFT JOIN topic_slots slot ON slot.id=item.topic_slot_id
               AND slot.tenant_id=item.tenant_id AND slot.user_id=item.user_id
             LEFT JOIN categories category ON category.id=slot.category_id

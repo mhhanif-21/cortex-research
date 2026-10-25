@@ -77,6 +77,7 @@ class AsyncpgNotificationRepository:
     """Reads and writes tenant-scoped in-app notification events."""
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgNotificationRepository."""
         self._pool = pool
 
     async def list_page(

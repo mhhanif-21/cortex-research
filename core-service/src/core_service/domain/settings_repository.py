@@ -8,6 +8,7 @@ from core_service.infrastructure.runtime_bindings import get_runtime_binding, se
 class ConflictError(Exception):
     """Kesalahan konflik versi pada penyimpanan pengaturan."""
     def __init__(self, message: str = "Resource conflict detected due to stale version"):
+        """Menetapkan pesan dan metadata kegagalan ConflictError dari parameter konstruktor."""
         super().__init__(message)
 
 class SettingsRepository(ABC):

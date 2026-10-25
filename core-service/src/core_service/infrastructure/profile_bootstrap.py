@@ -36,18 +36,7 @@ async def bootstrap_owner_profile(
     authorized_owner_user_id: UUID,
     display_name: str | None = None,
 ) -> ProfileBootstrapResult:
-    """Seed one authorized Auth user in a single idempotent database transaction.
-
-    Args:
-        pool: Production asyncpg pool backed by PostgreSQL/Supabase.
-        owner_user_id: Existing ``auth.users.id`` to seed.
-        authorized_owner_user_id: Independently configured allowed owner UUID.
-        display_name: Optional initial value, preserved after the first insert.
-
-    Raises:
-        ProfileBootstrapError: If authorization, Auth identity, membership shape,
-            tenant scope, or an existing seed row is unsafe.
-    """
+    """Menyemai profil secara idempoten hanya bagi UUID Auth pemilik yang diotorisasi secara terpisah."""
 
     if owner_user_id != authorized_owner_user_id:
         raise ProfileBootstrapError("target user is not the configured bootstrap owner")

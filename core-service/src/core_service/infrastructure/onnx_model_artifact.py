@@ -87,11 +87,7 @@ def _last_dimension(shape: list[Any]) -> int | None:
 
 
 class OnnxRuntimeValidator:
-    """Validate one standard ONNX graph and perform a zero-input health inference.
-
-    No custom execution provider or custom-op library is loaded. Unsupported or
-    custom graph operators fail when parsed by ``onnx``/ONNX Runtime.
-    """
+    """Memvalidasi graph ONNX standar dan inferensi kesehatan tanpa memuat custom operator atau provider."""
 
     def validate(self, payload: bytes, manifest: OnnxModelManifest) -> None:
         """Reject hash, protobuf, operator, contract, or runtime incompatibilities."""
@@ -138,6 +134,7 @@ class SupabasePrivateModelStorage:
     """Production adapter for immutable private ONNX object storage."""
 
     def __init__(self, *, base_url: str, service_key: str, bucket: str = "private-personalization-models") -> None:
+        """Mengikat base_url, service_key, bucket untuk operasi SupabasePrivateModelStorage."""
         if not base_url.startswith("https://") or not service_key.strip() or not bucket:
             raise PrivateModelStorageError("private model Storage configuration is invalid")
         self._base_url, self._service_key, self._bucket = base_url.rstrip("/"), service_key, bucket
@@ -153,6 +150,7 @@ class SupabasePrivateModelStorage:
         )
 
     def _headers(self) -> dict[str, str]:
+        """Membangun header autentikasi layanan privat tanpa membagikannya antarpermintaan."""
         return {"Authorization": f"Bearer {self._service_key}", "apikey": self._service_key}
 
     async def put(self, object_key: str, payload: bytes) -> None:

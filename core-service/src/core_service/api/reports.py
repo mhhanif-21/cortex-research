@@ -14,6 +14,7 @@ from contracts.api.v1.report_pipeline import (
     ReportPage,
     ReportFacets,
     ReportPipelineStatus,
+    ReportSort,
 )
 from contracts.auth import TenantScope
 from contracts.context import RequestContext
@@ -43,6 +44,7 @@ async def list_reports(
     generated_from: Optional[datetime] = None,
     generated_to: Optional[datetime] = None,
     pipeline_version: Optional[PipelineVersion] = None,
+    sort: ReportSort = "newest",
     ctx: RequestContext = Depends(get_request_context),
     scope: TenantScope = Depends(require_active_tenant),
 ):
@@ -64,6 +66,7 @@ async def list_reports(
             generated_from=generated_from,
             generated_to=generated_to,
             pipeline_version=pipeline_version,
+            sort=sort,
         )
     except InvalidReportCursorError as exc:
         raise ApplicationError(status_code=422, code=ErrorCode.VALIDATION_ERROR, message=str(exc)) from exc

@@ -2,6 +2,20 @@
 
 from __future__ import annotations
 
+from contracts.report_formats import paper_id_from_business_key, pipeline_version_from_business_key
+from persistence.report_admission import REPORT_JOB_TYPES
+from core_service.domain.report_pipeline_base import ReportPipelineNotFoundError
+
+
+def report_job_identity(job):
+    """Memvalidasi tipe job dan identitas paper serta format sebelum dibaca atau dimutasi."""
+    try:
+        if job["job_type"] not in REPORT_JOB_TYPES:
+            raise ValueError("unsupported job type")
+        return paper_id_from_business_key(job["business_key"]), pipeline_version_from_business_key(job["business_key"])
+    except (TypeError, ValueError) as exc:
+        raise ReportPipelineNotFoundError("report generation job not found") from exc
+
 
 def report_title(markdown: str) -> str:
     """Extract the persisted report title without inventing presentation metadata."""
@@ -11,6 +25,15 @@ def report_title(markdown: str) -> str:
         if candidate.startswith("# ") and candidate[2:].strip():
             return candidate[2:].strip()
     return "Untitled report"
+
+
+def report_summary(markdown: str) -> str:
+    """Menghasilkan cuplikan terbatas tanpa mengirim isi artefak lengkap ke daftar."""
+    for line in markdown.splitlines():
+        text = line.strip()
+        if text and not text.startswith("#"):
+            return text.removeprefix("- ").removeprefix("* ")[:240]
+    return ""
 
 
 def public_job_status(status: str) -> str:

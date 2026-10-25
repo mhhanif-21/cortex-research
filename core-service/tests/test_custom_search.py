@@ -269,8 +269,7 @@ async def test_custom_search_quota_rejects_whole_request_before_writes(monkeypat
         )
         assert allowed.generated_count == 1
         quota_units = await pool.fetchval(
-            "SELECT COALESCE(sum(units),0) FROM quota_usage_log"
-            " WHERE capability='custom-search-report-generation'"
+            "SELECT count(*) FROM report_admissions"
         )
         assert quota_units == 1
     finally:

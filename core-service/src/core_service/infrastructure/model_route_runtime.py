@@ -30,6 +30,7 @@ class AsyncpgModelRouteRepository:
     """Read/write all allowlisted routes using tenant and owner predicates."""
 
     def __init__(self, pool: Any) -> None:
+        """Mengikat pool untuk operasi AsyncpgModelRouteRepository."""
         self._pool = pool
 
     async def get_routes(self, tenant_id: str, user_id: str) -> tuple[ModelRoute, ...]:

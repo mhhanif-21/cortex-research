@@ -6,7 +6,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator
 from datetime import date, datetime, timedelta, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import asyncpg
 from tests.support_database import TEST_DATABASE_SERVER_SETTINGS
@@ -171,3 +171,53 @@ async def test_pending_rejected_and_cursor_reads_are_stable_and_indexed(
         "idx_daily_list_items_scope_rank",
         "idx_exclusions_scope_paper",
     }.issubset(names)
+
+
+@pytest.mark.asyncio
+async def test_latest_projection_reuses_one_job_across_page_detail_and_daily(database_pool):
+    """Format berbeda dan timestamp sama memilih job deterministik serta alasan aman."""
+    from core_service.infrastructure.paper_report_projection import REPORT_COLUMNS, REPORT_JOINS
+
+    repo = AsyncpgPaperRepository(database_pool)
+    tenant, user = str(uuid4()), str(uuid4())
+    paper = await _save(repo, tenant_id=tenant, user_id=user, status="report_failed")
+    timestamp = datetime.now(timezone.utc)
+    jobs = sorted([uuid4(), uuid4()])
+    for job, version, reason in zip(jobs, ["html_single_paper_v2", "prose_summary_v1"], ["PROVIDER_TIMEOUT", "private provider payload"]):
+        await database_pool.execute(
+            """INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,contract_version,status,error_reason,created_at,next_attempt_at,correlation_id)
+            VALUES($1,$2,$3,'report_generation_v2',$4,$5,'2.0','failed',$6,$7,$7,$8)""",
+            job, UUID(tenant), UUID(user), f"report:{version}:{paper}", str(job), reason, timestamp, uuid4(),
+        )
+    # Job milik scope lain dan tipe lain tidak boleh menggantikan proyeksi laporan.
+    for owner, job_type in [(uuid4(), "report_generation_v2"), (UUID(user), "daily_fetch")]:
+        await database_pool.execute(
+            """INSERT INTO job_queue(job_id,tenant_id,user_id,job_type,business_key,idempotency_key,contract_version,status,created_at,correlation_id)
+            VALUES($1,$2,$3,$4,$5,$6,'2.0','queued',$7,$8)""",
+            uuid4(), UUID(tenant), owner, job_type, f"report:prose_summary_v1:{paper}", str(uuid4()), timestamp+timedelta(days=1), uuid4(),
+        )
+    reports = sorted([uuid4(), uuid4()])
+    for report, job, version in zip(reports, jobs, ["html_single_paper_v2", "prose_summary_v1"]):
+        await database_pool.execute(
+            """INSERT INTO reports(id,tenant_id,user_id,paper_id,job_id,content_markdown,status,generated_at,pipeline_version)
+            VALUES($1,$2,$3,$4,$5,'# Report','report_ready',$6,$7)""",
+            report, UUID(tenant), UUID(user), UUID(paper), job, timestamp, version,
+        )
+    await database_pool.execute("UPDATE reports SET deleted_at=now() WHERE id=$1", reports[-1])
+    daily_id = await repo.create_daily_list(tenant, user, date(2026, 10, 24))
+    await repo.add_daily_list_item(daily_list_id=daily_id, tenant_id=tenant, user_id=user, paper_id=paper, rank=1)
+    page = await repo.list_papers(tenant, user, None, 25)
+    detail = await repo.get_paper(tenant, user, paper)
+    daily = await repo.get_daily_list(tenant, user, date(2026, 10, 24))
+    for item in [page.items[0], detail, daily.items[0]]:
+        assert item.active_job_id == str(jobs[-1])
+        assert item.pipeline_version == "prose_summary_v1"
+        assert item.job_status == "failed" and item.failure_code == "UNKNOWN_FAILURE"
+        assert item.next_attempt_at == timestamp and item.report_id == str(reports[0])
+        assert "private provider" not in item.model_dump_json()
+    plan = await database_pool.fetch(
+        f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT p.id,{REPORT_COLUMNS} FROM papers p {REPORT_JOINS} WHERE p.tenant_id=$1 AND p.user_id=$2 ORDER BY p.updated_at DESC,p.id DESC LIMIT 25",
+        UUID(tenant), UUID(user),
+    )
+    print("PAPER_PROJECTION_EXPLAIN", plan[0][0])
+    assert "Nested Loop" in str(plan)

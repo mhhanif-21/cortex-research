@@ -7,7 +7,6 @@ from typing import Any
 from uuid import UUID, uuid4
 
 DEFAULT_SESSION_TTL = timedelta(hours=24)
-CUSTOM_SEARCH_QUOTA_CAPABILITY = "custom-search-report-generation"
 
 
 def configured_custom_search_daily_quota(default: int = 50) -> int:

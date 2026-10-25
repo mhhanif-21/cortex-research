@@ -11,7 +11,9 @@ from contracts.api.v1.custom_search import (
     CustomSearchGenerateResponse,
     CustomSearchResponse,
 )
-from contracts.arxiv import ALLOWED_CATEGORIES, ArxivLiveMetadataAdapter
+from contracts.arxiv import ALLOWED_CATEGORIES, ArxivLiveMetadataAdapter, resolve_catalog_entry
+from contracts.arxiv_catalog import ArxivCategoryGroup
+from core_service.infrastructure.category_catalog_runtime import load_arxiv_catalog
 from core_service.infrastructure.custom_search_errors import (
     CustomSearchError,
     CustomSearchQuotaError,
@@ -21,7 +23,9 @@ from core_service.infrastructure.custom_search_errors import (
 from core_service.infrastructure.custom_search_repository import AsyncpgCustomSearchRepository
 
 
-def resolve_search_categories(category_key: str) -> list[tuple[str, str, str]]:
+def resolve_search_categories(
+    category_key: str, groups: tuple[ArxivCategoryGroup, ...] | None = None,
+) -> list[tuple[str, str, str]]:
     """Mengurai dan memvalidasi kategori dipisah koma menjadi key, nama, dan kode arxiv."""
 
     entries: list[tuple[str, str, str]] = []
@@ -29,11 +33,11 @@ def resolve_search_categories(category_key: str) -> list[tuple[str, str, str]]:
         key = part.strip()
         if not key:
             raise InvalidCategoryError("category_key tidak boleh memuat segmen kosong.")
-        if key not in ALLOWED_CATEGORIES:
+        entry = resolve_catalog_entry(key, groups)
+        if entry is None:
             raise InvalidCategoryError(f"Kategori '{key}' tidak dikenali.")
-        if all(existing[0] != key for existing in entries):
-            name, arxiv_category = ALLOWED_CATEGORIES[key]
-            entries.append((key, name, arxiv_category))
+        if all(existing[0] != entry[0] for existing in entries):
+            entries.append(entry)
     return entries
 
 
@@ -41,6 +45,7 @@ class CustomSearchService:
     """Orkestrasi penemuan kategori, penyaringan exclusion, dan enqueue laporan."""
 
     def __init__(self, repository: AsyncpgCustomSearchRepository, adapter: ArxivLiveMetadataAdapter) -> None:
+        """Mengikat repository, adapter untuk operasi CustomSearchService."""
         self._repository = repository
         self._adapter = adapter
 
@@ -49,7 +54,8 @@ class CustomSearchService:
     ) -> CustomSearchResponse:
         """Menemukan kandidat untuk satu atau beberapa kategori dan menyimpan sesi."""
 
-        categories = resolve_search_categories(category_key)
+        groups, _ = await load_arxiv_catalog()
+        categories = resolve_search_categories(category_key, groups)
         await self._repository.expire_stale_sessions(tenant_id, user_id)
 
         # Gabungkan hasil lintas kategori secara stabil lalu deduplikasi arxiv_id.
@@ -80,6 +86,7 @@ class CustomSearchService:
             sem = asyncio.Semaphore(10)
 
             async def _check_candidate(m: Any) -> tuple[bool, str | None]:
+                """Memeriksa ketersediaan dan kepemilikan kandidat sebelum keputusan pencarian."""
                 async with sem:
                     return await self._adapter.check_html_availability(m.identifier, m.revision)
 

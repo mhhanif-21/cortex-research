@@ -188,9 +188,19 @@ async def test_report_filters_match_production_sql_and_span_cursor_pages():
         repository = AsyncpgReportPipelineRepository(pool)
         keyword_page = await repository.list_reports(
             tenant_id=str(tenant), user_id=str(user), cursor=None, page_size=25,
-            keyword="Unique needle",
+            keyword="UNIQUE NEEDLE",
         )
         assert [str(item.id) for item in keyword_page.items] == [title_only]
+
+        empty = await repository.list_reports(
+            tenant_id=str(tenant), user_id=str(uuid4()), cursor=None, page_size=25,
+        )
+        missing = await repository.list_reports(
+            tenant_id=str(tenant), user_id=str(user), cursor=None, page_size=25,
+            keyword="no-matching-library-phrase",
+        )
+        assert empty.items == missing.items == []
+        assert empty.next_cursor is missing.next_cursor is None
 
         tag_page = await repository.list_reports(
             tenant_id=str(tenant), user_id=str(user), cursor=None, page_size=25,

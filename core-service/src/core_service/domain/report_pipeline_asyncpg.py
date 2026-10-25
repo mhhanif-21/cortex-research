@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
+from persistence.report_admission import lock_report_account, reserve_report_job
 
 from contracts.api.v1.report_pipeline import ReportGenerationSubmission, ReportPipelineStatus
 from core_service.domain.report_pipeline_asyncpg_reads import ReportAsyncpgReadMixin
@@ -17,7 +18,7 @@ from core_service.domain.report_pipeline_base import (
     report_business_key,
 )
 from core_service.domain.job_queue_enqueue import enqueue_job
-from core_service.domain.report_pipeline_helpers import public_job_status
+from core_service.domain.report_pipeline_helpers import public_job_status, report_job_identity
 from core_service.domain.report_format_settings import resolve_pipeline_version
 
 
@@ -25,6 +26,7 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
     """Supabase/PostgreSQL adapter for Core's v2 submission/read surface."""
 
     def __init__(self, pool, asset_gateway: PrivateAssetGateway | None = None) -> None:
+        """Mengikat pool, asset_gateway untuk operasi AsyncpgReportPipelineRepository."""
         self._pool = pool
         self._asset_gateway = asset_gateway
 
@@ -43,6 +45,7 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
         user_uuid = UUID(user_id)
         async with self._pool.acquire() as conn:
             async with conn.transaction():
+                await lock_report_account(conn, tenant_uuid, user_uuid)
                 pipeline_version = await resolve_pipeline_version(
                     conn, tenant_uuid, user_uuid, pipeline_version
                 )
@@ -65,7 +68,6 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
                     FROM job_queue
                     WHERE user_id = $1 AND job_type = $2
                       AND business_key = $3 AND idempotency_key = $4
-                    FOR UPDATE
                     """,
                     user_uuid, V2_REPORT_JOB_TYPE, business_key, idempotency_key,
                 )
@@ -88,7 +90,6 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
                       AND status IN ('queued', 'running', 'retryable')
                     ORDER BY created_at DESC
                     LIMIT 1
-                    FOR UPDATE
                     """,
                     user_uuid, V2_REPORT_JOB_TYPE, business_key,
                 )
@@ -157,9 +158,10 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
         day_end = day_start + timedelta(days=1)
         async with self._pool.acquire() as conn:
             async with conn.transaction():
+                await lock_report_account(conn, tenant_uuid, user_uuid)
                 job = await conn.fetchrow(
                     """
-                    SELECT job_id, business_key, status, error_reason
+                    SELECT job_id, job_type, business_key, status, error_reason
                     FROM job_queue
                     WHERE job_id = $1 AND tenant_id = $2 AND user_id = $3
                     FOR UPDATE
@@ -169,8 +171,16 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
                 if job is None:
                     raise ReportPipelineNotFoundError("job not found")
 
+                paper_id, _pipeline_version = report_job_identity(job)
+                if not await conn.fetchval(
+                    "SELECT 1 FROM papers WHERE id=$1 AND tenant_id=$2 AND user_id=$3",
+                    paper_id, tenant_uuid, user_uuid,
+                ):
+                    raise ReportPipelineNotFoundError("report generation job not found")
+
                 if str(job["status"]) != "retryable":
                     raise ReportPipelineConflictError(f"job with status '{job['status']}' cannot be retried now")
+                await reserve_report_job(conn, tenant=tenant_uuid, user=user_uuid, job_id=job_id)
 
                 attempts_today = await conn.fetchval(
                     """
@@ -267,6 +277,7 @@ class AsyncpgReportPipelineRepository(ReportAsyncpgReadMixin, ReportPipelineRepo
     async def _reconcile_object_keys(
         self, tenant: UUID, user: UUID, report_id: UUID, object_keys: tuple[str, ...]
     ) -> bool:
+        """Merekonsiliasi kunci objek privat yang perlu dibersihkan setelah penghapusan laporan."""
         if not object_keys or self._asset_gateway is None:
             return False
         try:

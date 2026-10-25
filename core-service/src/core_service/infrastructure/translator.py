@@ -102,10 +102,7 @@ def translate_abstracts_sync(
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     translator_version: str | None = None,
 ) -> list[str | None]:
-    """Menerjemahkan batch teks via Azure Translator dengan guard allowlist, timeout, dan retry.
-
-    Selalu gagal lembut dengan mengembalikan None per item tanpa melempar exception.
-    """
+    """Menerjemahkan batch teks via Azure Translator dengan guard allowlist, timeout, dan retry."""
     if not texts:
         return []
     if timeout_seconds <= 0:
