@@ -21,6 +21,7 @@ PipelineVersion = Literal[
     "critical_review_v1",
 ]
 ReportJobStatus = Literal["queued", "running", "retryable", "succeeded", "failed"]
+ReportSort = Literal["newest", "oldest", "highest_rated"]
 
 
 class _PublicApiContract(ContractBaseModel):
@@ -30,6 +31,7 @@ class _PublicApiContract(ContractBaseModel):
 
 
 def _non_blank(value: str) -> str:
+    """Menolak nilai teks kosong setelah normalisasi spasi."""
     value = value.strip()
     if not value:
         raise ValueError("value must not be blank")
@@ -102,7 +104,7 @@ class ReportListItem(_PublicApiContract):
     paper_id: UUID
     status: str
     pipeline_version: str | None = None
-    content_markdown: str = Field(min_length=1)
+    summary: str = Field(max_length=240)
     signal_refs: list[UUID] = Field(default_factory=list)
     title: str = Field(min_length=1)
     authors: list[str] = Field(default_factory=list)
@@ -164,5 +166,6 @@ __all__ = [
     "ReportListItem",
     "ReportPage",
     "ReportJobStatus",
+    "ReportSort",
     "ReportPipelineStatus",
 ]

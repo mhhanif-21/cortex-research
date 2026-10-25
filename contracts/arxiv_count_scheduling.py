@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 from uuid import UUID, uuid4
 
-from contracts.arxiv import resolve_catalog_entry
+from contracts.arxiv_catalog import resolve_category_metadata
 from contracts.daily_scheduling import resolve_user_timezone
 
 
@@ -33,12 +33,8 @@ async def load_active_arxiv_scope(
     )
     codes: set[str] = set()
     for row in rows:
-        description = row["description"] or ""
-        if description.startswith("system:") and len(description.split(":")) == 3:
-            code = description.split(":")[2]
-        else:
-            entry = resolve_catalog_entry(row["name"])
-            code = entry[2] if entry is not None else ""
+        entry = resolve_category_metadata(row["name"], row["description"])
+        code = entry[2] if entry is not None else ""
         if ARXIV_CATEGORY_PATTERN.fullmatch(code):
             codes.add(code)
     if not codes:

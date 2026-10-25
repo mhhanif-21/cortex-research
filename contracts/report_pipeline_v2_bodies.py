@@ -39,6 +39,7 @@ class SectionBody(ContractBaseModel):
 
     @model_validator(mode="after")
     def _unique_visual_leads(self) -> "SectionBody":
+        """Menolak identitas visual utama yang berulang pada satu bagian laporan."""
         visual_ids = [lead.visual_id for lead in self.visual_leads]
         if len(visual_ids) != len(set(visual_ids)):
             raise ValueError("section body cannot repeat visual leads")
@@ -54,6 +55,7 @@ class SectionBodiesOutput(ContractBaseModel):
 
     @model_validator(mode="after")
     def _unique_sections(self) -> "SectionBodiesOutput":
+        """Memastikan identitas setiap bagian laporan bersifat unik."""
         section_ids = [body.source_section_id for body in self.section_bodies]
         if len(section_ids) != len(set(section_ids)):
             raise ValueError("section_bodies must use unique source_section_id values")

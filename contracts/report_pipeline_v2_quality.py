@@ -49,6 +49,7 @@ class QualityResultOutput(ContractBaseModel):
 
     @model_validator(mode="after")
     def _passing_result_has_no_errors(self) -> "QualityResultOutput":
+        """Menolak hasil kualitas berstatus lulus yang masih memuat temuan error."""
         has_error = any(
             finding.severity == "error"
             for finding in (*self.deterministic_findings, *self.evaluator_findings)

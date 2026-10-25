@@ -1,11 +1,4 @@
-"""
-contracts/context.py
-Boundary: Application Core / Shared Contracts
-
-Provides the standard RequestContext and related primitives used 
-to propagate tracking, idempotency, and actor metadata safely 
-across application layers.
-"""
+"""Kontrak konteks permintaan untuk pelacakan, idempotensi dan identitas aktor lintas lapisan."""
 from typing import Optional
 from uuid import UUID
 from pydantic import BaseModel, Field, field_validator

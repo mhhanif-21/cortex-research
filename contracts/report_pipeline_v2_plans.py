@@ -48,6 +48,7 @@ class ContentPlanOutput(ContractBaseModel):
 
     @model_validator(mode="after")
     def _unique_ids(self) -> "ContentPlanOutput":
+        """Menolak identitas berulang pada rencana konten laporan."""
         finding_ids = [item.finding_id for item in self.key_findings]
         visual_ids = [item.visual_id for item in self.visual_plan]
         if len(finding_ids) != len(set(finding_ids)):
@@ -85,6 +86,7 @@ class StructurePlanSection(ContractBaseModel):
 
     @model_validator(mode="after")
     def _container_has_no_generated_content(self) -> "StructurePlanSection":
+        """Menolak konten hasil generasi pada struktur kontainer rencana laporan."""
         if self.section_kind == "container_only" and (
             self.key_point_ids or self.visual_placements
         ):
@@ -104,6 +106,7 @@ class StructurePlanOutput(ContractBaseModel):
 
     @model_validator(mode="after")
     def _unique_sections_and_visuals(self) -> "StructurePlanOutput":
+        """Memvalidasi keunikan identitas bagian dan visual pada rencana struktur."""
         section_ids = [item.source_section_id for item in self.report_sections]
         visual_ids = [
             placement.visual_id

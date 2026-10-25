@@ -70,3 +70,13 @@ def test_correlation_id_is_documented():
     assert field_info is not None, "correlation_id field must exist"
     assert field_info.description is not None, "correlation_id must have a description for OpenAPI"
     assert "tracing" in field_info.description.lower() or "correlation" in field_info.description.lower()
+
+
+def test_nested_redaction_copies_metadata_without_mutating_input():
+    """Menyensor daftar bersarang tanpa mengubah input atau metadata publik."""
+    details = {"items": [{"authorization": "fixture-value", "safe": 3}], "prompt": "fixture-prompt"}
+    envelope = build_error_envelope("internal_error", "Failure", uuid4(), details)
+    assert envelope.error.details == {
+        "items": [{"authorization": "***REDACTED***", "safe": 3}], "prompt": "***REDACTED***",
+    }
+    assert details["items"][0]["authorization"] == "fixture-value"

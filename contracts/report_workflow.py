@@ -15,6 +15,7 @@ _PayloadT = TypeVar("_PayloadT")
 
 
 def _text(value: str) -> str:
+    """Mengambil teks tidak kosong dari pemetaan payload workflow laporan."""
     if not value.strip():
         raise ValueError("value must not be blank")
     return value

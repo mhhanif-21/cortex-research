@@ -19,17 +19,7 @@ class ProductionBindingConfigurationError(RuntimeError):
 
 
 def validate_production_binding(*, runtime_mode: str, binding_name: str, binding_value: str) -> None:
-    """Reject mock-like adapter values when a process runs in production mode.
-
-    Args:
-        runtime_mode: Declared runtime mode, such as ``test`` or ``production``.
-        binding_name: Safe configuration key being inspected.
-        binding_value: Adapter/provider identifier; secrets are never accepted here.
-
-    Raises:
-        ProductionBindingConfigurationError: If mode/value is invalid or a
-            production binding contains a forbidden adapter marker.
-    """
+    """Menolak adapter mock pada mode production sebelum proses membuka resource runtime."""
 
     normalized_mode = runtime_mode.strip().casefold()
     if normalized_mode not in {"local", "test", "production"}:

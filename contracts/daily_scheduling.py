@@ -1,8 +1,4 @@
-"""Modul penjadwalan harian kanonik yang dipakai core-service dan compute-worker.
-
-Perhitungan waktu berikutnya untuk inactivity, daily fetch, dan daily reminder
-harus identik di kedua service sehingga hanya ada satu sumber kebenaran jadwal.
-"""
+"""Modul penjadwalan harian kanonik yang dipakai core-service dan compute-worker."""
 
 from __future__ import annotations
 
@@ -33,11 +29,7 @@ def calculate_next_schedule_times(
     user_timezone: str | None = None,
     now_utc: datetime | None = None,
 ) -> dict[str, tuple[datetime, date]]:
-    """Menghitung next_attempt_at UTC dan tanggal target lokal setiap job harian.
-
-    Returns:
-        Mapping job_type -> (utc_next_attempt_at, local_target_date).
-    """
+    """Menghitung next_attempt_at UTC dan tanggal target lokal setiap job harian."""
 
     tz = resolve_user_timezone(user_timezone)
     current_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)

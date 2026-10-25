@@ -40,6 +40,7 @@ FailureKind = Literal[
     "input_too_large",
     "provider_http_error",
     "network_error",
+    "cancelled",
     "budget_exhausted",
     "model_unavailable",
     "configuration_error",

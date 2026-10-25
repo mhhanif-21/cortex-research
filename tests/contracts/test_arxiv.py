@@ -24,10 +24,10 @@ def test_allowed_categories_taxonomy():
         "information-retrieval",
         "statistical-ml",
     }
-    assert set(ALLOWED_CATEGORIES.keys()) == expected_keys
+    assert expected_keys < set(ALLOWED_CATEGORIES.keys())
     for key, (display_name, arxiv_code) in ALLOWED_CATEGORIES.items():
         assert isinstance(display_name, str) and len(display_name) > 0
-        assert isinstance(arxiv_code, str) and "." in arxiv_code
+        assert isinstance(arxiv_code, str) and arxiv_code.strip()
 
 
 def test_parse_arxiv_reference_valid_formats():

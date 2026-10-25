@@ -1,8 +1,4 @@
-"""Registry identitas lima format laporan yang didukung jalur produksi.
-
-Modul ini menjadi satu-satunya sumber kebenaran untuk ID versi pipeline report
-beserta label bahasa Inggris yang ditampilkan ke pengguna.
-"""
+"""Registry identitas lima format laporan yang didukung jalur produksi."""
 
 from __future__ import annotations
 

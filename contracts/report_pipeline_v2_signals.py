@@ -68,6 +68,7 @@ class ProviderAttemptArtifact(ContractBaseModel):
 
     @model_validator(mode="after")
     def _validate_outcome(self) -> "ProviderAttemptArtifact":
+        """Memvalidasi kesesuaian outcome dengan field sinyal yang diwajibkan."""
         if self.status == "succeeded":
             if self.failure_kind is not None or self.http_status is not None:
                 raise ValueError("successful attempts cannot have a failure or HTTP status")
@@ -106,6 +107,7 @@ class PipelineRunSummary(ContractBaseModel):
 
     @model_validator(mode="after")
     def _validate_model_coverage_and_budget(self) -> "PipelineRunSummary":
+        """Memvalidasi cakupan model dan konsumsi budget pada hasil evaluasi."""
         if len(self.executed_stages) != len(set(self.executed_stages)):
             raise ValueError("executed_stages must not repeat a stage")
         if set(self.executed_stages) & set(self.skipped_stages):
