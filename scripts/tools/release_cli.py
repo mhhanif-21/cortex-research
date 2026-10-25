@@ -168,8 +168,8 @@ def main() -> int:
                 raise ReleaseError("rollback memerlukan --release ID.")
             with release_lock(arguments.environment):
                 ensure_not_suspended(config)
-                rollback_pair(config, arguments.release_id)
-            print(f"[rollback] environment={arguments.environment} release={arguments.release_id} status=ready")
+                manifest = rollback_pair(config, arguments.release_id)
+            print(f"[rollback] environment={arguments.environment} release={manifest['release_id']} target={arguments.release_id} status=ready")
             return 0
         return legacy_command(arguments.command, config, arguments.release_id)
     except (DeploymentConfigurationError, ReleaseError, OSError, ValueError) as exc:

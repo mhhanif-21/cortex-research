@@ -15,8 +15,8 @@ import release_orchestration
 def _config() -> dict[str, str]:
     """Menyediakan identitas resource nonrahasia untuk skenario terisolasi."""
     return {
-        "environment": "validation",
-        "resource_group": "cortex-validation-rg",
+        "environment": "production",
+        "resource_group": "cortex-production-rg",
         "core_app": "cortex-core",
         "worker_job": "cortex-worker",
         "migrate_job": "cortex-migrate",
@@ -55,9 +55,9 @@ def _release_fixture(state: str = "preparing") -> dict[str, object]:
 
 def test_release_lock_rejects_concurrent_release(tmp_path: Path) -> None:
     """Lock kedua pada environment sama ditolak sampai release pertama selesai."""
-    with release_orchestration.release_lock("validation", tmp_path):
+    with release_orchestration.release_lock("production", tmp_path):
         with pytest.raises(release_manifest.ReleaseError, match="sedang berjalan"):
-            with release_orchestration.release_lock("validation", tmp_path):
+            with release_orchestration.release_lock("production", tmp_path):
                 pytest.fail("Lock release kedua tidak boleh masuk.")
 
 

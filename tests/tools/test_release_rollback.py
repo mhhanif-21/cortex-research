@@ -16,8 +16,8 @@ import release_orchestration
 def _config() -> dict[str, str]:
     """Menyediakan identitas resource nonrahasia untuk skenario terisolasi."""
     return {
-        "environment": "validation",
-        "resource_group": "cortex-validation-rg",
+        "environment": "production",
+        "resource_group": "cortex-production-rg",
         "core_app": "cortex-core",
         "worker_job": "cortex-worker",
         "migrate_job": "cortex-migrate",
@@ -31,12 +31,12 @@ def _manifest(release_id: str, state: str = "ready", head: str = "head-a") -> di
     worker_digest = "sha256:" + hashlib.sha256(f"{release_id}:worker".encode()).hexdigest()
     return {
         "release_id": release_id,
-        "environment": "validation",
+        "environment": "production",
         "created_at": f"2026-10-13T00:00:{1 if release_id == 'old' else 2:02d}+00:00",
         "registry": "cortexregistry",
         "registry_server": "registry.example",
         "resources": {
-            "resource_group": "cortex-validation-rg",
+            "resource_group": "cortex-production-rg",
             "core_app": "cortex-core",
             "worker_job": "cortex-worker",
             "migrate_job": "cortex-migrate",
@@ -59,7 +59,7 @@ def _mock_active_pair(
     monkeypatch: pytest.MonkeyPatch,
     manifest: dict[str, object],
     pair: dict[str, str] | None = None,
-) -> None:
+) -> dict[str, str]:
     """Memproyeksikan image dan revision aktif seperti respons Azure CLI."""
     pair = pair or {
         "core_image": manifest["images"]["core"],
@@ -79,11 +79,12 @@ def _mock_active_pair(
 
     monkeypatch.setattr(release_orchestration, "azure_json", query)
     monkeypatch.setattr(release_orchestration, "azure_text", lambda *args: "registry.example")
+    return pair
 
 
 def test_rollback_refuses_schema_incompatible_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Rollback berhenti sebelum perubahan Azure jika schema head sudah maju."""
-    directory = tmp_path / "validation"
+    directory = tmp_path / "production"
     directory.mkdir()
     (directory / "old.json").write_text(json.dumps(_manifest("old", head="head-old")))
     latest = _manifest("new", head="head-new")
@@ -100,7 +101,7 @@ def test_rollback_refuses_stale_local_manifest_when_azure_pair_differs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Manifest lokal stale tidak membuktikan schema bila Azure menjalankan pasangan lain."""
-    directory = tmp_path / "validation"
+    directory = tmp_path / "production"
     directory.mkdir()
     old = _manifest("old", head="head-same")
     latest = _manifest("new", head="head-same")
@@ -118,7 +119,7 @@ def test_rollback_refuses_unknown_azure_pair_without_matching_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Image aktif tanpa manifest lokal yang cocok membuat rollback gagal tertutup."""
-    directory = tmp_path / "validation"
+    directory = tmp_path / "production"
     directory.mkdir()
     (directory / "old.json").write_text(json.dumps(_manifest("old")))
     _mock_active_pair(monkeypatch, _manifest("external"))
@@ -133,7 +134,7 @@ def test_rollback_refuses_matching_images_with_unmatched_core_revision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Image sama dengan revision Core berbeda tidak membuktikan manifest aktif."""
-    directory = tmp_path / "validation"
+    directory = tmp_path / "production"
     directory.mkdir()
     latest = _manifest("latest")
     (directory / "latest.json").write_text(json.dumps(latest))
@@ -159,7 +160,7 @@ def test_rollback_refuses_matching_images_with_unmatched_core_revision(
 
 def test_rollback_refuses_manifest_for_different_resource_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Manifest dari resource lain ditolak sebelum pembacaan atau perubahan Azure."""
-    directory = tmp_path / "validation"
+    directory = tmp_path / "production"
     directory.mkdir()
     target = _manifest("old")
     target["resources"]["resource_group"] = "other-resource-group"
@@ -175,7 +176,7 @@ def test_rollback_refuses_when_latest_migration_status_is_ambiguous(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Migration gagal setelah start membuat schema ambigu dan memblokir rollback."""
-    directory = tmp_path / "validation"
+    directory = tmp_path / "production"
     directory.mkdir()
     (directory / "old.json").write_text(json.dumps(_manifest("old", head="head-old")))
     failed = _manifest("failed", state="migration_failed", head="head-old")
@@ -190,21 +191,22 @@ def test_rollback_refuses_when_latest_migration_status_is_ambiguous(
 
 def test_rollback_applies_both_images_for_compatible_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Rollback kompatibel memperbarui API dan worker ke digest release yang sama."""
-    directory = tmp_path / "validation"
+    directory = tmp_path / "production"
     directory.mkdir()
     (directory / "old.json").write_text(json.dumps(_manifest("old", head="head-same")))
     latest = _manifest("new", head="head-same")
     (directory / "new.json").write_text(json.dumps(latest))
-    _mock_active_pair(monkeypatch, latest)
+    active = _mock_active_pair(monkeypatch, latest)
     monkeypatch.setattr(release_orchestration, "ensure_not_suspended", lambda *args: None)
-    monkeypatch.setattr(release_orchestration, "check_readiness", lambda config: {"status": "ready"})
+    monkeypatch.setattr(release_orchestration, "check_readiness", lambda config: {"status": "ready", "smoke": "passed"})
     writes: list[tuple[str, str]] = []
-    monkeypatch.setattr(release_orchestration, "_set_job_image", lambda config, job, image, runner: writes.append((job, image)))
+    monkeypatch.setattr(release_orchestration, "_set_job_image", lambda config, job, image, runner: (writes.append((job, image)), active.update(worker_image=image)))
     calls: list[list[str]] = []
 
     def runner(command: list[str], **kwargs: object) -> SimpleNamespace:
         """Merekam update API tanpa memanggil Azure."""
         calls.append(command)
+        active.update(core_image=command[command.index("--image") + 1], core_revision="core--rollback")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     release_orchestration.rollback_pair(_config(), "old", directory, runner)
@@ -217,7 +219,7 @@ def test_rollback_accepts_recorded_api_only_partial_pair_with_same_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Partial rollout tercatat membolehkan rollback bila image aktif cocok persis."""
-    directory = tmp_path / "validation"
+    directory = tmp_path / "production"
     directory.mkdir()
     target = _manifest("old", head="head-same")
     partial = _manifest("new", state="partial_rollout", head="head-same")
@@ -234,16 +236,17 @@ def test_rollback_accepts_recorded_api_only_partial_pair_with_same_schema(
     partial["rollout"] = {"previous": previous, "observed": observed}
     (directory / "old.json").write_text(json.dumps(target))
     (directory / "new.json").write_text(json.dumps(partial))
-    _mock_active_pair(monkeypatch, partial, observed)
+    active = _mock_active_pair(monkeypatch, partial, observed)
     monkeypatch.setattr(release_orchestration, "ensure_not_suspended", lambda *args: None)
-    monkeypatch.setattr(release_orchestration, "check_readiness", lambda config: {"status": "ready"})
+    monkeypatch.setattr(release_orchestration, "check_readiness", lambda config: {"status": "ready", "smoke": "passed"})
     writes: list[tuple[str, str]] = []
-    monkeypatch.setattr(release_orchestration, "_set_job_image", lambda config, job, image, runner: writes.append((job, image)))
+    monkeypatch.setattr(release_orchestration, "_set_job_image", lambda config, job, image, runner: (writes.append((job, image)), active.update(worker_image=image)))
     calls: list[list[str]] = []
 
     def runner(command: list[str], **kwargs: object) -> SimpleNamespace:
         """Merekam update API untuk menguji rollback pasangan tanpa Azure."""
         calls.append(command)
+        active.update(core_image=command[command.index("--image") + 1], core_revision="core--rollback")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     release_orchestration.rollback_pair(_config(), "old", directory, runner)
