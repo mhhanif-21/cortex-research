@@ -1,8 +1,8 @@
-"""tests for report notification construction and post-commit hooks."""
+"""Pengujian notifikasi laporan dan urutan hook setelah completion lease yang sah."""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,6 +20,7 @@ from compute_worker.service.report_notification_service import ReportNotificatio
 
 
 def _job(*, job_type: str = "report_generation") -> Job:
+    """Membentuk job notifikasi yang memiliki lease aktif milik worker penguji."""
     now = datetime.now(timezone.utc)
     return Job(
         job_id=uuid4(),
@@ -29,7 +30,7 @@ def _job(*, job_type: str = "report_generation") -> Job:
         business_key="2401.12345",
         status=JobStatus.RUNNING,
         lease_owner="worker-s5-t08",
-        lease_expires_at=now,
+        lease_expires_at=now + timedelta(minutes=30),
         heartbeat_at=now,
         correlation_id=uuid4(),
         created_at=now,
@@ -167,7 +168,9 @@ class FakeJobRepository:
         return job
 
     async def complete_atomically(self, job, outcome, error_reason=None):
+        """Mencatat outcome dan mengembalikan keberhasilan completion untuk hook."""
         self.completed = outcome == JobOutcome.FAILED
+        return True
 
 
 class FailingRouter:
@@ -186,6 +189,7 @@ class FailureHook:
 
 @pytest.mark.asyncio
 async def test_lease_manager_notifies_terminal_report_failure_after_commit():
+    """Notifikasi kegagalan hanya dipanggil setelah completion terminal tersimpan."""
     job = _job()
     repository = FakeJobRepository(job)
     hook = FailureHook(repository)
@@ -203,6 +207,7 @@ async def test_lease_manager_notifies_terminal_report_failure_after_commit():
 
 @pytest.mark.asyncio
 async def test_notification_hook_failure_does_not_change_terminal_outcome():
+    """Kegagalan pengiriman notifikasi tidak mengganti outcome terminal tersimpan."""
     job = _job()
     repository = FakeJobRepository(job)
 

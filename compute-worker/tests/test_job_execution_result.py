@@ -1,9 +1,6 @@
-"""
-Unit tests for JobExecutionResult contract and LeaseManager unpacking.
-Verifies failure_code preservation across success, retryable, and terminal failure states.
-"""
+"""Pengujian hasil job, pelestarian kode kegagalan, dan completion dengan lease sah."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 import pytest
@@ -14,6 +11,7 @@ from compute_worker.service.lease_manager import LeaseManager
 
 
 def _make_test_job(job_type: str = "report_generation_v2") -> Job:
+    """Membentuk job yang sudah diklaim worker dengan lease dan attempt aktif."""
     now = datetime.now(timezone.utc)
     return Job(
         job_id=uuid4(),
@@ -22,6 +20,10 @@ def _make_test_job(job_type: str = "report_generation_v2") -> Job:
         job_type=job_type,
         business_key="report:html_single_paper_v2:test-paper",
         status=JobStatus.RUNNING,
+        lease_owner="test-worker",
+        lease_expires_at=now + timedelta(minutes=30),
+        attempt_count=1,
+        correlation_id=uuid4(),
         created_at=now,
         updated_at=now,
     )
@@ -66,11 +68,12 @@ def test_job_execution_result_constructors():
 
 @pytest.mark.asyncio
 async def test_lease_manager_unpacks_retryable_failure_code():
+    """Kode retry diteruskan tanpa diganti alasan umum pada completion yang sah."""
     job = _make_test_job()
     repo = MagicMock()
     repo.reclaim_expired = AsyncMock(return_value=0)
     repo.claim_next = AsyncMock(side_effect=[job, None])
-    repo.complete_atomically = AsyncMock()
+    repo.complete_atomically = AsyncMock(return_value=True)
 
     router = JobRouter()
     handler = _MockHandler(
@@ -95,11 +98,12 @@ async def test_lease_manager_unpacks_retryable_failure_code():
 
 @pytest.mark.asyncio
 async def test_lease_manager_unpacks_terminal_failure_code():
+    """Kegagalan terminal disimpan sebelum notifikasi dipanggil dengan kode aslinya."""
     job = _make_test_job()
     repo = MagicMock()
     repo.reclaim_expired = AsyncMock(return_value=0)
     repo.claim_next = AsyncMock(side_effect=[job, None])
-    repo.complete_atomically = AsyncMock()
+    repo.complete_atomically = AsyncMock(return_value=True)
 
     router = JobRouter()
     handler = _MockHandler(
@@ -156,6 +160,7 @@ async def test_v2_report_handler_fails_closed_on_model_route_invalid():
 
 @pytest.mark.asyncio
 async def test_job_repository_complete_atomically_transitions_paper_to_report_failed():
+    """Completion attempt aktif menandai paper gagal ketika batas retry harian tercapai."""
     from compute_worker.repository.job_repository import WorkerJobRepository
 
     paper_id = uuid4()
@@ -168,7 +173,12 @@ async def test_job_repository_complete_atomically_transitions_paper_to_report_fa
     tx.__aexit__ = AsyncMock(return_value=False)
     conn.transaction = MagicMock(return_value=tx)
 
-    conn.fetchrow = AsyncMock(side_effect=[{"job_id": job.id}, {"status": "running"}])
+    conn.fetchrow = AsyncMock(return_value={
+        "status": "running",
+        "lease_owner": job.lease_owner,
+        "lease_expires_at": job.lease_expires_at,
+        "attempt_count": job.attempt_count,
+    })
     conn.fetchval = AsyncMock(return_value=3)  # 3 attempts reached today -> force FAILED
     conn.execute = AsyncMock()
 
@@ -177,7 +187,7 @@ async def test_job_repository_complete_atomically_transitions_paper_to_report_fa
     pool.acquire.return_value.__aexit__.return_value = False
 
     repo = WorkerJobRepository(pool)
-    await repo.complete_atomically(job, JobOutcome.RETRYABLE, "PROVIDER_BUDGET_EXHAUSTED")
+    assert await repo.complete_atomically(job, JobOutcome.RETRYABLE, "PROVIDER_BUDGET_EXHAUSTED")
 
     # Verify that papers table transition to 'report_failed' was executed
     paper_updates = [
@@ -191,6 +201,7 @@ async def test_job_repository_complete_atomically_transitions_paper_to_report_fa
 
 
 def test_job_repository_reads_retry_environment_variables(monkeypatch):
+    """Override retry terbaca dan batas attempt kembali ke 30 menit saat tidak diisi."""
     from compute_worker.repository.job_repository import (
         get_retry_delay_hours,
         get_max_attempts_per_day,
@@ -213,6 +224,6 @@ def test_job_repository_reads_retry_environment_variables(monkeypatch):
 
     assert get_retry_delay_hours() == 4.0
     assert get_max_attempts_per_day() == 3
-    assert get_attempt_timeout_minutes() == 35
+    assert get_attempt_timeout_minutes() == 30
 
 
