@@ -126,8 +126,13 @@ async def test_fase2_runtime_schema_defaults_and_durable_report_timestamp():
 
 
 def test_fase2_runtime_remains_in_the_single_alembic_chain():
-    """Revisi runtime Fase 2 tetap menjadi induk namespace dengan tepat satu head."""
+    """Revisi runtime Fase 2 dan namespace tetap berada pada satu rantai migrasi."""
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
     assert script.get_heads() == [HEAD]
-    assert script.get_revision(HEAD).down_revision == "b8fase2runtime01"
+    lineage = {
+        revision.revision
+        for revision in script.walk_revisions("b8fase2runtime01", HEAD)
+    }
+    assert "b9cortexnamespace01" in lineage
+    assert script.get_revision("b9cortexnamespace01").down_revision == "b8fase2runtime01"
