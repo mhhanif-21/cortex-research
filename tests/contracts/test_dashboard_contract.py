@@ -39,3 +39,10 @@ def test_dashboard_rejects_negative_total() -> None:
     """Menolak jumlah paper total negatif meskipun seluruh status kosong."""
     with pytest.raises(ValidationError):
         DashboardSummary(total=-1, status_counts=DashboardStatusCounts())
+
+
+def test_processed_metric_rejects_negative_count() -> None:
+    """Menolak nilai processed negatif tanpa mengubah arti total seluruh paper."""
+    from contracts.api.v1.dashboard import ResearchMetrics
+    with pytest.raises(ValidationError):
+        ResearchMetrics(total_processed=-1)

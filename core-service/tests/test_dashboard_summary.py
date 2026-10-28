@@ -130,7 +130,7 @@ async def test_summary_counts_durable_reports_and_final_decision_actors(pool) ->
     repository = AsyncpgDashboardRepository(pool)
     summary = await repository.get_summary(tenant, user)
     assert summary.research_metrics.model_dump() == {
-        "reports_generated": 1, "rejected_by_user": 1,
+        "total_processed": 4, "reports_generated": 1, "rejected_by_user": 1,
         "selected_by_llm": 1, "skipped_by_llm": 1,
     }
     await pool.execute("DELETE FROM reports WHERE paper_id=$1", generated)
@@ -349,3 +349,23 @@ async def test_settings_timezone_and_reader_updates_share_lock_order(pool, monke
     assert saved.timezone == "UTC"
     assert saved.personalization_config["reader_theme"] == "dark"
     assert saved.version == 3
+
+
+@pytest.mark.asyncio
+async def test_global_category_snapshot_is_separate_from_account_counts(pool):
+    """Cache global membawa delapan domain tanpa mengubah jumlah paper akun."""
+    from contracts.arxiv_catalog import ARXIV_TAXONOMY
+    tenant, user = str(uuid4()), str(uuid4())
+    now = datetime.now(timezone.utc)
+    await pool.execute("DELETE FROM arxiv_group_snapshots")
+    await pool.execute("""INSERT INTO arxiv_group_snapshots(id,announcement_date,total_unique,group_counts,updated_at)
+        VALUES(1,$1,5,$2::jsonb,$3)""", now.date(), json.dumps({group.key: 1 for group in ARXIV_TAXONOMY}), now)
+    try:
+        summary = await AsyncpgDashboardRepository(pool).get_summary(tenant, user)
+        assert summary.total == 0
+        assert summary.arxiv_global.total_unique == 5
+        assert len(summary.arxiv_global.categories) == 8
+        assert summary.arxiv_global.categories[0].name == "Computer Science"
+        assert summary.arxiv_global.data_status == "fresh"
+    finally:
+        await pool.execute("DELETE FROM arxiv_group_snapshots")

@@ -37,6 +37,11 @@ class ArxivDailyCountAdapter:
         self._transport = transport
         self._rss_transport = rss_transport or ArxivRSSHTTPTransport()
 
+    async def count_group_announcements(self):
+        """Mengambil snapshot delapan domain memakai transport terbatas yang sama."""
+        from compute_worker.integration.arxiv_group_counts import count_groups
+        return await count_groups(self._rss_transport)
+
     async def count_announcements(self, codes: tuple[str, ...]) -> ArxivAnnouncementCounts:
         """Menghitung union ID paper baru dari seluruh RSS kategori yang tervalidasi."""
         normalized = tuple(sorted(set(codes)))

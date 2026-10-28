@@ -38,7 +38,7 @@ def test_upgrade_backfills_active_jobs_without_reinterpreting_provider_ledger(ru
             cursor.execute("SELECT sum(units) FROM quota_usage_log WHERE user_id=%s", (str(user),))
             assert cursor.fetchone()[0] == 99
             cursor.execute("SELECT version_num FROM cortex.alembic_version")
-            assert cursor.fetchall() == [("c10reportadmission01",)]
+            assert cursor.fetchall() == [("c11arxivgroups01",)]
     finally:
         connection.close()
         migrate("upgrade", "head")

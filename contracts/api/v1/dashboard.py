@@ -24,6 +24,7 @@ class DashboardStatusCounts(ApiContractModel):
 class ResearchMetrics(ApiContractModel):
     """Menghitung paper unik menurut laporan berhasil dan keputusan eksplisit."""
 
+    total_processed: int = Field(default=0, ge=0)
     reports_generated: int = Field(default=0, ge=0)
     rejected_by_user: int = Field(default=0, ge=0)
     selected_by_llm: int = Field(default=0, ge=0)
@@ -34,6 +35,7 @@ class ArxivCategoryCount(ApiContractModel):
     """Jumlah pengumuman baru untuk satu kategori arXiv aktif."""
 
     category_code: str
+    name: str | None = None
     count: int = Field(ge=0)
 
 
@@ -53,10 +55,30 @@ class ArxivDailyCount(ApiContractModel):
     last_success_at: datetime | None = None
 
 
+class ArxivMainCategoryCount(ApiContractModel):
+    """Menghitung paper unik untuk satu domain utama katalog kanonik."""
+
+    key: str
+    name: str
+    count: int = Field(ge=0)
+
+
+class ArxivGlobalSummary(ApiContractModel):
+    """Snapshot delapan domain publik dengan tanggal batch dan status kesegaran."""
+
+    announcement_date: date
+    total_unique: int = Field(ge=0)
+    updated_at: datetime
+    source_timezone: str = "America/New_York"
+    data_status: Literal["fresh", "stale", "no_announcement"]
+    categories: list[ArxivMainCategoryCount] = Field(min_length=8, max_length=8)
+
+
 class DashboardSummary(ApiContractModel):
     """Ringkasan paper pengguna tanpa pembatasan tanggal atau penggandaan laporan."""
 
     total: int = Field(ge=0)
     status_counts: DashboardStatusCounts
     arxiv_today: ArxivDailyCount | None = None
+    arxiv_global: ArxivGlobalSummary | None = None
     research_metrics: ResearchMetrics = Field(default_factory=ResearchMetrics)

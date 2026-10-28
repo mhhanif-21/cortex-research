@@ -6,12 +6,13 @@ from datetime import datetime, timezone
 import asyncpg
 
 from contracts.api.v1.dashboard import (
-    ArxivCategoryCount,
+    ArxivCategoryCount, ArxivGlobalSummary, ArxivMainCategoryCount,
     ArxivDailyCount,
     DashboardStatusCounts,
     DashboardSummary,
     ResearchMetrics,
 )
+from contracts.arxiv_catalog import ARXIV_TAXONOMY
 from contracts.daily_scheduling import resolve_user_timezone
 from contracts.arxiv_count_scheduling import load_active_arxiv_scope
 from core_service.domain.identifier import parse_uuid
@@ -31,7 +32,11 @@ DASHBOARD_COUNTS_SQL = """
 """
 
 DASHBOARD_RESEARCH_METRICS_SQL = """
-    SELECT count(DISTINCT id) FILTER (WHERE report_generated_at IS NOT NULL) AS reports_generated,
+    SELECT count(DISTINCT id) FILTER (WHERE
+               (decision IN ('selected','rejected','skipped') AND decision_actor IN ('user','llm'))
+               OR report_generated_at IS NOT NULL OR status::text IN ('report_ready','report_failed')
+           ) AS total_processed,
+           count(DISTINCT id) FILTER (WHERE report_generated_at IS NOT NULL) AS reports_generated,
            count(DISTINCT id) FILTER (WHERE decision='rejected' AND decision_actor='user') AS rejected_by_user,
            count(DISTINCT id) FILTER (WHERE decision='selected' AND decision_actor='llm') AS selected_by_llm,
            count(DISTINCT id) FILTER (WHERE decision='skipped' AND decision_actor='llm') AS skipped_by_llm
@@ -63,13 +68,30 @@ class AsyncpgDashboardRepository:
                     DASHBOARD_RESEARCH_METRICS_SQL, tenant_uuid, user_uuid,
                 )
                 counter = await self._daily_count(connection, tenant_uuid, user_uuid)
+                global_counter = await self._global_count(connection)
         counts = DashboardStatusCounts(
             **{row["dashboard_status"]: int(row["paper_count"]) for row in rows}
         )
         return DashboardSummary(
             total=sum(counts.model_dump().values()), status_counts=counts, arxiv_today=counter,
-            research_metrics=ResearchMetrics(**dict(metrics_row or {})),
+            research_metrics=ResearchMetrics(**dict(metrics_row or {})), arxiv_global=global_counter,
         )
+
+    @staticmethod
+    async def _global_count(connection) -> ArxivGlobalSummary | None:
+        """Membaca cache global tanpa menyimpulkan nol ketika batch belum tersedia."""
+        row = await connection.fetchrow("SELECT * FROM arxiv_group_snapshots WHERE id=1")
+        if row is None:
+            return None
+        counts = _category_count_mapping(row["group_counts"])
+        if set(counts) != {group.key for group in ARXIV_TAXONOMY}:
+            return None
+        hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        status = "stale" if row["updated_at"] < hour else ("fresh" if row["total_unique"] else "no_announcement")
+        return ArxivGlobalSummary(announcement_date=row["announcement_date"],
+            total_unique=row["total_unique"], updated_at=row["updated_at"], data_status=status,
+            categories=[ArxivMainCategoryCount(key=group.key, name=group.name, count=counts[group.key])
+                        for group in ARXIV_TAXONOMY])
 
     @staticmethod
     async def _daily_count(connection, tenant_id, user_id) -> ArxivDailyCount | None:
@@ -123,7 +145,9 @@ class AsyncpgDashboardRepository:
             announcement_date=row["announcement_date"],
             source_timezone=row["source_timezone"], total_unique=row["count"],
             categories=[
-                ArxivCategoryCount(category_code=code, count=count)
+                ArxivCategoryCount(category_code=code, count=count,
+                    name=next((item.name for group in ARXIV_TAXONOMY for item in group.subcategories
+                               if item.arxiv_category == code), code))
                 for code, count in sorted(category_counts.items())
             ],
             data_status=data_status, last_success_at=row["last_success_at"],

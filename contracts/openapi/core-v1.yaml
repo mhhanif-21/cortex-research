@@ -632,8 +632,9 @@ components:
     ResearchMetrics:
       type: object
       additionalProperties: false
-      required: [reports_generated, rejected_by_user, selected_by_llm, skipped_by_llm]
+      required: [total_processed, reports_generated, rejected_by_user, selected_by_llm, skipped_by_llm]
       properties:
+        total_processed: {type: integer, minimum: 0, description: Paper unik dengan keputusan user/LLM atau hasil generasi; tidak termasuk penemuan tanpa keputusan.}
         reports_generated: {type: integer, minimum: 0, description: Paper unik yang pernah memiliki laporan berhasil, termasuk laporan yang kemudian dihapus.}
         rejected_by_user: {type: integer, minimum: 0}
         selected_by_llm: {type: integer, minimum: 0}
@@ -644,6 +645,7 @@ components:
       required: [category_code, count]
       properties:
         category_code: {type: string}
+        name: {type: [string, 'null']}
         count: {type: integer, minimum: 0}
     ArxivDailyCount:
       type: object
@@ -661,6 +663,25 @@ components:
         categories: {type: array, items: {$ref: '#/components/schemas/ArxivCategoryCount'}}
         data_status: {type: string, enum: [fresh, no_announcement, stale, unavailable]}
         last_success_at: {type: [string, 'null'], format: date-time}
+    ArxivMainCategoryCount:
+      type: object
+      additionalProperties: false
+      required: [key, name, count]
+      properties:
+        key: {type: string}
+        name: {type: string}
+        count: {type: integer, minimum: 0}
+    ArxivGlobalSummary:
+      type: object
+      additionalProperties: false
+      required: [announcement_date, total_unique, updated_at, data_status, categories]
+      properties:
+        announcement_date: {type: string, format: date}
+        total_unique: {type: integer, minimum: 0}
+        updated_at: {type: string, format: date-time}
+        source_timezone: {type: string, default: America/New_York}
+        data_status: {type: string, enum: [fresh, stale, no_announcement]}
+        categories: {type: array, minItems: 8, maxItems: 8, items: {$ref: '#/components/schemas/ArxivMainCategoryCount'}}
     DashboardSummary:
       type: object
       additionalProperties: false
@@ -668,6 +689,7 @@ components:
       properties:
         total: {type: integer, minimum: 0, description: Hitungan paper legacy sepanjang waktu; report_ready termasuk accepted dan report_failed termasuk failed.}
         status_counts: {$ref: '#/components/schemas/DashboardStatusCounts'}
+        arxiv_global: {anyOf: [{$ref: '#/components/schemas/ArxivGlobalSummary'}, {type: 'null'}], default: null}
         arxiv_today: {anyOf: [{$ref: '#/components/schemas/ArxivDailyCount'}, {type: 'null'}], default: null}
         research_metrics: {$ref: '#/components/schemas/ResearchMetrics'}
     AuditEntry:

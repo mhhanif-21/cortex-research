@@ -75,20 +75,34 @@ class DailyOffersSummaryPanel extends StatelessWidget {
               style: TextStyle(fontSize: 13, color: tokens.ink2),
             )
           else
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: categories
-                  .map(
-                    (item) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Text(
-                        '${item.key}: ${item.value}',
-                        style: TextStyle(color: tokens.ink2),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns =
+                    constraints.maxWidth < 340 ||
+                        MediaQuery.textScalerOf(context).scale(14) > 20
+                    ? 1
+                    : 2;
+                final width =
+                    (constraints.maxWidth - (columns - 1) * 8) / columns;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final item in categories)
+                      SizedBox(
+                        key: ValueKey('offer-category-${item.key}'),
+                        width: width,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            '${item.key}: ${item.value}',
+                            style: TextStyle(color: tokens.ink2),
+                          ),
+                        ),
                       ),
-                    ),
-                  )
-                  .toList(growable: false),
+                  ],
+                );
+              },
             ),
           const SizedBox(height: 8),
           AppPrimaryButton(

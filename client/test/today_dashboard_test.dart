@@ -25,6 +25,7 @@ void main() {
   Map<String, Object?> summary({int count = 12}) => <String, Object?>{
     'total': 4,
     'research_metrics': <String, Object?>{
+      'total_processed': 4,
       'reports_generated': 21,
       'rejected_by_user': 3,
       'selected_by_llm': 4,
@@ -41,6 +42,8 @@ void main() {
       'processing': 8,
     },
     'arxiv_today': <String, Object?>{
+      'data_status': 'fresh',
+      'announcement_date': today,
       'local_date': today,
       'count': count,
       'updated_at': '2026-10-12T09:00:00Z',
@@ -109,9 +112,12 @@ void main() {
     expect(find.text('4'), findsWidgets);
     expect(find.text('Skipped by LLM'), findsOneWidget);
     expect(find.text('5'), findsWidgets);
-    expect(find.text('Total papers'), findsOneWidget);
+    expect(find.text('Total Papers Processed'), findsOneWidget);
     expect(find.text('4'), findsWidgets);
-    expect(find.text('12'), findsOneWidget);
+    expect(
+      find.text('12 unique new papers in your active subcategories'),
+      findsOneWidget,
+    );
     expect(find.textContaining('Asia/Jakarta'), findsOneWidget);
     expect(find.text('cs.AI'), findsOneWidget);
     expect(find.text('cs.LG'), findsOneWidget);
@@ -163,7 +169,10 @@ void main() {
       await tester.pumpWidget(_todayTestApp(repository));
       await tester.pumpAndSettle();
 
-      expect(find.text('0'), findsOneWidget);
+      expect(
+        find.text('0 unique new papers in your active subcategories'),
+        findsOneWidget,
+      );
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('today-open-daily-offers')),
         180,

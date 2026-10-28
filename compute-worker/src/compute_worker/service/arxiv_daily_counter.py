@@ -1,6 +1,7 @@
 """Handler penghitung arXiv harian dengan persistensi per jam dan penghentian scope nonaktif."""
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -30,6 +31,15 @@ class ArxivDailyCountJobHandler(JobHandler):
     async def handle(self, job: Job, context: JobContext) -> JobOutcome | JobExecutionResult:
         """Menyimpan batch sumber terbaru ke cache hari lokal dan menjadwalkan refresh berikutnya."""
         pool = await self._pool_provider()
+        if callable(getattr(type(self._adapter), 'count_group_announcements', None)):
+            from compute_worker.service.arxiv_group_snapshot import refresh_group_snapshot
+            async with pool.acquire() as connection:
+                active = await load_active_arxiv_scope(connection, job.tenant_id, job.user_id)
+            if active is not None:
+                try:
+                    await refresh_group_snapshot(pool, self._adapter, self._clock)
+                except ArxivError:
+                    logging.getLogger(__name__).warning('Arxiv global counts unavailable; retaining last snapshot')
         upstream_error: ArxivError | None = None
         async with pool.acquire() as connection:
             async with connection.transaction():

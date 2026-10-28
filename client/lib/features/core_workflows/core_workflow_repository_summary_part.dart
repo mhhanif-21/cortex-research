@@ -23,6 +23,11 @@ extension CoreDashboardRepository on CoreWorkflowRepository {
       return CoreWorkflowResult.ready(
         DashboardSummary(
           total: total,
+          arxivGlobal: value['arxiv_global'] == null
+              ? null
+              : ArxivGlobalSummary.fromJson(
+                  requireJsonObject(value['arxiv_global']),
+                ),
           statusCounts: statusCounts,
           researchMetrics: ResearchMetrics.fromJson(metricsValue),
           arxivToday: arxivValue == null

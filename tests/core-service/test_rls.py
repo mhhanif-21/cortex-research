@@ -198,12 +198,12 @@ def test_research_metrics_rls_counts_persisted_actors_only(setup_data):
         cur = as_user(conn, setup_data["owner_a"])
         cur.execute(query, (setup_data["tenant_a"], setup_data["owner_a"]))
         assert dict(cur.fetchone()) == {
-            "reports_generated": 1, "rejected_by_user": 1,
+            "total_processed": 4, "reports_generated": 1, "rejected_by_user": 1,
             "selected_by_llm": 1, "skipped_by_llm": 1,
         }
         cur.execute(query, (setup_data["tenant_b"], setup_data["owner_b"]))
         assert dict(cur.fetchone()) == {
-            "reports_generated": 0, "rejected_by_user": 0,
+            "total_processed": 0, "reports_generated": 0, "rejected_by_user": 0,
             "selected_by_llm": 0, "skipped_by_llm": 0,
         }
         conn.rollback()
@@ -211,7 +211,7 @@ def test_research_metrics_rls_counts_persisted_actors_only(setup_data):
         cur = as_user(conn, setup_data["guest_a"])
         cur.execute(query, (setup_data["tenant_a"], setup_data["owner_a"]))
         assert dict(cur.fetchone()) == {
-            "reports_generated": 0, "rejected_by_user": 0,
+            "total_processed": 0, "reports_generated": 0, "rejected_by_user": 0,
             "selected_by_llm": 0, "skipped_by_llm": 0,
         }
         conn.rollback()
