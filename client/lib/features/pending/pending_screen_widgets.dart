@@ -25,20 +25,33 @@ class _ActivityTabBar extends StatelessWidget {
         border: Border.all(color: tokens.border),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Row(
-        children: PendingTab.values
-            .map((tab) {
-              return Expanded(
-                child: _ActivityTab(
-                  tab: tab,
-                  label: labelFor(tab),
-                  count: counts[tab] ?? 0,
-                  selected: tab == selected,
-                  onTap: () => onSelect(tab),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+          final columns = scale > 1.5
+              ? 1
+              : constraints.maxWidth >= 700
+              ? 4
+              : 2;
+          final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final tab in PendingTab.values)
+                SizedBox(
+                  width: width,
+                  child: _ActivityTab(
+                    tab: tab,
+                    label: labelFor(tab),
+                    count: counts[tab] ?? 0,
+                    selected: tab == selected,
+                    onTap: () => onSelect(tab),
+                  ),
                 ),
-              );
-            })
-            .toList(growable: false),
+            ],
+          );
+        },
       ),
     );
   }
@@ -71,9 +84,9 @@ class _ActivityTab extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
         child: Container(
-          height: 44,
+          constraints: const BoxConstraints(minHeight: 48),
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           decoration: BoxDecoration(
             color: selected ? tokens.surface2 : tokens.transparent,
             borderRadius: BorderRadius.circular(10),
@@ -84,8 +97,6 @@ class _ActivityTab extends StatelessWidget {
               Flexible(
                 child: Text(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
@@ -95,8 +106,7 @@ class _ActivityTab extends StatelessWidget {
               ),
               const SizedBox(width: 5),
               Container(
-                constraints: const BoxConstraints(minWidth: 20),
-                height: 20,
+                constraints: const BoxConstraints(minHeight: 20),
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
@@ -152,25 +162,43 @@ class _ActivityShortcuts extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              AppPrimaryButton(
-                key: const ValueKey('activity-custom-research'),
-                label: 'Explore',
-                icon: Icons.travel_explore,
-                tone: AppButtonTone.secondary,
-                onPressed: onCustomResearch,
-              ),
-              AppPrimaryButton(
-                key: const ValueKey('activity-manual-arxiv'),
-                label: 'Manual arXiv',
-                icon: Icons.link,
-                tone: AppButtonTone.secondary,
-                onPressed: onManualArxiv,
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stacked =
+                  constraints.maxWidth < 330 ||
+                  MediaQuery.textScalerOf(context).scale(14) > 19;
+              final width = stacked
+                  ? constraints.maxWidth
+                  : (constraints.maxWidth - 8) / 2;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  SizedBox(
+                    width: width,
+                    child: AppPrimaryButton(
+                      key: const ValueKey('activity-custom-research'),
+                      label: 'Explore',
+                      icon: Icons.travel_explore,
+                      tone: AppButtonTone.secondary,
+                      expand: true,
+                      onPressed: onCustomResearch,
+                    ),
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: AppPrimaryButton(
+                      key: const ValueKey('activity-manual-arxiv'),
+                      label: 'Manual arXiv',
+                      icon: Icons.link,
+                      tone: AppButtonTone.secondary,
+                      expand: true,
+                      onPressed: onManualArxiv,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),
