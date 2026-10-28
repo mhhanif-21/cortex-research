@@ -91,6 +91,9 @@ void main() {
     );
 
     await _pickDailyTime(tester, hour: '08', minute: '00');
+    expect(client.commands, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('settings-save-daily-time')));
+    await tester.pumpAndSettle();
 
     expect(client.commands, hasLength(1));
     expect(client.commands.single.path, '/v1/settings');
@@ -98,7 +101,10 @@ void main() {
       (client.commands.single.body as Map<String, Object?>)['fetch_time'],
       '08:00',
     );
-    expect(find.text('Daily time saved.'), findsOneWidget);
+    expect(find.text('Settings saved'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('Settings saved'), findsNothing);
     preferences.dispose();
   });
 
@@ -125,9 +131,12 @@ void main() {
     );
 
     await _pickDailyTime(tester, hour: '08', minute: '00');
+    expect(client.commands, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('settings-save-daily-time')));
+    await tester.pumpAndSettle();
 
-    expect(find.textContaining('07:00'), findsOneWidget);
-    expect(find.textContaining('08:00'), findsNothing);
+    expect(find.textContaining('08:00'), findsOneWidget);
+    expect(find.text('Settings saved'), findsNothing);
     expect(find.byKey(const ValueKey('settings-status')), findsOneWidget);
     preferences.dispose();
   });

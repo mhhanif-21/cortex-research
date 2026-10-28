@@ -8,9 +8,14 @@ import 'settings_widgets.dart';
 /// Menampilkan entri laporan dengan nilai format default dari server.
 class SettingsReportsSection extends StatelessWidget {
   /// Membuat bagian reports dengan format bawaan yang aktif.
-  const SettingsReportsSection({super.key, required this.defaultFormatLabel});
+  const SettingsReportsSection({
+    super.key,
+    required this.defaultFormatLabel,
+    required this.onChooseFormat,
+  });
 
   final String defaultFormatLabel;
+  final VoidCallback? onChooseFormat;
 
   @override
   Widget build(BuildContext context) {
@@ -22,6 +27,7 @@ class SettingsReportsSection extends StatelessWidget {
           key: const ValueKey('settings-default-format'),
           title: 'Default format',
           value: defaultFormatLabel,
+          onTap: onChooseFormat,
         ),
       ],
     );

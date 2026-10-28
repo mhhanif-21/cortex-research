@@ -13,6 +13,9 @@ import 'settings_appearance_section.dart';
 import 'settings_reports_section.dart';
 import 'settings_research_section.dart';
 import 'settings_workflow_models.dart';
+import 'category_selection_screen.dart';
+import 'default_format_dialog.dart';
+import '../report_pipeline/report_pipeline_models.dart';
 
 class CoreSettingsWorkflowScreen extends StatefulWidget {
   const CoreSettingsWorkflowScreen({
@@ -41,7 +44,6 @@ class _CoreSettingsWorkflowScreenState
     extends State<CoreSettingsWorkflowScreen> {
   SettingsWorkflowData? _data;
   SettingsWorkflowFailure? _failure;
-  String? _notice;
   TimeOfDay? _dailyTime;
   final Set<String> _selectedKeys = <String>{};
   bool _loading = true;
@@ -121,7 +123,7 @@ class _CoreSettingsWorkflowScreenState
     return active.toSet().toList(growable: false);
   }
 
-  /// Membuka pemilih waktu Material dan menyimpan setelah pengguna menekan OK.
+  /// Membuka pemilih waktu dan menerapkan OK hanya pada draft lokal.
   Future<void> _chooseDailyTime() async {
     final data = _data;
     if (data == null) return;
@@ -131,17 +133,16 @@ class _CoreSettingsWorkflowScreenState
       initialTime: initial,
     );
     if (selected == null || !mounted) return;
-    await _saveDailyTime(selected);
+    setState(() => _dailyTime = selected);
   }
 
-  /// Menyimpan waktu harian; nilai lokal tidak berubah bila simpan gagal.
+  /// Menyimpan jadwal tersendiri dan mempertahankan draft bila request gagal.
   Future<void> _saveDailyTime(TimeOfDay time) async {
     final data = _data;
     if (data == null) return;
     setState(() {
       _saving = true;
       _failure = null;
-      _notice = null;
     });
     try {
       await widget.repository.saveDailyTime(
@@ -156,8 +157,8 @@ class _CoreSettingsWorkflowScreenState
         _selectedKeys
           ..clear()
           ..addAll(_activeSubcategoryKeys(reloaded));
-        _notice = 'Daily time saved.';
       });
+      _showSaved();
     } on SettingsWorkflowFailure catch (failure) {
       if (mounted) setState(() => _failure = failure);
     } finally {
@@ -165,66 +166,68 @@ class _CoreSettingsWorkflowScreenState
     }
   }
 
-  Future<void> _saveCategories() async {
-    if (_selectedKeys.isEmpty) {
-      setState(
-        () => _failure = const SettingsWorkflowFailure(
-          'Select at least one active subcategory.',
+  /// Membuka editor terisolasi dan mempertahankan draft waktu ketika kategori tersimpan.
+  Future<void> _openCategories() async {
+    final data = _data;
+    if (data == null || _saving) return;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CategorySelectionScreen(
+          catalog: data.categoryCatalog,
+          initialKeys: Set<String>.of(_selectedKeys),
+          onSave: widget.repository.replaceCategorySelection,
         ),
-      );
-      return;
-    }
-    setState(() {
-      _saving = true;
-      _failure = null;
-      _notice = null;
-    });
+      ),
+    );
+    if (!mounted || saved != true) return;
+    _showSaved();
     try {
-      await widget.repository.replaceCategorySelection(
-        _selectedKeys.toList(growable: false),
-      );
-      final reloaded = await widget.repository.load();
-      if (!mounted) return;
-      setState(() {
-        _data = reloaded;
-        _dailyTime = _parseTime(reloaded.settings.fetchTime);
-        _selectedKeys
-          ..clear()
-          ..addAll(_activeSubcategoryKeys(reloaded));
-        _notice = 'Settings saved.';
-      });
+      final fresh = await widget.repository.load();
+      if (mounted) {
+        setState(() {
+          _data = fresh;
+          _selectedKeys
+            ..clear()
+            ..addAll(_activeSubcategoryKeys(fresh));
+        });
+      }
     } on SettingsWorkflowFailure catch (failure) {
       if (mounted) setState(() => _failure = failure);
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _toggleSubcategory(String key, bool selected) {
-    if (selected && _selectedKeys.length >= 10) {
-      setState(
-        () => _failure = const SettingsWorkflowFailure(
-          'You can select up to 10 active subcategories.',
+  /// Menyimpan format melalui endpoint existing tanpa menyentuh jadwal atau kategori.
+  Future<void> _chooseDefaultFormat() async {
+    final data = _data;
+    if (data == null || _saving) return;
+    final saved = await showDefaultFormatDialog(
+      context,
+      current: data.settings.defaultPipelineVersion,
+      onSave: (version) => widget.repository.saveDefaultFormat(
+        settings: data.settings,
+        pipelineVersion: version,
+      ),
+    );
+    if (!mounted || saved != true) return;
+    _showSaved();
+    try {
+      final fresh = await widget.repository.load();
+      if (mounted) setState(() => _data = fresh);
+    } on SettingsWorkflowFailure catch (failure) {
+      if (mounted) setState(() => _failure = failure);
+    }
+  }
+
+  /// Menampilkan satu notifikasi sementara setelah operasi server berhasil.
+  void _showSaved() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Settings saved'),
+          duration: Duration(seconds: 3),
         ),
       );
-      return;
-    }
-    if (!selected && _selectedKeys.length <= 1) {
-      setState(
-        () => _failure = const SettingsWorkflowFailure(
-          'At least one active subcategory is required.',
-        ),
-      );
-      return;
-    }
-    setState(() {
-      _failure = null;
-      if (selected) {
-        _selectedKeys.add(key);
-      } else {
-        _selectedKeys.remove(key);
-      }
-    });
   }
 
   /// Menyimpan preferensi tampilan dan menampilkan hasilnya pada layar.
@@ -232,11 +235,10 @@ class _CoreSettingsWorkflowScreenState
     setState(() {
       _saving = true;
       _failure = null;
-      _notice = null;
     });
     try {
       await operation();
-      if (mounted) setState(() => _notice = 'Appearance saved.');
+      if (mounted) _showSaved();
     } on Object {
       if (mounted) {
         setState(
@@ -288,18 +290,21 @@ class _CoreSettingsWorkflowScreenState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (_notice != null || _failure != null) _statusBanner(),
+            if (_failure != null) _statusBanner(),
             SettingsResearchSection(
               data: data,
               dailyTime: _dailyTime,
               saving: _saving,
               selectedKeys: _selectedKeys,
               onChooseTime: _chooseDailyTime,
-              onToggleSubcategory: _toggleSubcategory,
-              onSaveCategories: _saveCategories,
+              onOpenCategories: _openCategories,
+              onSaveTime: () => _saveDailyTime(_dailyTime!),
             ),
             SettingsReportsSection(
-              defaultFormatLabel: data.settings.defaultPipelineVersion,
+              defaultFormatLabel:
+                  reportFormatLabels[data.settings.defaultPipelineVersion] ??
+                  data.settings.defaultPipelineVersion,
+              onChooseFormat: _saving ? null : _chooseDefaultFormat,
             ),
             _appearanceSection(context),
             SettingsAccountSection(
@@ -323,7 +328,7 @@ class _CoreSettingsWorkflowScreenState
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
       child: AppStatusBanner(
         key: const ValueKey('settings-status'),
-        message: failure?.message ?? _notice!,
+        message: failure?.message ?? 'Settings could not be saved.',
         tone: failure == null ? AppStatusTone.success : AppStatusTone.error,
       ),
     );

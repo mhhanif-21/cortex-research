@@ -39,7 +39,7 @@ void main() {
 
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Daily research'), findsOneWidget);
-    expect(find.text('Active subcategories'), findsOneWidget);
+    expect(find.text('Choose research subcategories'), findsOneWidget);
     expect(find.text('Reader appearance'), findsNothing);
     expect(find.text('Theme'), findsNothing);
     expect(find.text('Font'), findsNothing);
@@ -86,7 +86,7 @@ void main() {
     tester,
   ) async {
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.binding.setSurfaceSize(const Size(900, 9000));
+    await tester.binding.setSurfaceSize(const Size(900, 1000));
     final client = RecordingCoreApiClient(
       fetchResults: settingsReaderLoadResults(
         configuration: settingsReaderWideConfigurationPayload(),
@@ -110,34 +110,43 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(
-      find.byKey(const ValueKey('settings-catalog-group-multi')),
+      find.byKey(const ValueKey('settings-choose-subcategories')),
     );
     await tester.pumpAndSettle();
-
-    for (var index = 1; index < 10; index += 1) {
-      final subcategory = find.byKey(
-        ValueKey('settings-catalog-sub-$index'),
-        skipOffstage: false,
+    await tester.tap(find.byKey(const ValueKey('category-group-multi')));
+    await tester.pumpAndSettle();
+    for (var index = 1; index <= 10; index++) {
+      final option = find.byKey(ValueKey('subcategory-option-sub-$index'));
+      await tester.scrollUntilVisible(
+        option,
+        160,
+        scrollable: find.byType(Scrollable).last,
       );
-      await tester.ensureVisible(subcategory);
-      await tester.pumpAndSettle();
-      await tester.tap(subcategory);
-      await tester.pumpAndSettle();
+      await tester.tap(option);
+      await tester.pump();
     }
-    expect(find.text('10/10 active · Catalog: curated'), findsOneWidget);
-    final eleventh = find.byKey(
-      const ValueKey('settings-catalog-sub-10'),
-      skipOffstage: false,
-    );
-    await tester.ensureVisible(eleventh);
+    await tester.tap(find.byKey(const ValueKey('subcategory-ok')));
     await tester.pumpAndSettle();
-    await tester.tap(eleventh);
-    await tester.pumpAndSettle();
-    expect(
-      find.text('You can select up to 10 active subcategories.'),
-      findsOneWidget,
-    );
+    expect(find.text('11/10 selected'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('category-selection-save')));
+    await tester.pump();
+    expect(find.textContaining('at most 10'), findsOneWidget);
     expect(client.commands, isEmpty);
+    await tester.tap(find.text('Selected'));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('selected-sub-0'));
+    await tester.tap(
+      find.descendant(of: row, matching: find.byType(IconButton)),
+    );
+    await tester.pump();
+    expect(find.text('10/10 selected'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('category-selection-save')));
+    await tester.pumpAndSettle();
+    expect(client.commands.single.path, '/v1/settings/categories/selection');
+    expect(
+      (client.commands.single.body as Map<String, Object?>)['subcategory_keys'],
+      hasLength(10),
+    );
     preferences.dispose();
   });
 
