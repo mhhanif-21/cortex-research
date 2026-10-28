@@ -6,11 +6,12 @@ import '../../core/api/core_api_client.dart';
 import '../../core/api/json_codec.dart';
 import '../../core/api/request_ids.dart';
 import '../report_pipeline/report_pipeline_api.dart';
-import '../report_pipeline/report_pipeline_models.dart';
+import '../report_pipeline/report_pipeline_models.dart' as reports;
 import '../today/today_models.dart';
 import 'pending_models.dart';
 
-class CorePendingRepository implements PendingRepository {
+class CorePendingRepository
+    implements PendingRepository, PendingJobTrackingRepository {
   CorePendingRepository({
     required CoreApiClient client,
     required ReportPipelineApi reportApi,
@@ -107,6 +108,27 @@ class CorePendingRepository implements PendingRepository {
     );
   }
 
+  /// Memetakan status job kanonik tanpa menyimpulkan selesai dari daftar berhalaman.
+  @override
+  Future<ReportGenerationOutcome?> loadJobStatus(String jobId) async {
+    final result = await _reportApi.getStatus(
+      jobId: jobId,
+      metadata: _metadataFactory(),
+    );
+    final value = result.value;
+    if (!result.isSuccess || value == null) return null;
+    return switch (value.status) {
+      reports.ReportGenerationStatus.succeeded => ReportGenerationOutcome.ready(
+        jobId: jobId,
+      ),
+      reports.ReportGenerationStatus.failed => ReportGenerationOutcome.failed(
+        message: 'Report generation failed.',
+        retryAllowed: value.canRetryNow ?? false,
+      ),
+      _ => ReportGenerationOutcome.processing(jobId: jobId),
+    };
+  }
+
   static ({List<PendingPaper> papers, String? nextCursor}) _pageFromPayload(
     Object? payload,
   ) {
@@ -150,7 +172,7 @@ class CorePendingRepository implements PendingRepository {
               failureCode: requireJsonStringOrNull(paper, 'failure_code'),
             ),
             pipelineVersion: requireJsonStringOrNull(paper, 'pipeline_version'),
-            formatLabel: reportFormatLabels[paper['pipeline_version']],
+            formatLabel: reports.reportFormatLabels[paper['pipeline_version']],
           );
         })
         .toList(growable: false);

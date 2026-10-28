@@ -31,12 +31,10 @@ mixin _PendingScreenSections on State<PendingScreen> {
     final allEmpty =
         state.processingPapers.isEmpty &&
         state.deferredPapers.isEmpty &&
-        state.completedPapers.isEmpty &&
         state.failedPapers.isEmpty;
     if (!allEmpty) return false;
     return state.processingSyncState == PendingSyncState.empty &&
         state.deferredSyncState == PendingSyncState.empty &&
-        state.completedSyncState == PendingSyncState.empty &&
         state.failedSyncState == PendingSyncState.empty;
   }
 

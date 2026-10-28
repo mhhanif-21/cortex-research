@@ -1,6 +1,7 @@
 // Purpose: merender Activity sebagai shell tab dengan banner job dan detail kegagalan.
 // Layar menjalankan aksi melalui kontrak repositori yang diinjeksi oleh runtime.
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_routes.dart';
@@ -16,7 +17,7 @@ part 'pending_screen_cards.dart';
 part 'pending_screen_sections.dart';
 part 'pending_screen_widgets.dart';
 
-/// Menampilkan empat tab aktivitas: in progress, deferred, completed, dan failed.
+/// Menampilkan tiga tab aktivitas: deferred, in progress, dan failed.
 class PendingScreen extends StatefulWidget {
   const PendingScreen({
     super.key,
@@ -37,7 +38,9 @@ class PendingScreen extends StatefulWidget {
 }
 
 class _PendingScreenState extends State<PendingScreen>
-    with _PendingScreenSections {
+    with WidgetsBindingObserver, _PendingScreenSections {
+  Timer? _statusTimer;
+  bool _foreground = true;
   @override
   PendingViewModel get viewModel => widget.viewModel;
 
@@ -48,12 +51,33 @@ class _PendingScreenState extends State<PendingScreen>
     super.initState();
     viewModel.addListener(_onStateChanged);
     viewModel.load();
+    WidgetsBinding.instance.addObserver(this);
+    if (viewModel.repository is PendingJobTrackingRepository) {
+      _statusTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (_foreground &&
+            mounted &&
+            (viewModel.state.processingPapers.isNotEmpty ||
+                viewModel.state.generationState ==
+                    ReportGenerationState.processing)) {
+          unawaited(viewModel.refresh());
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    _statusTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     viewModel.removeListener(_onStateChanged);
     super.dispose();
+  }
+
+  /// Menyegarkan status setelah aplikasi kembali digunakan.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) unawaited(viewModel.refresh());
   }
 
   void _onStateChanged() {

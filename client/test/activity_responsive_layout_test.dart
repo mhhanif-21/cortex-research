@@ -31,19 +31,14 @@ void main() {
         final item = PendingFixtures.papers().first;
         model.state = model.state.copyWith(
           deferredPapers: List<PendingPaper>.filled(99, item),
-          completedPapers: List<PendingPaper>.filled(1000, item),
+          failedPapers: List<PendingPaper>.filled(1000, item),
           currentTab: PendingTab.deferred,
         );
         model.setTab(PendingTab.processing);
         await tester.pumpAndSettle();
         expect(find.text('99'), findsOneWidget);
         expect(find.text('1000'), findsOneWidget);
-        for (final label in [
-          'Deferred',
-          'In progress',
-          'Completed',
-          'Failed',
-        ]) {
+        for (final label in ['Deferred', 'In progress', 'Failed']) {
           expect(find.text(label), findsOneWidget);
         }
         final first = tester.getSize(

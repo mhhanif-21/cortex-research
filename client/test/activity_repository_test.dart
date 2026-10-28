@@ -68,7 +68,7 @@ void main() {
         viewModel.state.processingMessage,
         'Processing endpoint unavailable.',
       );
-      expect(viewModel.state.completedPapers.single.paper.id, 'completed-item');
+      expect(viewModel.state.completedPapers, isEmpty);
       expect(viewModel.state.failedPapers.single.paper.id, 'failed-item');
       viewModel.dispose();
     },
@@ -130,6 +130,46 @@ void main() {
     expect(client.requests.last.path, _path('deferred', cursor: 'next-page'));
     viewModel.dispose();
   });
+  for (final status in [
+    'queued',
+    'running',
+    'retryable',
+    'succeeded',
+    'failed',
+  ]) {
+    test(
+      'job tracking maps canonical $status through the production API',
+      () async {
+        const job = '33333333-3333-3333-3333-333333333333';
+        final client = FakeCoreApiClient()
+          ..respondWith<Object?>(
+            '/v1/reports/jobs/$job',
+            ApiResult<Object?>.success({
+              'job_id': job,
+              'paper_id': '44444444-4444-4444-4444-444444444444',
+              'pipeline_version': 'html_single_paper_v2',
+              'status': status,
+              'report_id': null,
+              'failure_code': null,
+              'error_reason': null,
+              'paper_title': null,
+              'updated_at': '2026-10-28T00:00:00Z',
+            }),
+          );
+        final outcome = await _coreRepository(client).loadJobStatus(job);
+        expect(outcome, isNotNull);
+        expect(
+          outcome!.state,
+          status == 'succeeded'
+              ? ReportGenerationState.ready
+              : status == 'failed'
+              ? ReportGenerationState.failed
+              : ReportGenerationState.processing,
+        );
+        expect(client.requests, hasLength(1));
+      },
+    );
+  }
 }
 
 /// Membuat metadata paper minimal yang diterima adapter repository produksi.

@@ -455,7 +455,7 @@ void main() {
 
     expect(find.text('In progress'), findsOneWidget);
     expect(find.text('Deferred'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Completed'), findsNothing);
     expect(find.text('Failed'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('activity-empty-processing')),
@@ -466,17 +466,14 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(const ValueKey('activity-tab-completed')));
+    await tester.tap(find.byKey(const ValueKey('activity-tab-failed')));
     await tester.pumpAndSettle();
 
     expect(
       find.byKey(const ValueKey('activity-empty-processing')),
       findsNothing,
     );
-    expect(
-      find.byKey(const ValueKey('activity-empty-completed')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('activity-empty-failed')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('activity-tab-deferred')));
     await tester.pumpAndSettle();

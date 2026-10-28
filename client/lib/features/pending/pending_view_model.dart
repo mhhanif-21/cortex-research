@@ -11,6 +11,15 @@ class PendingViewModel extends ChangeNotifier {
   final PendingRepository repository;
   PendingViewState state = const PendingViewState();
   bool _hasLoaded = false;
+  Future<void>? _refreshing;
+  bool _disposed = false;
+
+  /// Mengabaikan hasil sinkronisasi setelah scope dibuang.
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   Future<void> load({bool forceRefresh = false}) async {
     if (_hasLoaded && !forceRefresh) return;
@@ -18,48 +27,66 @@ class PendingViewModel extends ChangeNotifier {
     await refresh();
   }
 
-  Future<void> refresh() async {
+  /// Menggabungkan pemuatan bersamaan untuk mencegah snapshot saling menimpa.
+  Future<void> refresh() =>
+      _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+
+  /// Menyinkronkan tiga daftar Activity dan status job aktif.
+  Future<void> _refresh() async {
     final results = await Future.wait([
       repository.loadPending(),
       repository.loadProcessing(),
-      repository.loadCompleted(),
       repository.loadFailed(),
     ]);
 
     final deferredResult = results[0];
     final processingResult = results[1];
-    final completedResult = results[2];
-    final failedResult = results[3];
+    final failedResult = results[2];
 
     final deferred = _newestFirst(deferredResult.papers);
     final processing = _newestFirst(processingResult.papers);
-    final completed = _newestFirst(completedResult.papers);
     final failed = _newestFirst(failedResult.papers);
 
+    if (_disposed) return;
     state = state.copyWith(
       deferredPapers: deferred,
       processingPapers: processing,
-      completedPapers: completed,
       failedPapers: failed,
       syncState: deferredResult.syncState,
       message: deferredResult.message,
       deferredSyncState: deferredResult.syncState,
       processingSyncState: processingResult.syncState,
-      completedSyncState: completedResult.syncState,
       failedSyncState: failedResult.syncState,
       deferredMessage: deferredResult.message,
       processingMessage: processingResult.message,
-      completedMessage: completedResult.message,
       failedMessage: failedResult.message,
       deferredCursor: deferredResult.nextCursor,
       clearDeferredCursor: deferredResult.nextCursor == null,
       processingCursor: processingResult.nextCursor,
       clearProcessingCursor: processingResult.nextCursor == null,
-      completedCursor: completedResult.nextCursor,
-      clearCompletedCursor: completedResult.nextCursor == null,
       failedCursor: failedResult.nextCursor,
       clearFailedCursor: failedResult.nextCursor == null,
     );
+    final tracker = repository;
+    final jobId = state.jobId;
+    if (tracker is PendingJobTrackingRepository &&
+        jobId != null &&
+        state.generationState == ReportGenerationState.processing) {
+      final outcome = await (tracker as PendingJobTrackingRepository)
+          .loadJobStatus(jobId);
+      if (_disposed) return;
+      if (state.jobId == jobId && outcome != null) {
+        final terminal = outcome.state != ReportGenerationState.processing;
+        state = state.copyWith(
+          generationState: terminal
+              ? ReportGenerationState.idle
+              : outcome.state,
+          clearActivePaper: terminal,
+          clearJobId: terminal,
+          retryAllowed: false,
+        );
+      }
+    }
     notifyListeners();
   }
 

@@ -1,7 +1,7 @@
 // Bagian dari pending_screen.dart: widget tab, shortcut, dan state kosong Activity.
 part of 'pending_screen.dart';
 
-/// Membangun tab bar empat status aktivitas dengan lencana jumlah.
+/// Membangun tab bar tiga status aktivitas dengan lencana jumlah.
 class _ActivityTabBar extends StatelessWidget {
   const _ActivityTabBar({
     required this.selected,
@@ -30,15 +30,19 @@ class _ActivityTabBar extends StatelessWidget {
           final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
           final columns = scale > 1.5
               ? 1
-              : constraints.maxWidth >= 700
-              ? 4
-              : 2;
+              : constraints.maxWidth >= 500
+              ? 3
+              : 1;
           final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
           return Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final tab in PendingTab.values)
+              for (final tab in const [
+                PendingTab.deferred,
+                PendingTab.processing,
+                PendingTab.failed,
+              ])
                 SizedBox(
                   width: width,
                   child: _ActivityTab(

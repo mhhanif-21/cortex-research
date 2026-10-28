@@ -346,3 +346,9 @@ class PendingViewState {
     );
   }
 }
+
+/// Membaca status job yang sudah diterima tanpa mengirim ulang generasi.
+abstract interface class PendingJobTrackingRepository {
+  /// Mengembalikan status terbaru atau null ketika sinkronisasi belum tersedia.
+  Future<ReportGenerationOutcome?> loadJobStatus(String jobId);
+}
