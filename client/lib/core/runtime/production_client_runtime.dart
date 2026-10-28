@@ -125,7 +125,11 @@ class ProductionClientRuntime extends ChangeNotifier {
     _assetLoader?.close();
     _assetLoader = config.coreApiUri == null
         ? null
-        : ReaderAssetLoader(baseUri: config.coreApiUri!, session: auth);
+        : ReaderAssetLoader(
+            baseUri: config.coreApiUri!,
+            storageUri: config.supabaseUri,
+            session: auth,
+          );
     _accountId = auth.userId;
     sessionBootstrap = const LoginResult.sessionExpired();
     final generation = auth.accountGeneration;

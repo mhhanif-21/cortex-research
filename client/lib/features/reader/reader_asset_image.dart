@@ -73,6 +73,13 @@ class _ReaderAssetImageState extends State<ReaderAssetImage> {
           snapshot.data!,
           fit: BoxFit.contain,
           errorBuilder: widget.errorBuilder,
+          frameBuilder: (context, child, frame, synchronous) =>
+              synchronous || frame != null
+              ? child
+              : const SizedBox(
+                  height: 48,
+                  child: Center(child: Text('Loading image…')),
+                ),
         );
       },
     );

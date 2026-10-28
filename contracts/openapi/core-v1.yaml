@@ -264,6 +264,27 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+  /v1/reports/{report_id}/assets/{asset_id}:
+    get:
+      operationId: getReportAsset
+      tags: [reports]
+      description: Mengotorisasi manifest laporan sebelum mengarahkan ke signed URL privat berumur pendek.
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+        - name: asset_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '307':
+          description: Lokasi unduhan Storage privat; bearer Core tidak diteruskan.
+          headers:
+            Location:
+              required: true
+              schema: {type: string, format: uri}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /v1/reports/generate:
     post:
       operationId: generateReport

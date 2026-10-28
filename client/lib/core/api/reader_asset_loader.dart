@@ -1,4 +1,4 @@
-// Mengambil gambar privat dengan sesi terkini tanpa mengikuti redirect HTTP.
+// Mengambil gambar privat melalui satu redirect Storage yang diperiksa eksplisit.
 
 import 'dart:async';
 import 'dart:typed_data';
@@ -14,12 +14,14 @@ class ReaderAssetLoader {
   ReaderAssetLoader({
     required this.baseUri,
     required this.session,
+    this.storageUri,
     http.Client? client,
     this.maxBytes = 8 * 1024 * 1024,
     this.timeout = const Duration(seconds: 30),
   }) : _client = client ?? http.Client(),
        _generation = session.accountGeneration;
   final Uri baseUri;
+  final Uri? storageUri;
   final SupabaseAuthSessionManager session;
   final http.Client _client;
   final int _generation;
@@ -37,6 +39,30 @@ class ReaderAssetLoader {
       RegExp(
         '^/v1/reports/$uuidPattern/assets/$uuidPattern\$',
       ).hasMatch(uri.path);
+
+  /// Membatasi tujuan signed URL ke endpoint object Storage proyek yang sama.
+  bool _allowedStorage(Uri uri) {
+    final configured = storageUri;
+    final segments = uri.pathSegments;
+    return configured != null &&
+        uri.scheme == 'https' &&
+        uri.origin == configured.origin &&
+        uri.userInfo.isEmpty &&
+        !uri.hasFragment &&
+        segments.length >= 6 &&
+        segments.take(4).join('/') == 'storage/v1/object/sign' &&
+        segments
+            .skip(4)
+            .every(
+              (part) =>
+                  part.isNotEmpty &&
+                  part != '.' &&
+                  part != '..' &&
+                  !part.contains('/') &&
+                  !part.contains('\\'),
+            ) &&
+        (uri.queryParameters['token']?.isNotEmpty ?? false);
+  }
 
   /// Memastikan byte dari akun lama tidak diteruskan ke widget gambar.
   void _checkAccount() {
@@ -76,7 +102,7 @@ class ReaderAssetLoader {
       final request = http.AbortableRequest('GET', uri, abortTrigger: aborted)
         ..followRedirects = false
         ..headers['Authorization'] = 'Bearer $token';
-      final response = await _client.send(request).timeout(timeout);
+      var response = await _client.send(request).timeout(timeout);
       _checkAccount();
       if (response.statusCode == 401 && attempt == 0) {
         await response.stream.listen(null).cancel();
@@ -84,6 +110,22 @@ class ReaderAssetLoader {
             token != session.accessToken || await session.refresh();
         if (refreshed) continue;
         throw StateError('Image session could not be refreshed.');
+      }
+      if (response.statusCode == 307) {
+        final location = response.headers['location'];
+        await response.stream.listen(null).cancel();
+        final target = location == null ? null : Uri.tryParse(location);
+        if (target == null || !_allowedStorage(target)) {
+          throw const FormatException('Image redirect is not allowed.');
+        }
+        _checkAccount();
+        final download = http.AbortableRequest(
+          'GET',
+          target,
+          abortTrigger: aborted,
+        )..followRedirects = false;
+        response = await _client.send(download).timeout(timeout);
+        _checkAccount();
       }
       if (response.statusCode != 200) {
         await response.stream.listen(null).cancel();
