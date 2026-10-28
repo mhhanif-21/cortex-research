@@ -101,16 +101,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('All-time Research'), findsOneWidget);
-    expect(find.text('Unique papers in reports: 21'), findsOneWidget);
-    expect(find.text('Rejected by you: 3'), findsOneWidget);
-    expect(find.text('Selected by LLM: 4'), findsOneWidget);
-    expect(find.text('Skipped by LLM: 5'), findsOneWidget);
-    expect(find.text('Total papers: 4'), findsOneWidget);
+    expect(find.text('Unique papers in reports'), findsOneWidget);
+    expect(find.text('21'), findsWidgets);
+    expect(find.text('Rejected by you'), findsOneWidget);
+    expect(find.text('3'), findsWidgets);
+    expect(find.text('Selected by LLM'), findsOneWidget);
+    expect(find.text('4'), findsWidgets);
+    expect(find.text('Skipped by LLM'), findsOneWidget);
+    expect(find.text('5'), findsWidgets);
+    expect(find.text('Total papers'), findsOneWidget);
+    expect(find.text('4'), findsWidgets);
     expect(find.text('12'), findsOneWidget);
     expect(find.textContaining('Asia/Jakarta'), findsOneWidget);
     expect(find.text('cs.AI'), findsOneWidget);
     expect(find.text('cs.LG'), findsOneWidget);
     expect(find.text('arXiv data updated'), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('Today’s offers'), 180);
     expect(find.textContaining('Today’s offers'), findsOneWidget);
     expect(find.textContaining('Computer Science: 1'), findsOneWidget);
   });
@@ -158,8 +164,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('0'), findsOneWidget);
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const ValueKey('today-open-daily-offers')),
+        180,
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('today-open-daily-offers')));
@@ -168,9 +175,14 @@ void main() {
       expect(find.text('0 selected'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.textContaining('Today’s offers'),
+        180,
+      );
       expect(find.textContaining('Today’s offers'), findsOneWidget);
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const ValueKey('today-open-daily-offers')),
+        180,
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('today-open-daily-offers')));

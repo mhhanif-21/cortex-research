@@ -157,6 +157,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: todayScreen(repository)));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(find.text('No offers today'), 180);
     expect(find.text('No offers today'), findsOneWidget);
     expect(find.text('Explore new papers'), findsOneWidget);
     expect(find.text('Open Activity'), findsOneWidget);

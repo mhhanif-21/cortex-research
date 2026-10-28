@@ -42,16 +42,17 @@ class DailyOffersSummaryPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
             children: <Widget>[
-              Expanded(
-                child: Text(
-                  'Today’s offers',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.ink,
-                  ),
+              Text(
+                'Today’s offers',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.ink,
                 ),
               ),
               Text(
@@ -66,6 +67,8 @@ class DailyOffersSummaryPanel extends StatelessWidget {
             style: TextStyle(fontSize: 12.5, color: tokens.inkSoft),
           ),
           const SizedBox(height: 10),
+          if (snapshot.papers.length > 10)
+            const Text('Category breakdown for the first 10 papers'),
           if (categories.isEmpty)
             Text(
               'No category breakdown is available.',
@@ -76,18 +79,24 @@ class DailyOffersSummaryPanel extends StatelessWidget {
               spacing: 8,
               runSpacing: 4,
               children: categories
-                  .map((item) => AppChip(label: '${item.key}: ${item.value}'))
+                  .map(
+                    (item) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Text(
+                        '${item.key}: ${item.value}',
+                        style: TextStyle(color: tokens.ink2),
+                      ),
+                    ),
+                  )
                   .toList(growable: false),
             ),
           const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: AppTextLink(
-              key: const ValueKey('today-open-daily-offers'),
-              label: 'Review up to 10 papers',
-              icon: Icons.arrow_forward,
-              onPressed: onOpen,
-            ),
+          AppPrimaryButton(
+            key: const ValueKey('today-open-daily-offers'),
+            label: 'Review up to 10 papers',
+            expand: true,
+            icon: Icons.arrow_forward,
+            onPressed: onOpen,
           ),
         ],
       ),
