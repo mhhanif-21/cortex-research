@@ -99,7 +99,8 @@ extension _ReaderScreenNodes on _ReaderScreenState {
                     borderRadius: BorderRadius.circular(1),
                   ),
                 ),
-              Text(
+              _buildInlineText(
+                tokens,
                 node.text,
                 key: _headingKeyFor(index),
                 style: _applyReaderFont(
@@ -122,7 +123,9 @@ extension _ReaderScreenNodes on _ReaderScreenState {
         final isFirstParagraph = !nodes
             .take(index)
             .any((n) => n.type == SafeMarkdownNodeType.paragraph);
-        if (isFirstParagraph && node.text.trim().isNotEmpty) {
+        if (isFirstParagraph &&
+            node.text.trim().isNotEmpty &&
+            !RegExp(r'^[*_`\\\[]').hasMatch(node.text.trim())) {
           return _buildDropCapParagraph(
             node.text,
             textStyle,
@@ -203,7 +206,8 @@ extension _ReaderScreenNodes on _ReaderScreenState {
               padding: EdgeInsets.zero,
               alignment: Alignment.centerLeft,
             ),
-            child: Text(
+            child: _buildInlineText(
+              tokens,
               node.text,
               style: TextStyle(decoration: TextDecoration.underline),
             ),
@@ -231,7 +235,11 @@ extension _ReaderScreenNodes on _ReaderScreenState {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(node.text, style: TextStyle(color: tokens.text)),
+                  child: _buildInlineText(
+                    tokens,
+                    node.text,
+                    style: TextStyle(color: tokens.text),
+                  ),
                 ),
               ],
             ),

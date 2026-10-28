@@ -74,7 +74,8 @@ extension _ReaderScreenBlocks on _ReaderScreenState {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
+          _buildInlineText(
+            tokens,
             node.text,
             style: GoogleFonts.sourceSerif4(
               fontSize: 15 * state.fontScale,
@@ -85,7 +86,8 @@ extension _ReaderScreenBlocks on _ReaderScreenState {
           if (definition.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text(
+              child: _buildInlineText(
+                tokens,
                 definition,
                 style: GoogleFonts.ibmPlexSans(
                   fontSize: 13 * state.fontScale,
@@ -127,7 +129,8 @@ extension _ReaderScreenBlocks on _ReaderScreenState {
           if (node.text.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
+              child: _buildInlineText(
+                tokens,
                 node.text.toUpperCase(),
                 style: GoogleFonts.ibmPlexMono(
                   fontSize: 10.5,
@@ -138,7 +141,8 @@ extension _ReaderScreenBlocks on _ReaderScreenState {
               ),
             ),
           if (body.isNotEmpty)
-            Text(
+            _buildInlineText(
+              tokens,
               body,
               style: GoogleFonts.ibmPlexSans(
                 fontSize: 13.5 * state.fontScale,

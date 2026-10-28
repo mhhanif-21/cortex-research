@@ -32,6 +32,7 @@ class ReaderViewModel extends ChangeNotifier {
   final ReaderPreferencesStore? preferencesStore;
   ReaderViewState state;
   bool _disposed = false;
+  bool ratingSubmitting = false;
 
   /// Mengabaikan notifikasi dari pemuatan yang selesai setelah layar dibuang.
   @override
@@ -193,15 +194,23 @@ class ReaderViewModel extends ChangeNotifier {
   }
 
   Future<void> rateReport(int rating) async {
+    if (ratingSubmitting || _disposed) return;
     if (rating < 1 || rating > 10 || state.report == null) {
       state = state.copyWith(message: 'Rating must be between 1 and 10.');
       notifyListeners();
       return;
     }
-    final outcome = await repository.rateReport(
-      reportId: reportId,
-      rating: rating,
-    );
+    ratingSubmitting = true;
+    notifyListeners();
+    ReaderRatingOutcome outcome;
+    try {
+      outcome = await repository.rateReport(reportId: reportId, rating: rating);
+    } on Object {
+      outcome = ReaderRatingOutcome.failed();
+    } finally {
+      ratingSubmitting = false;
+    }
+    if (_disposed || state.report == null) return;
     if (outcome.state == ReaderRatingState.saved) {
       state = state.copyWith(
         report: state.report!.copyWith(rating: rating),

@@ -65,6 +65,8 @@ extension _ReaderScreenFigures on _ReaderScreenState {
       assetUri: assetUri,
       loader: report.assetLoader,
       bodyStyle: _bodyStyle(state, tokens),
+      inlineText: (text, style) =>
+          _buildMathRichText(text, style, tokens: tokens),
       sourceTable: figure.tableRows.isEmpty
           ? null
           : _buildSourceTable(context, figure.tableRows, state, tokens),
@@ -180,6 +182,7 @@ class _ReaderFigureCard extends StatefulWidget {
     required this.assetUri,
     required this.loader,
     required this.bodyStyle,
+    required this.inlineText,
     required this.sourceTable,
     required this.openInPaper,
     required this.onOpenViewer,
@@ -193,6 +196,7 @@ class _ReaderFigureCard extends StatefulWidget {
   final Uri? assetUri;
   final ReaderAssetLoader? loader;
   final TextStyle bodyStyle;
+  final Widget Function(String text, TextStyle style) inlineText;
   final Widget? sourceTable;
   final VoidCallback? openInPaper;
   final void Function(Uri uri) onOpenViewer;
@@ -312,9 +316,9 @@ class _ReaderFigureCardState extends State<_ReaderFigureCard> {
           if (figure.caption.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(
+              child: widget.inlineText(
                 figure.caption,
-                style: GoogleFonts.ibmPlexSans(
+                GoogleFonts.ibmPlexSans(
                   fontSize: 12.5 * state.fontScale,
                   color: tokens.textSoft,
                   height: 1.4,

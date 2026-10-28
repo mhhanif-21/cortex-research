@@ -19,6 +19,7 @@ import 'reader_preferences.dart';
 import 'reader_screen_formats.dart';
 import 'reader_view_model.dart';
 import 'safe_markdown.dart';
+import 'reader_inline_content.dart';
 
 part 'reader_screen_core_actions.dart';
 part 'reader_screen_chrome.dart';
@@ -80,6 +81,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   final Map<int, GlobalKey> _headingKeys = <int, GlobalKey>{};
   final Map<int, double> _headingOffsets = <int, double>{};
   bool _deleteConfirmPending = false;
+  int? _ratingDraft;
 
   String? _toastMessage;
   IconData? _toastIcon;

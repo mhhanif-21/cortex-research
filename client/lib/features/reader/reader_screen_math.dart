@@ -4,6 +4,14 @@ part of 'reader_screen.dart';
 extension _ReaderScreenMath on _ReaderScreenState {
   // Math rendering with RepaintBoundary
 
+  /// Memakai renderer inline yang sama untuk teks blok dan paragraf.
+  Widget _buildInlineText(
+    ReaderThemeTokens tokens,
+    String text, {
+    required TextStyle style,
+    Key? key,
+  }) => _buildMathRichText(text, style, key: key, tokens: tokens);
+
   List<InlineSpan> _buildTextSpans(String text, TextStyle baseStyle) =>
       <InlineSpan>[TextSpan(text: text, style: baseStyle)];
 
@@ -14,6 +22,30 @@ extension _ReaderScreenMath on _ReaderScreenState {
     TextAlign textAlign = TextAlign.start,
     required ReaderThemeTokens tokens,
   }) {
+    if (text.contains('*') ||
+        text.contains('_') ||
+        text.contains('`') ||
+        text.contains('[') ||
+        text.contains(r'\*')) {
+      return Text.rich(
+        TextSpan(
+          children: ReaderInlineContent.spans(
+            text,
+            baseStyle,
+            openLink: (uri) => widget.externalLinkOpener.open(uri),
+            math: (formula, display) => Math.tex(
+              formula,
+              textStyle: baseStyle,
+              mathStyle: display ? MathStyle.display : MathStyle.text,
+              onErrorFallback: (_) =>
+                  Text(_formatMathLatex(formula), style: baseStyle),
+            ),
+          ),
+        ),
+        key: key,
+        textAlign: textAlign,
+      );
+    }
     if (!text.contains(r'\(') && !text.contains(r'\[')) {
       final spans = _buildTextSpans(text, baseStyle);
       return Text.rich(

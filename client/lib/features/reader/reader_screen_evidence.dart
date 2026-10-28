@@ -168,7 +168,7 @@ extension _ReaderScreenEvidence on _ReaderScreenState {
     ReaderReport report,
     ReaderThemeTokens tokens,
   ) {
-    final rating = report.rating ?? 0;
+    final rating = _ratingDraft ?? report.rating ?? 0;
     return Container(
       key: const ValueKey('reader-rate'),
       margin: const EdgeInsets.fromLTRB(20, 32, 20, 16),
@@ -205,7 +205,10 @@ extension _ReaderScreenEvidence on _ReaderScreenState {
               final tickValue = i + 1;
               final isFilled = tickValue <= rating;
               return GestureDetector(
-                onTap: () => viewModel.rateReport(tickValue),
+                key: ValueKey('reader-inline-rating-$tickValue'),
+                onTap: viewModel.ratingSubmitting
+                    ? null
+                    : () => _applyStateMutation(() => _ratingDraft = tickValue),
                 child: Container(
                   width: 14,
                   height: 36,
@@ -231,9 +234,29 @@ extension _ReaderScreenEvidence on _ReaderScreenState {
           ),
           const SizedBox(height: 12),
 
+          FilledButton(
+            key: const ValueKey('reader-inline-rating-submit'),
+            onPressed:
+                rating < 1 ||
+                    rating == report.rating ||
+                    viewModel.ratingSubmitting
+                ? null
+                : () async {
+                    await viewModel.rateReport(rating);
+                    if (mounted && viewModel.state.report?.rating == rating) {
+                      _applyStateMutation(() => _ratingDraft = null);
+                    }
+                  },
+            child: Text(
+              viewModel.ratingSubmitting ? 'Saving…' : 'Submit rating',
+            ),
+          ),
+          const SizedBox(height: 12),
           // Meta message
           Text(
-            'Saved to Library · Reading completed',
+            viewModel.state.message.isEmpty
+                ? 'Choose a score, then submit your rating.'
+                : viewModel.state.message,
             style: GoogleFonts.ibmPlexMono(
               fontSize: 11,
               color: tokens.textSoft,
