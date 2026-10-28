@@ -333,6 +333,7 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
         NotificationBadgeScope.maybeOf(context)?.hasUnread ??
         false;
     return AppBar(
+      automaticallyImplyLeading: false,
       title: title,
       foregroundColor: tokens.ink,
       backgroundColor: tokens.surface,
