@@ -111,7 +111,7 @@ class _ResearchMetric extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: tokens.surface,
         border: Border.all(color: tokens.border),
@@ -125,16 +125,16 @@ class _ResearchMetric extends StatelessWidget {
             value?.toString() ?? 'Unavailable',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 24,
+              fontSize: 20,
               fontWeight: FontWeight.w700,
               color: tokens.ink,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: tokens.inkSoft),
+            style: TextStyle(fontSize: 12, color: tokens.inkSoft),
           ),
         ],
       ),

@@ -141,6 +141,10 @@ void main() {
     await tester.tap(find.text('machine-learning').last);
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const ValueKey('library-apply-filters')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('library-format-button')));
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('library-report-format-filter')),
     );
@@ -167,7 +171,7 @@ void main() {
     await tester.pumpWidget(_host(viewModel));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('library-filter-button')));
+    await tester.tap(find.byKey(const ValueKey('library-sort-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('library-sort')));
     await tester.pumpAndSettle();

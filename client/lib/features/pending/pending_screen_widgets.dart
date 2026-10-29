@@ -28,32 +28,31 @@ class _ActivityTabBar extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
-          final columns = scale > 1.5
-              ? 1
-              : constraints.maxWidth >= 500
-              ? 3
-              : 1;
-          final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
-          return Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final tab in const [
-                PendingTab.deferred,
-                PendingTab.processing,
-                PendingTab.failed,
-              ])
-                SizedBox(
-                  width: width,
-                  child: _ActivityTab(
-                    tab: tab,
-                    label: labelFor(tab),
-                    count: counts[tab] ?? 0,
-                    selected: tab == selected,
-                    onTap: () => onSelect(tab),
-                  ),
-                ),
-            ],
+          final width = scale > 1.5 ? 150.0 : constraints.maxWidth / 3;
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final tab in const [
+                    PendingTab.deferred,
+                    PendingTab.processing,
+                    PendingTab.failed,
+                  ])
+                    SizedBox(
+                      width: width,
+                      child: _ActivityTab(
+                        tab: tab,
+                        label: labelFor(tab),
+                        count: counts[tab] ?? 0,
+                        selected: tab == selected,
+                        onTap: () => onSelect(tab),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           );
         },
       ),

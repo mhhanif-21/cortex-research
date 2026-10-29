@@ -115,32 +115,47 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Widget _buildFilterRow(BuildContext context, LibraryViewState state) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: <Widget>[
-        AppChip(
-          key: const ValueKey('library-filter-button'),
-          label: 'Filter',
-          tone: AppChipTone.filter,
-          selected: state.filters.isActive,
-          onTap: () => _showFilterSheet(context),
-        ),
-        AppChip(
-          key: const ValueKey('library-sort-button'),
-          label: state.filters.sort.label,
-          tone: AppChipTone.filter,
-          selected: state.filters.sort != LibrarySortOrder.newest,
-          onTap: () => _showFilterSheet(context),
-        ),
-        if (state.filters.isActive)
-          AppTextLink(
-            key: const ValueKey('library-clear-filters'),
-            label: 'Clear all',
-            onPressed: _clearAllFilters,
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          AppChip(
+            key: const ValueKey('library-filter-button'),
+            label: state.filters.category == null
+                ? 'Category'
+                : 'Category: ${state.filters.category}',
+            tone: AppChipTone.filter,
+            selected: state.filters.category != null,
+            onTap: () => _showFilterSheet(context, 'category'),
           ),
-      ],
+          const SizedBox(width: 8),
+          AppChip(
+            key: const ValueKey('library-format-button'),
+            label: state.filters.pipelineVersion == null
+                ? 'Format'
+                : reportFormatLabels[state.filters.pipelineVersion] ?? 'Format',
+            tone: AppChipTone.filter,
+            selected: state.filters.pipelineVersion != null,
+            onTap: () => _showFilterSheet(context, 'format'),
+          ),
+          const SizedBox(width: 8),
+          AppChip(
+            key: const ValueKey('library-sort-button'),
+            label: state.filters.sort.label,
+            tone: AppChipTone.filter,
+            selected: state.filters.sort != LibrarySortOrder.newest,
+            onTap: () => _showFilterSheet(context, 'sort'),
+          ),
+          if (state.filters.isActive) ...[
+            const SizedBox(width: 8),
+            AppTextLink(
+              key: const ValueKey('library-clear-filters'),
+              label: 'Clear all',
+              onPressed: _clearAllFilters,
+            ),
+          ],
+        ],
+      ),
     );
   }
 

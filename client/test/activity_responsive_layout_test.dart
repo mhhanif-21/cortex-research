@@ -49,6 +49,19 @@ void main() {
         );
         expect(first.width, closeTo(second.width, 1));
         expect(first.height, closeTo(second.height, 1));
+        expect(
+          tester
+              .getTopLeft(find.byKey(const ValueKey('activity-tab-deferred')))
+              .dy,
+          closeTo(
+            tester
+                .getTopLeft(
+                  find.byKey(const ValueKey('activity-tab-processing')),
+                )
+                .dy,
+            1,
+          ),
+        );
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         model.dispose();

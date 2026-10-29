@@ -5,7 +5,7 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
   LibraryViewModel get viewModel;
 
   /// Menampilkan lembar filter gabungan dan mengirim hasilnya ke repositori.
-  Future<void> _showFilterSheet(BuildContext context) async {
+  Future<void> _showFilterSheet(BuildContext context, String kind) async {
     final current = viewModel.state.filters;
     final categories = viewModel.categories;
     final formats = viewModel.formats;
@@ -16,23 +16,30 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
 
     final applied = await showAppSheet<LibraryFilters>(
       context,
-      title: 'Filter reports',
+      title: kind == 'category'
+          ? 'Category'
+          : kind == 'format'
+          ? 'Report format'
+          : 'Sort by',
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) => Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            _categoryField(categories, category, (value) {
-              setSheetState(() => category = value);
-            }),
+            if (kind == 'category')
+              _categoryField(categories, category, (value) {
+                setSheetState(() => category = value);
+              }),
             const SizedBox(height: 12),
-            _formatField(formats, pipelineVersion, (value) {
-              setSheetState(() => pipelineVersion = value);
-            }),
+            if (kind == 'format')
+              _formatField(formats, pipelineVersion, (value) {
+                setSheetState(() => pipelineVersion = value);
+              }),
             const SizedBox(height: 12),
-            _sortField(sort, (value) {
-              setSheetState(() => sort = value);
-            }),
+            if (kind == 'sort')
+              _sortField(sort, (value) {
+                setSheetState(() => sort = value);
+              }),
             const SizedBox(height: 20),
             AppPrimaryButton(
               key: const ValueKey('library-apply-filters'),

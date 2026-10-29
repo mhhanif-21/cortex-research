@@ -72,15 +72,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Computer Science'), findsOneWidget);
-      expect(find.text('Data status: stale'), findsOneWidget);
-      expect(find.text('Artificial Intelligence (cs.AI)'), findsOneWidget);
-      expect(find.text('Econometrics (econ.EM)'), findsOneWidget);
-      expect(find.text('5 unique new papers'), findsOneWidget);
+      expect(find.textContaining('Data status:'), findsNothing);
+      expect(find.textContaining('America/'), findsNothing);
+      expect(find.text('Artificial Intelligence'), findsOneWidget);
+      expect(find.text('Econometrics'), findsOneWidget);
+      expect(find.text('5 new papers'), findsOneWidget);
+      expect(find.text('3 new papers'), findsOneWidget);
       expect(
-        find.text('3 unique new papers in your active subcategories'),
+        find.text('New papers in your selected subcategories'),
         findsOneWidget,
       );
-      expect(find.text('2 active subcategories'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -95,11 +96,11 @@ void main() {
       ),
     );
     expect(
-      find.text('Global category counts are not available yet.'),
+      find.text('New paper counts are not available yet.'),
       findsOneWidget,
     );
     expect(
-      find.text('Active subcategory counts are not available yet.'),
+      find.text('Paper counts for your selections are not available yet.'),
       findsOneWidget,
     );
     expect(find.text('0'), findsNothing);
