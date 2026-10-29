@@ -32,6 +32,7 @@ import 'features/notifications/notification_badge.dart';
 import 'features/notifications/notification_deeplink.dart';
 import 'features/notifications/notification_inbox_screen.dart';
 import 'features/onboarding/onboarding_controller.dart';
+import 'features/onboarding/profile_recovery_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/onboarding/onboarding_welcome_screen.dart';
 import 'features/onboarding/welcome_progress_store.dart';
@@ -329,9 +330,44 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   ReportRequestMetadataFactory? get _reportRequestMetadataFactory =>
       widget.reportRequestMetadataFactory ?? widget.productionRuntime?.metadata;
 
+  /// Memverifikasi ulang profil tanpa membuang sesi atau menerima hasil akun lama.
+  Future<LoginResult> _retryProfile() async {
+    final runtime = widget.productionRuntime;
+    final generation = runtime?.auth.accountGeneration;
+    final repository =
+        runtime?.onboardingRepository ?? widget.onboardingRepository;
+    if (repository == null) return const LoginResult.unavailable();
+    final result = await repository.restoreSession();
+    if (!mounted ||
+        runtime != widget.productionRuntime ||
+        generation != runtime?.auth.accountGeneration) {
+      return const LoginResult.sessionExpired();
+    }
+    if (runtime != null) runtime.sessionBootstrap = result;
+    setState(() {
+      _session =
+          runtime?.sessionState ??
+          _session.copyWith(
+            isSetupComplete: result.isReady,
+            allowServerScopedResources: result.isReady,
+          );
+    });
+    if (result.isReady) {
+      final destination = await _loginDestination();
+      if (mounted && generation == runtime?.auth.accountGeneration) {
+        _navigatorKey.currentState?.pushNamedAndRemoveUntil(
+          destination,
+          (_) => false,
+        );
+      }
+    }
+    return result;
+  }
+
   Widget _buildLogin(BuildContext context) {
     if (_session.isActive && !_session.isSetupComplete) {
-      return _ProfileProvisioningError(
+      return ProfileRecoveryScreen(
+        onRetry: _retryProfile,
         message:
             widget.loginGateMessage ??
             'Owner profile not yet configured. Contact the app operator.',
@@ -499,24 +535,6 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
             widget.runtimeConfigurationError ??
             'Server connection configuration required. Contact your administrator.',
         icon: Icons.settings_outlined,
-      ),
-    );
-  }
-}
-
-class _ProfileProvisioningError extends StatelessWidget {
-  const _ProfileProvisioningError({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: StatusView(
-        key: const ValueKey('profile-provisioning-error'),
-        label: 'Profile not ready',
-        message: message,
-        icon: Icons.account_circle_outlined,
       ),
     );
   }

@@ -15,14 +15,23 @@ Future<void> main() async {
 }
 
 /// Menampilkan splash selama bootstrap runtime produksi disiapkan.
-class CortexBootstrapApp extends StatelessWidget {
+class CortexBootstrapApp extends StatefulWidget {
   /// Membuat root aplikasi tanpa memblokir render pertama.
   const CortexBootstrapApp({super.key});
+
+  /// Menyimpan bootstrap agar rebuild tidak memulai runtime baru.
+  @override
+  State<CortexBootstrapApp> createState() => _CortexBootstrapAppState();
+}
+
+/// Menjaga satu proses pemulihan selama root aplikasi hidup.
+class _CortexBootstrapAppState extends State<CortexBootstrapApp> {
+  late final Future<ProductionClientRuntime?> _runtime = _bootstrap();
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<ProductionClientRuntime?>(
-      future: _bootstrap(),
+      future: _runtime,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const MaterialApp(
