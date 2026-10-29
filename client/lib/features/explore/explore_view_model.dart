@@ -155,7 +155,11 @@ class ExploreViewModel extends ChangeNotifier {
   }
 
   Future<void> generateSelected() async {
-    if (_selectedIds.isEmpty || _searchResult == null) return;
+    if (_state == ExploreScreenState.generating ||
+        _selectedIds.isEmpty ||
+        _searchResult == null) {
+      return;
+    }
     _state = ExploreScreenState.generating;
     notifyListeners();
     try {

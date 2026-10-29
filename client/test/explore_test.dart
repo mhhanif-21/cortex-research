@@ -308,7 +308,9 @@ void main() {
         ApiResult.success(<String, Object?>{
           'generated_count': 1,
           'skipped_count': 0,
-          'generated_papers': <Map<String, Object?>>[],
+          'generated_papers': <Map<String, Object?>>[
+            {'paper_id': 'paper-1', 'job_id': 'job-1', 'title': 'Paper'},
+          ],
         }),
       );
 

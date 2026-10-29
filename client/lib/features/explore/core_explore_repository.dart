@@ -16,6 +16,7 @@ class CoreExploreRepository {
 
   final CoreApiClient _client;
   final ExploreMetadataFactory _metadataFactory;
+  final Map<String, String> _generationKeys = {};
 
   // Holding area disimpan per repositori agar bertahan saat layar dibangun ulang.
   ExploreSearchResult? _holdingArea;
@@ -39,6 +40,7 @@ class CoreExploreRepository {
   void clearHoldingArea() {
     _holdingArea = null;
     _holdingSelection.clear();
+    _generationKeys.clear();
   }
 
   /// Memuat katalog kategori dua tingkat dari endpoint pengaturan katalog.
@@ -144,7 +146,12 @@ class CoreExploreRepository {
     required List<String> candidateIds,
     required String pipelineVersion,
   }) async {
-    final key = newIdempotencyKey('custom-search');
+    final ids = candidateIds.toList()..sort();
+    final requestKey = '$sessionId|$pipelineVersion|${ids.join(',')}';
+    final key = _generationKeys.putIfAbsent(
+      requestKey,
+      () => newIdempotencyKey('custom-search'),
+    );
     final meta = _metadataFactory(
       idempotencyKey: key,
     ).copyWith(idempotencyHeaderName: 'X-Idempotency-Key');
@@ -153,14 +160,16 @@ class CoreExploreRepository {
         path: '/v1/custom-search/$sessionId/generate',
         metadata: meta,
         body: <String, Object?>{
-          'selected_candidate_ids': candidateIds,
+          'selected_candidate_ids': ids,
           'pipeline_version': pipelineVersion,
         },
       ),
     );
     if (!result.isSuccess) {
       throw ExploreRepositoryError(
-        result.error?.message ?? 'Report generation failed.',
+        result.error?.statusCode == 429
+            ? 'Report generation is temporarily limited. Your selection has not been submitted. Try again later.'
+            : result.error?.message ?? 'Report generation failed.',
       );
     }
     final data = requireJsonObject(result.value);
@@ -176,9 +185,20 @@ class CoreExploreRepository {
         })
         .toList(growable: false);
 
+    final generatedCount = data['generated_count'];
+    if (generatedCount is! int ||
+        generatedCount != generatedPapers.length ||
+        generatedPapers.any(
+          (paper) => paper.paperId.isEmpty || paper.jobId.isEmpty,
+        )) {
+      throw ExploreRepositoryError(
+        'The server did not confirm report tracking. Your selection is preserved.',
+      );
+    }
+    _generationKeys.remove(requestKey);
     clearHoldingArea();
     return ExploreGenerateResult(
-      generatedCount: (data['generated_count'] as int?) ?? 0,
+      generatedCount: generatedCount,
       skippedCount: (data['skipped_count'] as int?) ?? 0,
       generatedPapers: generatedPapers,
     );

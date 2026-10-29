@@ -336,9 +336,12 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 3),
-                      Text(
-                        'Job: ${paper.jobId}',
-                        style: Theme.of(context).textTheme.bodySmall,
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pushNamed(
+                          AppRoutes.reportGenerate(paper.paperId),
+                          arguments: paper.jobId,
+                        ),
+                        child: const Text('View progress'),
                       ),
                     ],
                   ),
@@ -356,7 +359,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                   backgroundColor: colors.primary,
                   foregroundColor: colors.onPrimary,
                 ),
-                child: const Text('View in Pending'),
+                child: const Text('View in Activity'),
               ),
             ),
             const SizedBox(height: 12),
@@ -398,7 +401,11 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
             ),
             const SizedBox(height: 28),
             OutlinedButton(
-              onPressed: _retrySearch,
+              onPressed:
+                  widget.viewModel.searchResult != null &&
+                      widget.viewModel.selectedCount > 0
+                  ? widget.viewModel.generateSelected
+                  : _retrySearch,
               child: const Text('Try again'),
             ),
           ],
