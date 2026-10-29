@@ -149,7 +149,7 @@ void main() {
       );
       final client = FakeCoreApiClient()
         ..respondWith<Object?>(
-          '/v1/reports?page_size=25&sort=newest',
+          '/v1/reports?page_size=25&sort=newest&group_by_paper=true',
           ApiResult<Object?>.success({
             'items': [
               {

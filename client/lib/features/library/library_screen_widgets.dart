@@ -20,9 +20,6 @@ class _LibraryReportCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
     final (categoryColor, _) = _categoryColors(tokens, report.category);
-    final formatLabel = report.pipelineVersion.isEmpty
-        ? ''
-        : reportFormatLabels[report.pipelineVersion] ?? report.pipelineVersion;
     final dateLabel = formatDateYmd(report.publishedAtUtc);
 
     return Container(
@@ -63,12 +60,6 @@ class _LibraryReportCard extends StatelessWidget {
                   dateLabel,
                   style: TextStyle(fontSize: 12, color: tokens.inkSoft),
                 ),
-                if (formatLabel.isNotEmpty)
-                  AppChip(
-                    label: formatLabel,
-                    tone: AppChipTone.format,
-                    selected: true,
-                  ),
                 _RatingControl(
                   key: ValueKey('library-rate-${report.id}'),
                   rating: report.rating,

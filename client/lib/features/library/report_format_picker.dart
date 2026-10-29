@@ -6,6 +6,7 @@ import '../../core/api/api_models.dart';
 import '../report_pipeline/report_pipeline_api.dart';
 import '../report_pipeline/report_pipeline_models.dart';
 
+/// Memisahkan pemilihan format tersimpan dan pembuatan format yang belum tersedia.
 class ReportFormatPicker extends StatefulWidget {
   /// Menyiapkan pemilih format berbasis daftar format server.
   const ReportFormatPicker({
@@ -15,8 +16,12 @@ class ReportFormatPicker extends StatefulWidget {
     required this.metadataFactory,
     required this.onOpenReport,
     required this.onGenerateFormat,
+    this.generateOnly = false,
+    this.initialResult,
   });
 
+  final bool generateOnly;
+  final ApiResult<ReportFormats>? initialResult;
   final String paperId;
   final ReportFormatsApi api;
   final ReportRequestMetadataFactory metadataFactory;
@@ -34,7 +39,12 @@ class _ReportFormatPickerState extends State<ReportFormatPicker> {
   @override
   void initState() {
     super.initState();
-    _loadFormats();
+    _formatsFuture = widget.initialResult == null
+        ? widget.api.listFormatsForPaper(
+            paperId: widget.paperId,
+            metadata: widget.metadataFactory(),
+          )
+        : Future.value(widget.initialResult);
   }
 
   @override
@@ -97,33 +107,31 @@ class _ReportFormatPickerState extends State<ReportFormatPicker> {
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       children: <Widget>[
         Text(
-          'Available formats',
+          widget.generateOnly ? 'Generate another format' : 'Available formats',
           style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: 8),
-        if (formats.isEmpty)
+        if (!widget.generateOnly && formats.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text('No generated formats are available yet.'),
           ),
-        ...formats.map(
-          (format) => ListTile(
-            key: ValueKey('report-format-${format.pipelineVersion}'),
-            leading: const Icon(Icons.article_outlined),
-            title: Text(format.formatLabel),
-            subtitle: Text('Generated ${format.generatedAt.toLocal()}'),
-            onTap: () {
-              Navigator.of(context).pop();
-              widget.onOpenReport(format);
-            },
+        if (!widget.generateOnly)
+          ...formats.map(
+            (format) => ListTile(
+              key: ValueKey('report-format-${format.pipelineVersion}'),
+              leading: const Icon(Icons.article_outlined),
+              title: Text(format.formatLabel),
+              subtitle: const Text('Ready to read'),
+              onTap: () {
+                Navigator.of(context).pop();
+                widget.onOpenReport(format);
+              },
+            ),
           ),
-        ),
-        if (availableVersions.isNotEmpty) ...<Widget>[
-          const Divider(),
-          Text(
-            'Generate another format',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
+        if (widget.generateOnly && availableVersions.isEmpty)
+          const Text('All formats have already been generated.'),
+        if (widget.generateOnly && availableVersions.isNotEmpty) ...<Widget>[
           ...availableVersions.map(
             (version) => ListTile(
               key: ValueKey('generate-format-$version'),

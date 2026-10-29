@@ -82,6 +82,7 @@ void main() {
       final firstPath = client.paths.first;
       expect(firstPath, contains('page_size=25'));
       expect(firstPath, contains('sort=highest_rated'));
+      expect(firstPath, contains('group_by_paper=true'));
       expect(firstPath, contains('keyword=retrieval'));
       expect(firstPath, contains('category=machine-learning'));
       expect(firstPath, contains('pipeline_version=$proseSummaryV1'));
@@ -315,8 +316,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('library-filter-button')));
       await tester.pumpAndSettle();
-      expect(find.text('Category'), findsOneWidget);
-      expect(find.text('Report format'), findsOneWidget);
+      expect(find.text('All categories'), findsOneWidget);
+      expect(find.text('Report format'), findsNothing);
       expect(find.text('Relevance tag'), findsNothing);
       expect(find.text('Contribution type'), findsNothing);
       expect(find.text('Minimum rating'), findsNothing);

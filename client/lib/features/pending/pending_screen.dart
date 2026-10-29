@@ -95,7 +95,7 @@ class _PendingScreenState extends State<PendingScreen>
   String _tabLabel(PendingTab tab) {
     return switch (tab) {
       PendingTab.deferred => 'Deferred',
-      PendingTab.processing => 'In progress',
+      PendingTab.processing => 'Processing',
       PendingTab.completed => 'Completed',
       PendingTab.failed => 'Failed',
     };
@@ -139,7 +139,6 @@ class _PendingScreenState extends State<PendingScreen>
           children: <Widget>[
             _ActivityTabBar(
               selected: _selectedTab,
-              counts: _tabCounts(state),
               labelFor: _tabLabel,
               onSelect: _selectTab,
             ),

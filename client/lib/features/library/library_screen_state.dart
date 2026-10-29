@@ -5,6 +5,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     with _LibraryFilterStateMixin {
   final TextEditingController _searchController = TextEditingController();
   Timer? _searchDebounce;
+  bool _openingFormats = false;
 
   @override
   LibraryViewModel get viewModel => widget.viewModel;
@@ -115,46 +116,45 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Widget _buildFilterRow(BuildContext context, LibraryViewState state) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          AppChip(
-            key: const ValueKey('library-filter-button'),
-            label: state.filters.category == null
-                ? 'Category'
-                : 'Category: ${state.filters.category}',
-            tone: AppChipTone.filter,
-            selected: state.filters.category != null,
-            onTap: () => _showFilterSheet(context, 'category'),
-          ),
-          const SizedBox(width: 8),
-          AppChip(
-            key: const ValueKey('library-format-button'),
-            label: state.filters.pipelineVersion == null
-                ? 'Format'
-                : reportFormatLabels[state.filters.pipelineVersion] ?? 'Format',
-            tone: AppChipTone.filter,
-            selected: state.filters.pipelineVersion != null,
-            onTap: () => _showFilterSheet(context, 'format'),
-          ),
-          const SizedBox(width: 8),
-          AppChip(
-            key: const ValueKey('library-sort-button'),
-            label: state.filters.sort.label,
-            tone: AppChipTone.filter,
-            selected: state.filters.sort != LibrarySortOrder.newest,
-            onTap: () => _showFilterSheet(context, 'sort'),
-          ),
-          if (state.filters.isActive) ...[
-            const SizedBox(width: 8),
-            AppTextLink(
-              key: const ValueKey('library-clear-filters'),
-              label: 'Clear all',
-              onPressed: _clearAllFilters,
+    return Center(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppChip(
+              key: const ValueKey('library-filter-button'),
+              label: 'Category',
+              tone: AppChipTone.filter,
+              selected: state.filters.category != null,
+              onTap: () => _showFilterSheet(context, 'category'),
             ),
+            const SizedBox(width: 8),
+            AppChip(
+              key: const ValueKey('library-format-button'),
+              label: 'Format',
+              tone: AppChipTone.filter,
+              selected: state.filters.pipelineVersion != null,
+              onTap: () => _showFilterSheet(context, 'format'),
+            ),
+            const SizedBox(width: 8),
+            AppChip(
+              key: const ValueKey('library-sort-button'),
+              label: state.filters.sort.label,
+              tone: AppChipTone.filter,
+              selected: state.filters.sort != LibrarySortOrder.newest,
+              onTap: () => _showFilterSheet(context, 'sort'),
+            ),
+            if (state.filters.isActive) ...[
+              const SizedBox(width: 8),
+              AppTextLink(
+                key: const ValueKey('library-clear-filters'),
+                label: 'Clear all',
+                onPressed: _clearAllFilters,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -265,7 +265,7 @@ class _LibraryScreenState extends State<LibraryScreen>
         },
         onGenerate: () {
           Navigator.of(sheetContext).pop();
-          _openFormats(report);
+          _openFormats(report, generateOnly: true);
         },
         onDelete: () {
           Navigator.of(sheetContext).pop();
@@ -291,31 +291,65 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   /// Membuka pemilih format tersimpan untuk paper dari kartu pustaka.
-  Future<void> _openFormats(LibraryReport report) async {
-    final api = widget.reportFormatsApi;
-    final metadataFactory = widget.reportMetadataFactory;
-    if (api == null || metadataFactory == null || report.paperId.isEmpty) {
-      await Navigator.of(context).pushNamed(AppRoutes.report(report.id));
-      return;
-    }
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: ReportFormatPicker(
-          paperId: report.paperId,
-          api: api,
-          metadataFactory: metadataFactory,
-          onOpenReport: (format) {
-            Navigator.of(
-              this.context,
-            ).pushNamed(AppRoutes.report(format.reportId));
-          },
-          onGenerateFormat: (version) =>
-              widget.onGenerateFormatRequested?.call(report.paperId, version),
+  Future<void> _openFormats(
+    LibraryReport report, {
+    bool generateOnly = false,
+  }) async {
+    if (_openingFormats) return;
+    _openingFormats = true;
+    try {
+      final api = widget.reportFormatsApi;
+      final metadataFactory = widget.reportMetadataFactory;
+      if (api == null || metadataFactory == null || report.paperId.isEmpty) {
+        if (generateOnly) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Format generation is unavailable. Try again later.',
+              ),
+            ),
+          );
+          return;
+        }
+        await Navigator.of(context).pushNamed(AppRoutes.report(report.id));
+        return;
+      }
+      final result = await api.listFormatsForPaper(
+        paperId: report.paperId,
+        metadata: metadataFactory(),
+      );
+      if (!mounted) return;
+      if (!generateOnly &&
+          result.isSuccess &&
+          result.value?.items.length == 1) {
+        await Navigator.of(
+          context,
+        ).pushNamed(AppRoutes.report(result.value!.items.single.reportId));
+        return;
+      }
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+          child: ReportFormatPicker(
+            paperId: report.paperId,
+            generateOnly: generateOnly,
+            initialResult: result,
+            api: api,
+            metadataFactory: metadataFactory,
+            onOpenReport: (format) {
+              Navigator.of(
+                this.context,
+              ).pushNamed(AppRoutes.report(format.reportId));
+            },
+            onGenerateFormat: (version) =>
+                widget.onGenerateFormatRequested?.call(report.paperId, version),
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _openingFormats = false;
+    }
   }
 
   Widget _buildLoadMore(LibraryViewState state) {
@@ -345,8 +379,8 @@ class _LibraryScreenState extends State<LibraryScreen>
       return 'Loading...';
     }
     return state.reports.length == 1
-        ? '1 report'
-        : '${state.reports.length} reports';
+        ? '1 paper'
+        : '${state.reports.length} papers';
   }
 
   String _statusLabel(LibraryViewState state) {

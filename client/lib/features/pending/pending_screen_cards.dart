@@ -209,12 +209,14 @@ class _ActivityPaperCard extends StatelessWidget {
           AppPrimaryButton(
             key: ValueKey('pending-detail-${pending.paper.id}'),
             label: 'View details',
+            compact: true,
             tone: AppButtonTone.secondary,
             onPressed: onShowFailure,
           ),
           AppPrimaryButton(
             key: ValueKey('pending-retry-${pending.paper.id}'),
             label: isProcessing ? 'Processing...' : 'Retry',
+            compact: true,
             onPressed: isProcessing ? null : onGenerate,
           ),
         ],

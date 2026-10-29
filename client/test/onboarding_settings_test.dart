@@ -8,6 +8,7 @@ import 'package:cortex_research_client/app.dart';
 import 'package:cortex_research_client/core/navigation/app_routes.dart';
 import 'package:cortex_research_client/core/widgets/primary_navigation_shell.dart';
 import 'package:cortex_research_client/features/onboarding/onboarding_controller.dart';
+import 'package:cortex_research_client/features/onboarding/profile_recovery_screen.dart';
 
 void main() {
   testWidgets('ready login opens the app without a profile setup wizard', (
@@ -60,10 +61,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.byType(ProfileRecoveryScreen), findsOneWidget);
+    expect(find.text('Unable to open your workspace'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('profile-provisioning-error')),
+      find.text(
+        'Profil pemilik belum dikonfigurasi. Hubungi operator aplikasi.',
+      ),
       findsOneWidget,
     );
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileRecoveryScreen), findsOneWidget);
+    expect(find.byType(PrimaryNavigationShell), findsNothing);
     expect(find.byKey(const ValueKey('goal-field')), findsNothing);
     expect(find.byKey(const ValueKey('topic-field')), findsNothing);
   });

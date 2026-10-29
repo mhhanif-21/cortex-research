@@ -98,12 +98,12 @@ extension _ReaderScreenMenu on _ReaderScreenState {
                   tokens: tokens,
                   subtitle: widget.reportFormatsApi == null
                       ? 'Format library is not available yet.'
-                      : 'Browse saved formats for this paper.',
+                      : 'Choose a format you have not generated yet.',
                   onTap: widget.reportFormatsApi == null
                       ? null
                       : () {
                           Navigator.of(sheetContext).pop();
-                          unawaited(_openFormats(report));
+                          unawaited(_openFormats(report, generateOnly: true));
                         },
                 ),
                 _menuItem(

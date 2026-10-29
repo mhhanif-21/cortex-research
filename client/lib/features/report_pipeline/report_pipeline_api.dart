@@ -71,12 +71,14 @@ class ReportLibraryQuery {
     this.category,
     this.pipelineVersion,
     this.sort = 'newest',
+    this.groupByPaper = false,
   });
 
   final String? keyword;
   final String? category;
   final String? pipelineVersion;
   final String sort;
+  final bool groupByPaper;
 }
 
 class CoreReportPipelineApi
@@ -200,6 +202,7 @@ class CoreReportPipelineApi
     _putText(queryParameters, 'category', query.category);
     _putText(queryParameters, 'pipeline_version', query.pipelineVersion);
     queryParameters['sort'] = query.sort;
+    if (query.groupByPaper) queryParameters['group_by_paper'] = 'true';
     final queryString = Uri(queryParameters: queryParameters).query;
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(path: '/v1/reports?$queryString', metadata: metadata),

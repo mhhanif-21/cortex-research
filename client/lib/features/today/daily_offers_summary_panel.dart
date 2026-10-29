@@ -35,7 +35,7 @@ class DailyOffersSummaryPanel extends StatelessWidget {
       key: const ValueKey('today-daily-offers-summary'),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: tokens.surface,
+        color: tokens.copperTint,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: tokens.border),
       ),
@@ -57,7 +57,11 @@ class DailyOffersSummaryPanel extends StatelessWidget {
               ),
               Text(
                 '${snapshot.papers.length} papers',
-                style: TextStyle(fontSize: 13, color: tokens.inkSoft),
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.ink,
+                ),
               ),
             ],
           ),

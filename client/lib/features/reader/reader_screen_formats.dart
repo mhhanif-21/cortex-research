@@ -20,8 +20,10 @@ class ReaderFormatsSheet extends StatefulWidget {
     required this.currentVersion,
     required this.onOpenReport,
     required this.onGenerateFormat,
+    this.generateOnly = false,
   });
 
+  final bool generateOnly;
   final String paperId;
   final ReportFormatsApi api;
   final ReportRequestMetadataFactory metadataFactory;
@@ -68,7 +70,7 @@ class _ReaderFormatsSheetState extends State<ReaderFormatsSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    'Formats',
+                    widget.generateOnly ? 'Generate another format' : 'Formats',
                     style: GoogleFonts.sourceSerif4(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
@@ -77,7 +79,9 @@ class _ReaderFormatsSheetState extends State<ReaderFormatsSheet> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Readable formats generated for this paper.',
+                    widget.generateOnly
+                        ? 'Choose a format you have not generated yet.'
+                        : 'Readable formats generated for this paper.',
                     style: GoogleFonts.ibmPlexSans(
                       fontSize: 13,
                       color: tokens.textSoft,
@@ -148,24 +152,28 @@ class _ReaderFormatsSheetState extends State<ReaderFormatsSheet> {
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       children: <Widget>[
-        _sectionLabel('READY', tokens),
-        const SizedBox(height: 8),
-        if (formats.isEmpty) _emptyNote('No formats are ready yet.', tokens),
-        ...formats.map(
-          (format) => _formatRow(
-            tokens: tokens,
-            key: ValueKey('reader-format-open-${format.pipelineVersion}'),
-            label: format.formatLabel,
-            subtitle: 'Generated ${format.generatedAt.toLocal()}',
-            isCurrent: format.pipelineVersion == widget.currentVersion,
-            trailing: 'Open now',
-            onTap: () {
-              Navigator.of(context).pop();
-              widget.onOpenReport(format);
-            },
+        if (!widget.generateOnly) ...[
+          _sectionLabel('READY', tokens),
+          const SizedBox(height: 8),
+          if (formats.isEmpty) _emptyNote('No formats are ready yet.', tokens),
+          ...formats.map(
+            (format) => _formatRow(
+              tokens: tokens,
+              key: ValueKey('reader-format-open-${format.pipelineVersion}'),
+              label: format.formatLabel,
+              subtitle: 'Generated ${format.generatedAt.toLocal()}',
+              isCurrent: format.pipelineVersion == widget.currentVersion,
+              trailing: 'Open now',
+              onTap: () {
+                Navigator.of(context).pop();
+                widget.onOpenReport(format);
+              },
+            ),
           ),
-        ),
-        if (pendingVersions.isNotEmpty) ...<Widget>[
+        ],
+        if (widget.generateOnly && pendingVersions.isEmpty)
+          _emptyNote('All formats have already been generated.', tokens),
+        if (widget.generateOnly && pendingVersions.isNotEmpty) ...<Widget>[
           const SizedBox(height: 18),
           _sectionLabel('NOT GENERATED', tokens),
           const SizedBox(height: 8),
@@ -184,12 +192,17 @@ class _ReaderFormatsSheetState extends State<ReaderFormatsSheet> {
             ),
           ),
         ],
-        const SizedBox(height: 14),
-        Text(
-          'Generating takes a few minutes. We will notify you when it is '
-          'ready, so this list only shows what already exists.',
-          style: GoogleFonts.ibmPlexMono(fontSize: 11, color: tokens.textSoft),
-        ),
+        if (widget.generateOnly) ...[
+          const SizedBox(height: 14),
+          Text(
+            'Generating takes a few minutes. We will notify you when it is '
+            'ready.',
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 11,
+              color: tokens.textSoft,
+            ),
+          ),
+        ],
       ],
     );
   }

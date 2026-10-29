@@ -243,9 +243,11 @@ void main() {
       findsNothing,
     );
     expect(find.text('must not be visible'), findsNothing);
-    await tester.tap(find.text('Formats'));
+    await tester.tap(find.byKey(const ValueKey('reader-more')));
     await tester.pumpAndSettle();
-    expect(find.text('Prose Summary'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reader-menu-generate')));
+    await tester.pumpAndSettle();
+    expect(find.text('Prose Summary'), findsNothing);
     await tester.tap(
       find.byKey(const ValueKey('generate-format-aspect_matrix_v1')),
     );

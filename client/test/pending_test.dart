@@ -335,7 +335,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('In progress'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('activity-tab-processing')),
+          matching: find.text('Processing'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('View progress'), findsOneWidget);
 
       await tester.ensureVisible(find.text('View progress'));
@@ -453,7 +459,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('In progress'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('activity-tab-processing')),
+        matching: find.text('Processing'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Deferred'), findsOneWidget);
     expect(find.text('Completed'), findsNothing);
     expect(find.text('Failed'), findsOneWidget);

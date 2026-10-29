@@ -118,6 +118,7 @@ class CoreLibraryRepository implements LibraryRepository {
   static ReportLibraryQuery _queryFor(LibraryFilters filters) {
     final keyword = filters.keyword.trim();
     return ReportLibraryQuery(
+      groupByPaper: true,
       keyword: keyword.isEmpty ? null : keyword,
       category: filters.category,
       pipelineVersion: filters.pipelineVersion,

@@ -30,12 +30,10 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
               _categoryField(categories, category, (value) {
                 setSheetState(() => category = value);
               }),
-            const SizedBox(height: 12),
             if (kind == 'format')
               _formatField(formats, pipelineVersion, (value) {
                 setSheetState(() => pipelineVersion = value);
               }),
-            const SizedBox(height: 12),
             if (kind == 'sort')
               _sortField(sort, (value) {
                 setSheetState(() => sort = value);
@@ -54,6 +52,10 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
                 ),
               ),
             ),
+            TextButton(
+              onPressed: () => Navigator.of(sheetContext).pop(),
+              child: const Text('Cancel'),
+            ),
           ],
         ),
       ),
@@ -61,64 +63,65 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
     if (applied != null) await viewModel.setFilters(applied);
   }
 
-  /// Membangun pilihan kategori dari seluruh pustaka pengguna.
+  /// Menyediakan daftar pilihan tunggal yang langsung terlihat dalam lembar filter.
+  Widget _choices<T>(
+    List<(T, String)> choices,
+    T selected,
+    ValueChanged<T> onChanged,
+  ) => ConstrainedBox(
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * .5,
+    ),
+    child: SingleChildScrollView(
+      child: Column(
+        children: [
+          for (final choice in choices)
+            ListTile(
+              title: Text(choice.$2),
+              leading: Icon(
+                choice.$1 == selected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+              ),
+              onTap: () => onChanged(choice.$1),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  /// Menampilkan kategori utama termasuk pilihan tanpa pembatasan.
   Widget _categoryField(
     List<String> values,
     String? selected,
     ValueChanged<String?> onChanged,
-  ) => DropdownButtonFormField<String?>(
-    key: const ValueKey('library-category-filter'),
-    initialValue: selected,
-    decoration: const InputDecoration(labelText: 'Category'),
-    items: <DropdownMenuItem<String?>>[
-      const DropdownMenuItem<String?>(
-        value: null,
-        child: Text('All categories'),
-      ),
-      ...values.map(
-        (value) => DropdownMenuItem<String?>(value: value, child: Text(value)),
-      ),
-    ],
-    onChanged: onChanged,
+  ) => _choices<String?>(
+    [(null, 'All categories'), for (final value in values) (value, value)],
+    selected,
+    onChanged,
   );
 
-  /// Membangun pilihan format laporan dari seluruh pustaka pengguna.
+  /// Menampilkan format yang tersedia tanpa dropdown bertingkat.
   Widget _formatField(
     List<LibraryFormatOption> values,
     String? selected,
     ValueChanged<String?> onChanged,
-  ) => DropdownButtonFormField<String?>(
-    key: const ValueKey('library-report-format-filter'),
-    initialValue: selected,
-    decoration: const InputDecoration(labelText: 'Report format'),
-    items: <DropdownMenuItem<String?>>[
-      const DropdownMenuItem<String?>(value: null, child: Text('All formats')),
-      ...values.map(
-        (format) => DropdownMenuItem<String?>(
-          value: format.pipelineVersion,
-          child: Text(format.label),
-        ),
-      ),
+  ) => _choices<String?>(
+    [
+      (null, 'All formats'),
+      for (final value in values) (value.pipelineVersion, value.label),
     ],
-    onChanged: onChanged,
+    selected,
+    onChanged,
   );
 
-  /// Membangun pilihan urutan laporan.
+  /// Menampilkan urutan laporan dengan pilihan aktif yang eksplisit.
   Widget _sortField(
     LibrarySortOrder selected,
     ValueChanged<LibrarySortOrder> onChanged,
-  ) => DropdownButtonFormField<LibrarySortOrder>(
-    key: const ValueKey('library-sort'),
-    initialValue: selected,
-    decoration: const InputDecoration(labelText: 'Sort by'),
-    items: LibrarySortOrder.values
-        .map(
-          (order) => DropdownMenuItem<LibrarySortOrder>(
-            value: order,
-            child: Text(order.label),
-          ),
-        )
-        .toList(growable: false),
-    onChanged: (value) => onChanged(value ?? LibrarySortOrder.newest),
+  ) => _choices<LibrarySortOrder>(
+    [for (final value in LibrarySortOrder.values) (value, value.label)],
+    selected,
+    onChanged,
   );
 }

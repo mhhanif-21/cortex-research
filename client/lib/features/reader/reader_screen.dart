@@ -110,7 +110,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   /// Membuka daftar format tersimpan dan jalur pembuatan format tambahan.
-  Future<void> _openFormats(ReaderReport report) async {
+  Future<void> _openFormats(
+    ReaderReport report, {
+    bool generateOnly = false,
+  }) async {
     final api = widget.reportFormatsApi;
     final metadataFactory = widget.reportMetadataFactory;
     if (api == null || metadataFactory == null || report.paperId.isEmpty) {
@@ -128,6 +131,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       ),
       builder: (context) => ReaderFormatsSheet(
         paperId: report.paperId,
+        generateOnly: generateOnly,
         api: api,
         metadataFactory: metadataFactory,
         tokens: tokens,

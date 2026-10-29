@@ -194,7 +194,7 @@ void main() {
   test('Core Library maps the paginated committed-report contract', () async {
     final client = FakeCoreApiClient();
     client.respondWith<Object?>(
-      '/v1/reports?page_size=25&sort=newest',
+      '/v1/reports?page_size=25&sort=newest&group_by_paper=true',
       ApiResult<Object?>.success(<String, Object?>{
         'items': <Object?>[
           <String, Object?>{

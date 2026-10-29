@@ -36,9 +36,9 @@ void main() {
         );
         model.setTab(PendingTab.processing);
         await tester.pumpAndSettle();
-        expect(find.text('99'), findsOneWidget);
-        expect(find.text('1000'), findsOneWidget);
-        for (final label in ['Deferred', 'In progress', 'Failed']) {
+        expect(find.text('99'), findsNothing);
+        expect(find.text('1000'), findsNothing);
+        for (final label in ['Deferred', 'Processing', 'Failed']) {
           expect(find.text(label), findsOneWidget);
         }
         final first = tester.getSize(

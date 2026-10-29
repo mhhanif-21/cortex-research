@@ -213,15 +213,15 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               children: <Widget>[
-                if (!_selectionMode) ...<Widget>[
-                  TodayDashboardPanel(result: _summary, onRefresh: _load),
-                  const SizedBox(height: 12),
-                ],
                 if (_result.value?.isFallback == true)
                   Text(
                     'Today’s list is not available yet. Showing papers from ${_result.value!.localDate}.',
                   ),
                 _buildDailyOffers(context),
+                if (!_selectionMode) ...<Widget>[
+                  const SizedBox(height: 24),
+                  TodayDashboardPanel(result: _summary, onRefresh: _load),
+                ],
               ],
             ),
           ),

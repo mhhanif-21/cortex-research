@@ -91,9 +91,20 @@ class TodayDashboardPanel extends StatelessWidget {
           },
         ),
         const SizedBox(height: 12),
-        ArxivDailySummaryPanel(
-          global: summary.arxivGlobal,
-          active: summary.arxivToday,
+        ExpansionTile(
+          key: const ValueKey('today-arxiv-details'),
+          title: const Text(
+            'New arXiv papers',
+            key: ValueKey('today-arxiv-toggle'),
+          ),
+          subtitle: const Text('Browse counts by category'),
+          tilePadding: EdgeInsets.zero,
+          children: [
+            ArxivDailySummaryPanel(
+              global: summary.arxivGlobal,
+              active: summary.arxivToday,
+            ),
+          ],
         ),
       ],
     );
@@ -111,7 +122,7 @@ class _ResearchMetric extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: tokens.surface,
         border: Border.all(color: tokens.border),
@@ -125,7 +136,7 @@ class _ResearchMetric extends StatelessWidget {
             value?.toString() ?? 'Unavailable',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 20,
+              fontSize: 18,
               fontWeight: FontWeight.w700,
               color: tokens.ink,
             ),

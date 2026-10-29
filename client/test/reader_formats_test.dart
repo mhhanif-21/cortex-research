@@ -89,7 +89,7 @@ Future<ReaderViewModel> _pump(
 void main() {
   setUp(() => ReaderFixtures.reportId);
 
-  testWidgets('formats sheet shows ready and not generated honestly', (
+  testWidgets('reading formats sheet only shows generated reports', (
     tester,
   ) async {
     final viewModel = await _pump(
@@ -105,12 +105,12 @@ void main() {
     expect(find.text('Prose Summary'), findsOneWidget);
     expect(find.text('CURRENT'), findsOneWidget);
     expect(find.text('Open now'), findsOneWidget);
-    expect(find.text('NOT GENERATED'), findsOneWidget);
+    expect(find.text('NOT GENERATED'), findsNothing);
     expect(
       find.byKey(const ValueKey('generate-format-aspect_matrix_v1')),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.text('Generate'), findsWidgets);
+    expect(find.text('Generate'), findsNothing);
     expect(find.text('Generating'), findsNothing);
     viewModel.dispose();
   });
@@ -123,8 +123,11 @@ void main() {
       generated: generated,
     );
 
-    await tester.tap(find.text('Formats'));
+    await tester.tap(find.byKey(const ValueKey('reader-more')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-menu-generate')));
+    await tester.pumpAndSettle();
+    expect(find.text('Prose Summary'), findsNothing);
     await tester.tap(
       find.byKey(const ValueKey('generate-format-aspect_matrix_v1')),
     );

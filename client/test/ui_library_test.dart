@@ -136,18 +136,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('library-filter-button')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('library-category-filter')));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('machine-learning').last);
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('library-apply-filters')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('library-format-button')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('library-report-format-filter')),
-    );
     await tester.pumpAndSettle();
     await tester.tap(find.text(proseSummaryV1).last);
     await tester.pumpAndSettle();
@@ -172,8 +166,6 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('library-sort-button')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('library-sort')));
     await tester.pumpAndSettle();
     await tester.tap(find.text(LibrarySortOrder.oldest.label).last);
     await tester.pumpAndSettle();

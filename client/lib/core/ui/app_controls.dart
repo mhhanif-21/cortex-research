@@ -19,6 +19,7 @@ class AppPrimaryButton extends StatelessWidget {
     this.loading = false,
     this.tone = AppButtonTone.primary,
     this.expand = false,
+    this.compact = false,
   });
 
   final String label;
@@ -27,6 +28,7 @@ class AppPrimaryButton extends StatelessWidget {
   final bool loading;
   final AppButtonTone tone;
   final bool expand;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -50,12 +52,15 @@ class AppPrimaryButton extends StatelessWidget {
                     disabledForegroundColor: tokens.inkFaint,
                   ))
             .copyWith(
-              minimumSize: const WidgetStatePropertyAll(Size(0, 52)),
+              minimumSize: WidgetStatePropertyAll(Size(0, compact ? 44 : 52)),
               shape: WidgetStatePropertyAll(
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
-              textStyle: const WidgetStatePropertyAll(
-                TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              textStyle: WidgetStatePropertyAll(
+                TextStyle(
+                  fontSize: compact ? 13 : 15,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             );
     final child = Row(

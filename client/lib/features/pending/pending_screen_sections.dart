@@ -18,14 +18,6 @@ mixin _PendingScreenSections on State<PendingScreen> {
   /// Menyediakan formatter jam untuk status antrean.
   String _formatTimeOnly(DateTime time);
 
-  /// Menghitung jumlah item per tab untuk lencana pada tab bar.
-  Map<PendingTab, int> _tabCounts(PendingViewState state) => <PendingTab, int>{
-    PendingTab.processing: state.processingPapers.length,
-    PendingTab.deferred: state.deferredPapers.length,
-    PendingTab.completed: state.completedPapers.length,
-    PendingTab.failed: state.failedPapers.length,
-  };
-
   /// Menentukan apakah seluruh tab kosong tanpa pemuatan atau kegagalan aktif.
   bool _isCompletelyEmpty(PendingViewState state) {
     final allEmpty =

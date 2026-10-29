@@ -1,17 +1,15 @@
 // Bagian dari pending_screen.dart: widget tab, shortcut, dan state kosong Activity.
 part of 'pending_screen.dart';
 
-/// Membangun tab bar tiga status aktivitas dengan lencana jumlah.
+/// Membangun tab bar tiga status aktivitas tanpa lencana jumlah.
 class _ActivityTabBar extends StatelessWidget {
   const _ActivityTabBar({
     required this.selected,
-    required this.counts,
     required this.labelFor,
     required this.onSelect,
   });
 
   final PendingTab selected;
-  final Map<PendingTab, int> counts;
   final String Function(PendingTab) labelFor;
   final ValueChanged<PendingTab> onSelect;
 
@@ -45,7 +43,6 @@ class _ActivityTabBar extends StatelessWidget {
                       child: _ActivityTab(
                         tab: tab,
                         label: labelFor(tab),
-                        count: counts[tab] ?? 0,
                         selected: tab == selected,
                         onTap: () => onSelect(tab),
                       ),
@@ -60,19 +57,17 @@ class _ActivityTabBar extends StatelessWidget {
   }
 }
 
-/// Satu tombol tab dengan state terpilih dan lencana jumlah item.
+/// Satu tombol tab dengan state terpilih tanpa lencana jumlah item.
 class _ActivityTab extends StatelessWidget {
   const _ActivityTab({
     required this.tab,
     required this.label,
-    required this.count,
     required this.selected,
     required this.onTap,
   });
 
   final PendingTab tab;
   final String label;
-  final int count;
   final bool selected;
   final VoidCallback onTap;
 
@@ -94,38 +89,15 @@ class _ActivityTab extends StatelessWidget {
             color: selected ? tokens.surface2 : tokens.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Flexible(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    color: selected ? tokens.ink : tokens.inkSoft,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 5),
-              Container(
-                constraints: const BoxConstraints(minHeight: 20),
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: selected ? tokens.copper : tokens.surface2,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '$count',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? tokens.onCopper : tokens.ink2,
-                  ),
-                ),
-              ),
-            ],
+          child: Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected ? tokens.ink : tokens.inkSoft,
+            ),
           ),
         ),
       ),
