@@ -1,7 +1,7 @@
 """Inventaris objek milik Cortex untuk migrasi dan verifikasi isolasi database."""
 
 SCHEMA = "cortex"
-HEAD = "c10reportadmission01"
+HEAD = "c11arxivgroups01"
 TABLES = (
     "profiles", "memberships", "invitations", "user_settings", "categories",
     "research_goals", "topic_slots", "topic_plans", "topic_plan_items",

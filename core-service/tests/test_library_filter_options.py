@@ -1,5 +1,7 @@
 """Pengujian API untuk facet pustaka penuh dan filter format laporan stabil."""
 
+from contracts.arxiv_catalog import ARXIV_TAXONOMY
+
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -33,8 +35,7 @@ def test_facets_include_categories_after_first_page_and_are_user_scoped(client_a
 
     assert response.status_code == 200
     body = response.json()
-    assert len(body["categories"]) == 31
-    assert "category-30" in body["categories"]
+    assert body["categories"] == [group.name for group in ARXIV_TAXONOMY]
     assert body["formats"] == [
         {"pipeline_version": "html_single_paper_v2", "format_label": "Source Readthrough"}
     ]

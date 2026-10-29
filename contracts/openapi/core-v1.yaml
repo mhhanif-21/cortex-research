@@ -197,6 +197,10 @@ paths:
       operationId: listReports
       tags: [reports]
       parameters:
+        - name: group_by_paper
+          in: query
+          description: Pilih satu laporan terbaru per paper setelah filter sebelum cursor; highest_rated memakai rating maksimum format yang cocok.
+          schema: {type: boolean, default: false}
         - name: sort
           in: query
           description: Urutan global; cursor terikat pada mode, filter, dan scope akun.
@@ -214,7 +218,7 @@ paths:
           schema: {type: integer, minimum: 1, maximum: 10}
         - name: category
           in: query
-          description: Kode kategori laporan; dapat digunakan bersama pipeline_version.
+          description: Nama atau key delapan grup arXiv kanonik, atau tag kategori lama; dapat digunakan bersama pipeline_version.
           schema: {type: string, maxLength: 100}
         - name: relevance_tag
           in: query
@@ -241,7 +245,7 @@ paths:
     get:
       operationId: listReportFacets
       tags: [reports]
-      description: Opsi kategori dari seluruh pustaka dan format yang benar-benar telah dibuat dalam scope pemanggil.
+      description: Delapan kategori utama arXiv kanonik dan format yang telah dibuat dalam scope pemanggil.
       responses:
         '200': {description: Facet pustaka laporan, content: {application/json: {schema: {$ref: '#/components/schemas/ReportFacets'}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}

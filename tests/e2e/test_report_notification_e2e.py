@@ -148,9 +148,11 @@ async def test_inactivity_selection_notification_exposes_all_llm_titles_via_inbo
     assert len(llm_items) == 1
     notification = llm_items[0]
 
-    # Untuk lebih dari tiga judul, body hanya merangkum judul pertama; daftar
-    # lengkap judul terpilih disajikan endpoint melalui field paper_titles.
-    assert any(title in notification["body"] for title in titles)
+    # Body merangkum keputusan; seluruh judul disajikan melalui payload inbox.
+    assert notification["title"] == "Automatic paper selection completed"
+    assert "Selected 4 papers for reports" in notification["body"]
+    assert "skipped 0" in notification["body"]
+    assert notification["skipped_paper_titles"] == []
     assert offer_date.isoformat() in notification["body"]
     assert notification["deep_link"] == f"/daily-lists/{offer_date.isoformat()}"
     assert sorted(notification["paper_titles"]) == sorted(titles)

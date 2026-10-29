@@ -9,6 +9,7 @@ from uuid import UUID
 
 from contracts.api.v1.report_pipeline import ReportListItem, ReportPage, ReportSort
 from contracts.report_formats import SUPPORTED_PIPELINE_VERSIONS
+from contracts.arxiv_library_categories import library_category_terms
 from core_service.domain.json_lists import string_list
 from core_service.domain.report_cursor import decode_report_cursor, encode_report_cursor
 from core_service.domain.report_pipeline_helpers import report_summary
@@ -25,6 +26,7 @@ class ReportLibraryReadMixin:
         generated_to: datetime | None = None,
         pipeline_version: str | None = None,
         sort: ReportSort = "newest",
+        group_by_paper: bool = False,
     ) -> ReportPage:
         """Mendaftar laporan pengguna dengan filter dan paginasi."""
         context = hashlib.sha256(json.dumps({
@@ -34,6 +36,7 @@ class ReportLibraryReadMixin:
             "generated_from": generated_from.isoformat() if generated_from else None,
             "generated_to": generated_to.isoformat() if generated_to else None,
             "pipeline_version": pipeline_version,
+            "group_by_paper": group_by_paper,
         }, sort_keys=True).encode()).hexdigest()
         cursor_value = decode_report_cursor(cursor, sort=sort, context=context)
         tenant_uuid = UUID(tenant_id)
@@ -86,8 +89,26 @@ class ReportLibraryReadMixin:
             query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='contribution_type' AND ct.tag_code=${len(args)+1})\n"
             args.append(contribution_type)
         if category:
-            query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='category' AND ct.tag_code=${len(args)+1})\n"
-            args.append(category)
+            terms = library_category_terms(category)
+            if not terms:
+                query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='category' AND ct.tag_code=${len(args)+1})\n"
+                args.append(category)
+            else:
+                marker = f"${len(args)+1}::text[]"
+                query += f""" AND (
+                    EXISTS (SELECT 1 FROM report_contribution_tags ct JOIN reports cr ON cr.id=ct.report_id
+                        WHERE cr.paper_id=p.id AND cr.tenant_id=$1 AND cr.user_id=$2
+                        AND cr.deleted_at IS NULL AND ct.dimension='category' AND lower(ct.tag_code)=ANY({marker}))
+                    OR EXISTS (SELECT 1 FROM daily_list_items di JOIN topic_slots ts ON ts.id=di.topic_slot_id
+                        JOIN categories c ON c.id=ts.category_id WHERE di.paper_id=p.id
+                        AND di.tenant_id=$1 AND di.user_id=$2
+                        AND ts.tenant_id=$1 AND ts.user_id=$2 AND c.tenant_id=$1 AND c.user_id=$2 AND lower(c.name)=ANY({marker}))
+                    OR EXISTS (SELECT 1 FROM custom_search_candidates cc JOIN custom_search_sessions cs ON cs.id=cc.session_id
+                        WHERE cc.arxiv_id=p.arxiv_id AND cc.source_revision=p.source_revision
+                        AND cc.tenant_id=$1 AND cc.user_id=$2
+                        AND cs.tenant_id=$1 AND cs.user_id=$2 AND lower(cs.category_key)=ANY({marker}))
+                )"""
+                args.append(list(terms))
         if relevance_tag:
             query += f" AND EXISTS (SELECT 1 FROM report_contribution_tags ct WHERE ct.report_id=r.id AND ct.dimension='relevance' AND ct.tag_code=${len(args)+1})\n"
             args.append(relevance_tag)
@@ -113,11 +134,22 @@ class ReportLibraryReadMixin:
             keys = f"{rating_key}, r.generated_at, r.id"
             order = f"rating DESC NULLS LAST, {order}"
             position = [cursor_value[2], *position] if cursor_value else []
+        if group_by_paper:
+            # Pengelompokan mendahului cursor agar format lain tidak menjadi item halaman baru.
+            query = (
+                "WITH eligible AS (" + query + " GROUP BY r.id,p.id), ranked AS ("
+                "SELECT eligible.*, max(COALESCE(rating,0)) OVER (PARTITION BY paper_id) AS paper_rating "
+                "FROM eligible), grouped AS (SELECT DISTINCT ON (paper_id) * FROM ranked "
+                "ORDER BY paper_id,generated_at DESC,id DESC) SELECT * FROM grouped r WHERE true"
+            )
+            if sort == "highest_rated":
+                keys = "r.paper_rating, r.generated_at, r.id"
+                order = "r.paper_rating DESC, r.generated_at DESC, r.id DESC"
         if cursor_value is not None:
             placeholders = ", ".join(f"${len(args)+i+1}" for i in range(len(position)))
             query += f" AND ({keys}) {'>' if ascending else '<'} ({placeholders})\n"
             args.extend(position)
-        query += f" GROUP BY r.id, p.id ORDER BY {order} LIMIT ${len(args)+1}"
+        query += ("" if group_by_paper else " GROUP BY r.id, p.id") + f" ORDER BY {order} LIMIT ${len(args)+1}"
         args.append(page_size + 1)
 
         async with self._pool.acquire() as conn:
@@ -149,7 +181,7 @@ class ReportLibraryReadMixin:
             last = selected[-1]
             next_cursor = encode_report_cursor(
                 last["generated_at"], last["id"], sort=sort,
-                rating=last["rating"] or 0, context=context,
+                rating=(last["paper_rating"] if group_by_paper else last["rating"]) or 0, context=context,
             )
         return ReportPage(items=items, next_cursor=next_cursor)
 

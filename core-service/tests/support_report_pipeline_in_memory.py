@@ -158,6 +158,7 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
         generated_from: datetime | None = None, generated_to: datetime | None = None,
         pipeline_version: str | None = None,
         sort: str = "newest",
+        group_by_paper: bool = False,
     ) -> ReportPage:
         cursor_value = decode_report_cursor(cursor, sort=sort)
         report_status = status or "report_ready"
@@ -211,11 +212,26 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
             reports = [report for report in reports if report.generated_at >= generated_from]
         if generated_to is not None:
             reports = [report for report in reports if report.generated_at <= generated_to]
+        paper_ratings = {}
+        for report in reports:
+            paper_ratings[report.paper_id] = max(
+                paper_ratings.get(report.paper_id, 0), int(metadata_of(report).get("rating") or 0)
+            )
+        def rating_of(report):
+            """Menggunakan nilai maksimum paper hanya pada proyeksi kelompok."""
+            return paper_ratings[report.paper_id] if group_by_paper else int(metadata_of(report).get("rating") or 0)
+
         def position(report):
             """Menyusun kunci urutan sesuai kontrak keyset produksi."""
             base = (report.generated_at, report.report_id)
-            return (int(metadata_of(report).get("rating") or 0), *base) if sort == "highest_rated" else base
+            return (rating_of(report), *base) if sort == "highest_rated" else base
 
+        if group_by_paper:
+            newest = sorted(reports, key=lambda report: (report.generated_at, report.report_id), reverse=True)
+            representatives = {}
+            for report in newest:
+                representatives.setdefault(report.paper_id, report)
+            reports = list(representatives.values())
         reports.sort(key=position, reverse=sort != "oldest")
         if cursor_value is not None:
             boundary = (cursor_value[2], *cursor_value[:2]) if sort == "highest_rated" else cursor_value[:2]
@@ -249,7 +265,7 @@ class InMemoryReportPipelineRepository(ReportPipelineRepository):
         next_cursor = None
         if has_more and selected:
             last = selected[-1]
-            next_cursor = encode_report_cursor(last.generated_at, last.report_id, sort=sort, rating=int(metadata_of(last).get("rating") or 0))
+            next_cursor = encode_report_cursor(last.generated_at, last.report_id, sort=sort, rating=rating_of(last))
         return ReportPage(items=items, next_cursor=next_cursor)
 
     def publish_for_test(

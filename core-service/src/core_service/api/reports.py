@@ -45,13 +45,15 @@ async def list_reports(
     generated_to: Optional[datetime] = None,
     pipeline_version: Optional[PipelineVersion] = None,
     sort: ReportSort = "newest",
+    group_by_paper: bool = False,
     ctx: RequestContext = Depends(get_request_context),
     scope: TenantScope = Depends(require_active_tenant),
 ):
-    """List committed v2 reports in the caller's tenant/user scope."""
+    """Mendaftar laporan atau paper dengan filter dan cursor pada scope pemanggil."""
 
     tenant_id = scope.tenant_id
     try:
+        grouping = {"group_by_paper": True} if group_by_paper else {}
         return await get_report_pipeline_repo().list_reports(
             tenant_id=tenant_id,
             user_id=ctx.principal.user_id,
@@ -67,6 +69,7 @@ async def list_reports(
             generated_to=generated_to,
             pipeline_version=pipeline_version,
             sort=sort,
+            **grouping,
         )
     except InvalidReportCursorError as exc:
         raise ApplicationError(status_code=422, code=ErrorCode.VALIDATION_ERROR, message=str(exc)) from exc

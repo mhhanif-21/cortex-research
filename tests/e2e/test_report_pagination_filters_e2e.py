@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from contracts.arxiv_catalog import ARXIV_TAXONOMY
 from tests.e2e import seed
 
 
@@ -155,7 +156,7 @@ async def test_rating_json_body_feeds_min_rating_filter(harness):
 
 @pytest.mark.asyncio
 async def test_library_facets_and_combined_format_category_filter(harness):
-    """Facet memuat kategori dan format tersimpan serta menggabungkan kedua filter."""
+    """Facet memuat delapan kategori kanonik dan format tersimpan dengan filter gabungan."""
     tenant_id, user_id = seed.new_scope()
     await seed.seed_scope(harness.pool, tenant_id, user_id)
     target = await _seed_report(
@@ -194,7 +195,7 @@ async def test_library_facets_and_combined_format_category_filter(harness):
     unfiltered_page = await harness.core.get("/v1/reports?page_size=1", headers=headers)
 
     assert facets.status_code == 200, facets.text
-    assert set(facets.json()["categories"]) == {"ml", "systems"}
+    assert facets.json()["categories"] == [group.name for group in ARXIV_TAXONOMY]
     assert {item["pipeline_version"] for item in facets.json()["formats"]} == {
         "html_single_paper_v2", "aspect_matrix_v1", "prose_summary_v1"
     }

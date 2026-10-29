@@ -102,6 +102,7 @@ class ReportPipelineRepository(ABC):
         generated_from: datetime | None = None, generated_to: datetime | None = None,
         pipeline_version: str | None = None,
         sort: ReportSort = "newest",
+        group_by_paper: bool = False,
     ) -> ReportPage:
         """Mendaftar laporan pengguna dengan filter dan paginasi."""
         pass
@@ -111,7 +112,7 @@ class ReportPipelineRepository(ABC):
         from contracts.report_formats import SUPPORTED_PIPELINE_VERSIONS, format_label
         from contracts.api.v1.report_pipeline import ReportFacetFormat
 
-        categories: set[str] = set()
+        from contracts.arxiv_catalog import ARXIV_TAXONOMY
         versions: set[str] = set()
         cursor = None
         while True:
@@ -119,14 +120,13 @@ class ReportPipelineRepository(ABC):
                 tenant_id=tenant_id, user_id=user_id, cursor=cursor, page_size=100
             )
             for item in page.items:
-                categories.update(item.categories)
                 if item.pipeline_version in SUPPORTED_PIPELINE_VERSIONS:
                     versions.add(str(item.pipeline_version))
             if page.next_cursor is None:
                 break
             cursor = page.next_cursor
         return ReportFacets(
-            categories=sorted(categories),
+            categories=[group.name for group in ARXIV_TAXONOMY],
             formats=[
                 ReportFacetFormat(pipeline_version=version, format_label=format_label(version))
                 for version in sorted(versions)
