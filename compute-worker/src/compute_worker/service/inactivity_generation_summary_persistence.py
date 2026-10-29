@@ -74,22 +74,11 @@ async def _notify_success(connection: Any, job: Job, succeeded: list[Any]) -> No
 
 async def notify_inactivity_selection(connection, job, local_date, candidates, decisions) -> None:
     """Menerbitkan notifikasi pilihan otonom sebelum laporan selesai dalam transaksi pemilihan."""
-    if any(decision.selected for decision in decisions):
-        titles = [c.title for c in candidates if any(d.paper_id == c.paper_id and d.selected for d in decisions)]
-        if len(titles) == 1:
-            notif_title = "LLM memilih 1 paper untuk Anda"
-            notif_body = f"'{titles[0][:70]}' dipilih secara otomatis dari daftar {local_date.isoformat()}."
-        elif len(titles) <= 3:
-            joined = ", ".join(f"'{t[:30]}'" for t in titles)
-            notif_title = f"LLM memilih {len(titles)} paper untuk Anda"
-            notif_body = f"{joined} dipilih dari daftar {local_date.isoformat()}."
-        else:
-            first = titles[0][:50]
-            notif_title = f"LLM memilih {len(titles)} paper untuk Anda"
-            notif_body = f"Termasuk '{first}' dan {len(titles) - 1} paper lainnya dari daftar {local_date.isoformat()}."
-        await insert_notification(
-            connection, tenant_id=job.tenant_id, user_id=job.user_id,
-            event_type="inactivity_papers_selected", title=notif_title,
-            body=notif_body, deep_link=f"/daily-lists/{local_date.isoformat()}",
-            correlation_id=job.correlation_id,
-        )
+    selected = sum(decision.selected for decision in decisions)
+    skipped = len(decisions) - selected
+    await insert_notification(
+        connection, tenant_id=job.tenant_id, user_id=job.user_id,
+        event_type="inactivity_papers_selected", title="Automatic paper selection completed",
+        body=f"Selected {selected} papers for reports and skipped {skipped} from your {local_date.isoformat()} list.",
+        deep_link=f"/daily-lists/{local_date.isoformat()}", correlation_id=job.correlation_id,
+    )

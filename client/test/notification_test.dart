@@ -348,7 +348,7 @@ void main() {
 
     expect(
       authorizer.authorizeEvent(fresh, session).routeName,
-      AppRoutes.today,
+      AppRoutes.dailyListSelection('2026-02-01'),
     );
     expect(
       authorizer.authorizeEvent(stale, session).routeName,

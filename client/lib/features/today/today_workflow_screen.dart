@@ -42,6 +42,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
   bool _generating = false;
   bool _selectionMode = false;
   String _actionMessage = '';
+  Timer? _selectionDeadline;
 
   @override
   void initState() {
@@ -63,6 +64,13 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
     }
   }
 
+  /// Membatalkan timer ketika pengguna meninggalkan layar.
+  @override
+  void dispose() {
+    _selectionDeadline?.cancel();
+    super.dispose();
+  }
+
   /// Memuat daftar harian dan ringkasan dashboard secara paralel.
   Future<void> _load() async {
     setState(() => _loading = true);
@@ -74,6 +82,16 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
     final result = results[0] as CoreWorkflowResult<DailyListSnapshot>;
     final summary = results[1] as CoreWorkflowResult<DashboardSummary>;
     if (mounted) {
+      _selectionDeadline?.cancel();
+      final deadline = result.value?.expiresAt;
+      if (deadline != null && deadline.isAfter(DateTime.now().toUtc())) {
+        _selectionDeadline = Timer(
+          deadline.difference(DateTime.now().toUtc()),
+          () {
+            if (mounted) setState(() => _selectedPaperIds.clear());
+          },
+        );
+      }
       setState(() {
         _result = result;
         _summary = summary;
@@ -199,6 +217,10 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
                   TodayDashboardPanel(result: _summary, onRefresh: _load),
                   const SizedBox(height: 12),
                 ],
+                if (_result.value?.isFallback == true)
+                  Text(
+                    'Today’s list is not available yet. Showing papers from ${_result.value!.localDate}.',
+                  ),
                 _buildDailyOffers(context),
               ],
             ),
@@ -240,6 +262,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
       localDate: snapshot.localDate,
       offers: offers,
       canSelect: snapshot.canSelect,
+      selectionMessage: snapshot.selectionMessage,
       selectedIds: _selectedPaperIds,
       onToggle: _toggleSelection,
       onReview: widget.onTriageRequested,

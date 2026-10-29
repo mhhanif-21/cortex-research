@@ -114,14 +114,11 @@ void main() {
     expect(find.text('5'), findsWidgets);
     expect(find.text('Total Papers Processed'), findsOneWidget);
     expect(find.text('4'), findsWidgets);
-    expect(
-      find.text('12 unique new papers in your active subcategories'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('Asia/Jakarta'), findsOneWidget);
+    expect(find.text('12 new papers'), findsOneWidget);
+    expect(find.textContaining('Asia/Jakarta'), findsNothing);
     expect(find.text('cs.AI'), findsOneWidget);
     expect(find.text('cs.LG'), findsOneWidget);
-    expect(find.text('arXiv data updated'), findsOneWidget);
+    expect(find.text('arXiv data updated'), findsNothing);
     await tester.scrollUntilVisible(find.textContaining('Today’s offers'), 180);
     expect(find.textContaining('Today’s offers'), findsOneWidget);
     expect(find.textContaining('Computer Science: 1'), findsOneWidget);
@@ -169,10 +166,7 @@ void main() {
       await tester.pumpWidget(_todayTestApp(repository));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('0 unique new papers in your active subcategories'),
-        findsOneWidget,
-      );
+      expect(find.text('0 new papers'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('today-open-daily-offers')),
         180,
@@ -180,7 +174,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('today-open-daily-offers')));
       await tester.pumpAndSettle();
-      expect(find.text('Select today’s offers · $yesterday'), findsOneWidget);
+      expect(find.text('Select papers · $yesterday'), findsOneWidget);
       expect(find.text('0 selected'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();

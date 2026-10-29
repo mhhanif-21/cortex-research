@@ -89,7 +89,7 @@ void main() {
       metadataFactory: metadata,
     );
     await pumpToday(tester, repository);
-    expect(find.textContaining('Select today’s offers ·'), findsOneWidget);
+    expect(find.textContaining('Select papers ·'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('core-today-select-$firstPaperId')),
     );

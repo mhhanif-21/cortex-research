@@ -72,7 +72,16 @@ class CoreTodayRepository implements TodayRepository {
       }
       _cache = List<DailyPaper>.unmodifiable(papers);
       return ApiResult<TodaySnapshot>.success(
-        TodaySnapshot(papers: _cache, fetchedAtUtc: _nowUtc()),
+        TodaySnapshot(
+          papers: _cache,
+          fetchedAtUtc: _nowUtc(),
+          canSelect: requireJsonObject(result.value)['can_select'] == true,
+          expiresAt: requireJsonObject(result.value)['expires_at'] is String
+              ? DateTime.parse(
+                  requireJsonObject(result.value)['expires_at'] as String,
+                )
+              : null,
+        ),
       );
     } on FormatException {
       return ApiResult<TodaySnapshot>.failure(ApiError.fromStatusCode(500));

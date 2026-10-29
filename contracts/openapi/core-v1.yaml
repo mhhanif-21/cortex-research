@@ -870,9 +870,12 @@ components:
         read_at: {type: [string, 'null'], format: date-time}
         correlation_id: {type: [string, 'null'], format: uuid}
         created_at: {type: string, format: date-time}
-        age_hours: {type: integer, minimum: 0, description: Umur notifikasi dalam jam penuh untuk routing retensi 24 jam.}
-        is_expired: {type: boolean, description: Bernilai true bila umur notifikasi mencapai retensi 24 jam.}
+        age_hours: {type: integer, minimum: 0, description: Umur notifikasi dalam jam penuh; hanya menjadi fallback routing bagi metadata legacy.}
+        is_expired: {type: boolean, description: Daftar tidak dapat dipilih bila metadata deadline tersedia; fallback legacy memakai umur notifikasi 24 jam.}
         paper_titles: {type: array, items: {type: string}, description: Seluruh judul paper terpilih; hanya ada pada event inactivity_papers_selected.}
+        skipped_paper_titles: {type: array, items: {type: string}, description: Judul paper yang dilewati pada seleksi otomatis.}
+        daily_list_can_select: {type: boolean, description: Hak memilih berdasarkan deadline dan finalisasi daftar scoped; tidak diturunkan dari umur notifikasi.}
+        selection_expires_at: {anyOf: [{type: string, format: date-time}, {type: 'null'}]}
     NotificationPage: {type: object, required: [items, next_cursor, unread_count], properties: {items: {type: array, items: {$ref: '#/components/schemas/Notification'}}, next_cursor: {type: [string, 'null']}, unread_count: {type: integer, minimum: 0, description: Jumlah seluruh notifikasi belum dibaca untuk pengguna, tidak dibatasi halaman atau usia routing.}}}
     NotificationReadAllResult: {type: object, additionalProperties: false, required: [marked_count, unread_count], properties: {marked_count: {type: integer, minimum: 0}, unread_count: {type: integer, minimum: 0}}}
     RatingRequest: {type: object, required: [score], properties: {score: {type: integer, minimum: 1, maximum: 10}}}

@@ -72,10 +72,17 @@ class DailyPaper {
 }
 
 class TodaySnapshot {
-  const TodaySnapshot({required this.papers, required this.fetchedAtUtc});
+  const TodaySnapshot({
+    required this.papers,
+    required this.fetchedAtUtc,
+    this.canSelect = false,
+    this.expiresAt,
+  });
 
   final List<DailyPaper> papers;
   final DateTime fetchedAtUtc;
+  final bool canSelect;
+  final DateTime? expiresAt;
 }
 
 class TodayViewState {

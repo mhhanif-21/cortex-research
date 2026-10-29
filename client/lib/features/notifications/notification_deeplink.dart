@@ -134,10 +134,18 @@ class NotificationDeepLinkAuthorizer {
     final target = _parser.parse(event.deepLink);
     if (target == null) return const NotificationDeepLinkDecision.safeFailure();
     if (!event.isDailyListEvent) return _authorizeTarget(target, session);
-    if (event.isExpiredDailyList) return _authorizeTarget(target, session);
+    if (event.isExpiredDailyList ||
+        target.kind != NotificationDeepLinkKind.dailyListHistory ||
+        target.resourceId == null) {
+      return _authorizeTarget(target, session);
+    }
     // Notifikasi daftar harian yang masih segar membuka halaman pemilihan paper;
     // metadata tanggal tetap diteruskan agar daftar yang dimuat sesuai deep link.
-    return _authorizeResolved(target, AppRoutes.today, session);
+    return _authorizeResolved(
+      target,
+      AppRoutes.dailyListSelection(target.resourceId!),
+      session,
+    );
   }
 
   NotificationDeepLinkDecision _authorizeTarget(

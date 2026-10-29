@@ -54,6 +54,8 @@ class NotificationEvent {
     this.ageHours,
     this.isExpired = false,
     this.paperTitles = const <String>[],
+    this.skippedPaperTitles = const <String>[],
+    this.dailyListCanSelect,
   });
 
   /// Umur retensi notifikasi daftar harian dalam jam untuk pemilihan rute klien.
@@ -73,9 +75,13 @@ class NotificationEvent {
   final int? ageHours;
   final bool isExpired;
   final List<String> paperTitles;
+  final List<String> skippedPaperTitles;
+  final bool? dailyListCanSelect;
 
   /// Bernilai true bila notifikasi daftar harian harus dibuka dari history.
-  bool get isExpiredDailyList => isExpired || (ageHours ?? 0) >= retentionHours;
+  bool get isExpiredDailyList => dailyListCanSelect == null
+      ? isExpired || (ageHours ?? 0) >= retentionHours
+      : !dailyListCanSelect!;
 
   /// Bernilai true untuk event daftar harian yang rutenya bergantung umur 24 jam.
   bool get isDailyListEvent => switch (eventType) {
@@ -105,6 +111,8 @@ class NotificationEvent {
       ageHours: ageHours,
       isExpired: isExpired,
       paperTitles: paperTitles,
+      skippedPaperTitles: skippedPaperTitles,
+      dailyListCanSelect: dailyListCanSelect,
     );
   }
 
@@ -134,6 +142,9 @@ class NotificationEvent {
     'age_hours',
     'is_expired',
     'paper_titles',
+    'skipped_paper_titles',
+    'daily_list_can_select',
+    'selection_expires_at',
   };
 
   /// Menyaring daftar judul paper terpilih agar hanya string tidak kosong.
@@ -244,6 +255,10 @@ class NotificationEvent {
         ageHours: ageHours,
         isExpired: isExpired,
         paperTitles: _parsePaperTitles(payload['paper_titles']),
+        skippedPaperTitles: _parsePaperTitles(payload['skipped_paper_titles']),
+        dailyListCanSelect: payload['daily_list_can_select'] is bool
+            ? payload['daily_list_can_select'] as bool
+            : null,
       ),
     );
   }

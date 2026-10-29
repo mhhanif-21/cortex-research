@@ -105,6 +105,7 @@ class _TodayOffersSection extends StatelessWidget {
     required this.localDate,
     required this.offers,
     required this.canSelect,
+    required this.selectionMessage,
     required this.selectedIds,
     required this.onToggle,
     required this.onReview,
@@ -113,6 +114,7 @@ class _TodayOffersSection extends StatelessWidget {
   final String localDate;
   final List<WorkflowPaper> offers;
   final bool canSelect;
+  final String selectionMessage;
   final Set<String> selectedIds;
   final void Function(String paperId, bool selected) onToggle;
   final ValueChanged<String> onReview;
@@ -122,16 +124,16 @@ class _TodayOffersSection extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: <Widget>[
       Text(
-        'Select today’s offers · $localDate',
+        'Select papers · $localDate',
         key: const ValueKey('core-today-selection-date'),
         style: Theme.of(context).textTheme.titleMedium,
       ),
       if (!canSelect)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
           child: Text(
-            'This daily list is closed and read-only.',
-            key: ValueKey('daily-list-read-only'),
+            selectionMessage,
+            key: const ValueKey('daily-list-read-only'),
           ),
         ),
       const SizedBox(height: 8),

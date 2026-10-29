@@ -35,6 +35,7 @@ class CoreWorkflowRepository {
   Future<CoreWorkflowResult<DailyListSnapshot>> _loadDailyList(
     String date, {
     String? yesterday,
+    bool isFallback = false,
   }) async {
     final result = await _client.fetch<Object?>(
       ApiQuery<Object?>(
@@ -44,7 +45,7 @@ class CoreWorkflowRepository {
     );
     if (!result.isSuccess) {
       if (result.error?.kind == ApiErrorKind.notFound && yesterday != null) {
-        return _loadDailyList(yesterday);
+        return _loadDailyList(yesterday, isFallback: true);
       }
       return result.error?.kind == ApiErrorKind.notFound
           ? CoreWorkflowResult<DailyListSnapshot>.empty()
@@ -62,7 +63,7 @@ class CoreWorkflowRepository {
           .map((item) => _paper(requireJsonObject(item)))
           .toList(growable: false);
       if (papers.isEmpty && yesterday != null) {
-        return _loadDailyList(yesterday);
+        return _loadDailyList(yesterday, isFallback: true);
       }
       return papers.isEmpty
           ? CoreWorkflowResult<DailyListSnapshot>.empty()
@@ -71,6 +72,13 @@ class CoreWorkflowRepository {
                 localDate: date,
                 papers: papers,
                 canSelect: canSelect == true,
+                expiresAt: payload['expires_at'] is String
+                    ? DateTime.parse(payload['expires_at'] as String)
+                    : null,
+                finalizedBy: payload['finalized_by'] is String
+                    ? payload['finalized_by'] as String
+                    : null,
+                isFallback: isFallback,
               ),
             );
     } on FormatException {

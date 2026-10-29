@@ -120,6 +120,15 @@ async def test_inbox_routes_by_age_retains_history_and_lists_all_llm_titles():
                 VALUES($1,$2,$3,$4,$5,true,$6,'selected by test',$7)""",
                 uuid4(), run_id, tenant, user, paper_id, rank, job_id,
             )
+        skipped_paper = uuid4()
+        await pool.execute("""INSERT INTO papers
+            (id,tenant_id,user_id,arxiv_id,source_revision,title,abstract_en,published_at,status)
+            VALUES($1,$2,$3,'2610.99999','v1','Skipped paper','abstract',now(),'discovered')""",
+            skipped_paper, tenant, user)
+        await pool.execute("""INSERT INTO inactivity_generation_items
+            (id,run_id,tenant_id,user_id,paper_id,selected,rationale)
+            VALUES($1,$2,$3,$4,$5,false,'not selected')""",
+            uuid4(), run_id, tenant, user, skipped_paper)
         await _insert_notification(
             pool, tenant, user, event_type="inactivity_papers_selected",
             deep_link=f"/daily-lists/{local_date.isoformat()}",
@@ -141,6 +150,7 @@ async def test_inbox_routes_by_age_retains_history_and_lists_all_llm_titles():
         assert len([item for item in reminders if item["deep_link"] == "/daily-lists/2026-10-08"]) == 1
         llm = [item for item in items if item["event_type"] == "inactivity_papers_selected"][0]
         assert llm["paper_titles"] == [f"LLM selected title {rank}" for rank in range(1, 5)]
+        assert llm["skipped_paper_titles"] == ["Skipped paper"]
 
         first = await repo.list_page(str(tenant), str(user), None, 2)
         second = await repo.list_page(str(tenant), str(user), first["next_cursor"], 2)
@@ -197,5 +207,32 @@ async def test_unread_count_is_global_and_bulk_read_is_scoped_and_idempotent():
         assert remaining["items"][0]["read_at"] is None
         assert other_page["unread_count"] == 1
         assert other_page["items"][0]["id"] == str(other_id)
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_daily_notification_selection_uses_scoped_deadline_not_notification_age():
+    """Pengingat baru tidak membuka daftar kedaluwarsa dan notifikasi lama dapat membuka daftar valid."""
+    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], server_settings=TEST_DATABASE_SERVER_SETTINGS)
+    try:
+        tenant, user = uuid4(), uuid4()
+        now = datetime.now(timezone.utc)
+        repo = AsyncpgNotificationRepository(pool)
+        for offset, expired in [(0, True), (1, False)]:
+            local_date = (now - timedelta(days=offset)).date()
+            expires = now + timedelta(hours=-1 if expired else 2)
+            await pool.execute("""INSERT INTO daily_lists
+                (id,tenant_id,user_id,local_date,status,available_at,expires_at)
+                VALUES($1,$2,$3,$4,'active',$5,$6)""",
+                uuid4(), tenant, user, local_date, expires-timedelta(hours=24), expires)
+            await _insert_notification(pool, tenant, user, event_type="daily_reminder",
+                deep_link=f"/daily-lists/{local_date.isoformat()}",
+                created_at=now-timedelta(hours=1 if expired else 30))
+        page = await repo.list_page(str(tenant), str(user))
+        by_day = {item["deep_link"].rsplit('/',1)[-1]: item for item in page["items"]}
+        assert by_day[str(now.date())]["daily_list_can_select"] is False
+        assert by_day[str((now-timedelta(days=1)).date())]["daily_list_can_select"] is True
+        assert (await repo.list_page(str(tenant), str(uuid4())))["items"] == []
     finally:
         await pool.close()

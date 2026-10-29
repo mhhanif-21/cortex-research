@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from tests.e2e import seed
+from contracts.arxiv_catalog import ARXIV_TAXONOMY
 from contracts.arxiv_count_scheduling import sync_arxiv_count_schedule
 from compute_worker.integration.arxiv_daily_count_adapter import ArxivDailyCountAdapter
 from compute_worker.repository.job_enqueue import enqueue_job
@@ -20,7 +22,7 @@ class _RSSFixtureTransport:
     """Menyediakan sampel RSS resmi per kategori tanpa mengubah adapter produksi."""
 
     def __init__(self) -> None:
-        """Menyiapkan penghitung permintaan untuk kedua kategori pilihan."""
+        """Mencatat permintaan arsip global dan kedua subkategori pilihan."""
         self.requested_categories: list[str] = []
 
     def request_bytes(self, url: str, *, max_bytes: int) -> bytes:
@@ -177,6 +179,8 @@ async def test_daily_hourly_counter_persists_and_dashboard_reads_scoped_total(ha
         "SELECT count(*) FROM job_queue WHERE job_type='arxiv_daily_count' AND tenant_id=$1 AND user_id=$2",
         tenant_id, user_id,
     ) == 1
+    # Cache global dikosongkan agar skenario tidak bergantung pada urutan test lain.
+    await harness.pool.execute("DELETE FROM arxiv_group_snapshots")
     transport = _RSSFixtureTransport()
 
     async def pool_provider():
@@ -192,9 +196,16 @@ async def test_daily_hourly_counter_persists_and_dashboard_reads_scoped_total(ha
         await sync_arxiv_count_schedule(connection, tenant_id, user_id, enqueue=enqueue_job)
         await sync_arxiv_count_schedule(connection, tenant_id, user_id, enqueue=enqueue_job)
     assert await harness.drain() == 1
-    assert sorted(transport.requested_categories) == ["cs.CL", "cs.LG"]
+    archives = {item.arxiv_category.split(".")[0]
+                for group in ARXIV_TAXONOMY for item in group.subcategories}
+    assert Counter(transport.requested_categories) == Counter([*archives, "cs.CL", "cs.LG"])
     response = await harness.core.get("/v1/dashboard/summary", headers=harness.auth_headers(user_id))
     assert response.status_code == 200, response.text
+    global_count = response.json()["arxiv_global"]
+    assert global_count["total_unique"] == 1
+    assert global_count["announcement_date"] == "2026-10-13"
+    assert {group["key"] for group in global_count["categories"]} == {group.key for group in ARXIV_TAXONOMY}
+    assert all(group["count"] == 1 for group in global_count["categories"])
     count = response.json()["arxiv_today"]
     assert count["count"] == 1 and count["local_date"] == _today()
     assert count["announcement_date"] == "2026-10-13"

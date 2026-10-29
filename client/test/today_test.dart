@@ -113,7 +113,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Select today’s offers ·'), findsOneWidget);
+    expect(find.textContaining('Select papers ·'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('core-today-card-$firstPaperId')),
       findsOneWidget,

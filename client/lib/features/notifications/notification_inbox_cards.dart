@@ -106,6 +106,11 @@ class NotificationInboxCard extends StatelessWidget {
           event.body,
           style: TextStyle(fontSize: 13, height: 1.4, color: tokens.ink2),
         ),
+        if (event.paperTitles.isNotEmpty)
+          const Text(
+            'Selected for reports',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
         for (final title in event.paperTitles)
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -116,6 +121,11 @@ class NotificationInboxCard extends StatelessWidget {
               style: TextStyle(fontSize: 13, height: 1.4, color: tokens.ink2),
             ),
           ),
+        if (event.skippedPaperTitles.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const Text('Skipped', style: TextStyle(fontWeight: FontWeight.w600)),
+          for (final title in event.skippedPaperTitles) Text(title),
+        ],
         if (statusChip != null ||
             actionLabel != null ||
             !event.isRead) ...<Widget>[
@@ -157,14 +167,16 @@ class NotificationInboxCard extends StatelessWidget {
     final tokens = context.appThemeTokens;
     if (event.isExpiredDailyList) {
       return _InboxChip(
-        label: 'Daily list is read-only',
+        label: event.eventType == NotificationEventType.inactivityPapersSelected
+            ? 'Selection complete'
+            : 'Selection closed',
         background: tokens.surface2,
         foreground: tokens.ink2,
       );
     }
     final ageHours = event.ageHours;
     return _InboxChip(
-      label: ageHours == null
+      label: event.dailyListCanSelect != null || ageHours == null
           ? 'Open'
           : 'Open · ${NotificationEvent.retentionHours - ageHours} h left',
       background: tokens.copperTint,

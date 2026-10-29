@@ -34,6 +34,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   List<DailyPaper> _papers = const <DailyPaper>[];
+  TodaySnapshot? _snapshot;
 
   @override
   void initState() {
@@ -56,6 +57,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
       setState(() {
         _isLoading = false;
         _papers = result.value!.papers;
+        _snapshot = result.value;
       });
     } else {
       setState(() {
@@ -159,7 +161,17 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const AppSectionHeader(title: 'Historical Triage Summary'),
+          const AppSectionHeader(title: 'Paper selection summary'),
+          if (_snapshot?.canSelect == true &&
+              (_snapshot?.expiresAt == null ||
+                  DateTime.now().toUtc().isBefore(_snapshot!.expiresAt!)))
+            FilledButton(
+              key: const ValueKey('history-select-papers'),
+              onPressed: () => Navigator.of(
+                context,
+              ).pushNamed(AppRoutes.dailyListSelection(widget.targetDate)),
+              child: const Text('Select papers'),
+            ),
           Wrap(
             spacing: 8,
             runSpacing: 6,

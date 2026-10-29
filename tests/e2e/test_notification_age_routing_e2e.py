@@ -148,3 +148,26 @@ async def test_inbox_deduplicates_daily_reminders_with_same_deep_link(harness):
 
     # Deduplikasi adalah kebijakan baca; kedua baris tetap tersimpan untuk audit.
     assert stored == 2
+
+
+@pytest.mark.asyncio
+async def test_notification_uses_persisted_selection_deadline(harness):
+    """HTTP memakai deadline daftar, bukan umur pengingat, serta tetap membatasi akun."""
+    tenant, user = seed.new_scope()
+    await seed.seed_scope(harness.pool, tenant, user)
+    now = datetime.now(timezone.utc)
+    for offset, expired in [(0, True), (1, False)]:
+        local_date = (now-timedelta(days=offset)).date()
+        expires = now+timedelta(hours=-1 if expired else 2)
+        await harness.pool.execute("""INSERT INTO daily_lists
+            (id,tenant_id,user_id,local_date,status,available_at,expires_at)
+            VALUES($1,$2,$3,$4,'active',$5,$6)""",
+            uuid4(), tenant, user, local_date, expires-timedelta(hours=24), expires)
+        await _insert_notification(harness, tenant, user, event_type="daily_reminder",
+            deep_link=f"/daily-lists/{local_date.isoformat()}",
+            created_at=now-timedelta(hours=1 if expired else 30))
+    response = await harness.core.get('/v1/notifications', headers=harness.auth_headers(user))
+    assert response.status_code == 200
+    by_date = {item['deep_link'].rsplit('/',1)[-1]: item for item in response.json()['items']}
+    assert by_date[str(now.date())]['daily_list_can_select'] is False
+    assert by_date[str((now-timedelta(days=1)).date())]['daily_list_can_select'] is True

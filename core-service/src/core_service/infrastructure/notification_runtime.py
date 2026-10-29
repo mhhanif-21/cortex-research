@@ -123,6 +123,8 @@ class AsyncpgNotificationRepository:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(query, *args)
             titles = await self._llm_selected_titles(conn, tenant, user, rows)
+            skipped = await self._llm_selected_titles(conn, tenant, user, rows, selected=False)
+            windows = await self._daily_windows(conn, tenant, user, rows)
             unread_count = await conn.fetchval(
                 "SELECT count(*) FROM notifications WHERE tenant_id=$1 AND user_id=$2 AND read_at IS NULL",
                 tenant, user,
@@ -131,7 +133,13 @@ class AsyncpgNotificationRepository:
         has_more = len(rows) > page_size
         selected = rows[:page_size]
         now = datetime.now(timezone.utc)
-        items = [self._serialize(row, titles, now) for row in selected]
+        items = [self._serialize(row, titles, now, skipped) for row in selected]
+        for item in items:
+            window = windows.get(_daily_list_date(item["deep_link"]))
+            if window is not None:
+                item["daily_list_can_select"] = window["can_select"]
+                item["selection_expires_at"] = window["expires_at"]
+                item["is_expired"] = not window["can_select"]
         next_cursor = None
         if has_more and selected:
             last = selected[-1]
@@ -139,7 +147,7 @@ class AsyncpgNotificationRepository:
         return {"items": items, "next_cursor": next_cursor, "unread_count": int(unread_count or 0)}
 
     async def _llm_selected_titles(
-        self, conn: Any, tenant: UUID, user: UUID, rows: list[Any]
+        self, conn: Any, tenant: UUID, user: UUID, rows: list[Any], *, selected: bool = True
     ) -> dict[str, list[str]]:
         """Load every LLM-selected paper title for inactivity notifications on this page."""
 
@@ -162,7 +170,7 @@ class AsyncpgNotificationRepository:
             FROM inactivity_generation_items item
             JOIN inactivity_generation_runs run ON run.id = item.run_id
             JOIN papers paper ON paper.id = item.paper_id
-            WHERE item.tenant_id = $1 AND item.user_id = $2 AND item.selected = true
+            WHERE item.tenant_id = $1 AND item.user_id = $2 AND item.selected = $5
               AND (
                 run.correlation_id = ANY($3::uuid[])
                 OR run.local_date = ANY($4::date[])
@@ -173,6 +181,7 @@ class AsyncpgNotificationRepository:
             user,
             correlation_ids,
             local_dates,
+            selected,
         )
         titles: dict[str, list[str]] = {}
         for row in title_rows:
@@ -189,7 +198,7 @@ class AsyncpgNotificationRepository:
         return titles
 
     @staticmethod
-    def _serialize(row: Any, titles: dict[str, list[str]], now: datetime) -> dict[str, Any]:
+    def _serialize(row: Any, titles: dict[str, list[str]], now: datetime, skipped: dict[str, list[str]] | None = None) -> dict[str, Any]:
         """Shape one notification with canonical id and 24-hour routing metadata."""
 
         created_at = row["created_at"]
@@ -211,7 +220,24 @@ class AsyncpgNotificationRepository:
                 str(row["correlation_id"]) if row["correlation_id"] is not None else "",
                 titles.get(str(_daily_list_date(row["deep_link"])), []),
             )
+            skipped = skipped or {}
+            item["skipped_paper_titles"] = skipped.get(
+                str(row["correlation_id"]), skipped.get(str(_daily_list_date(row["deep_link"])), []),
+            )
         return item
+
+    async def _daily_windows(self, conn, tenant, user, rows) -> dict:
+        """Membaca deadline daftar scoped agar umur notifikasi tidak menentukan hak memilih."""
+        dates = {date.fromisoformat(value) for row in rows
+                 if (value := _daily_list_date(row["deep_link"])) is not None}
+        if not dates:
+            return {}
+        windows = await conn.fetch("""SELECT local_date, expires_at,
+            (finalized_at IS NULL AND expires_at IS NOT NULL AND now()<expires_at
+             AND status='active') AS can_select FROM daily_lists
+            WHERE tenant_id=$1 AND user_id=$2 AND local_date=ANY($3::date[])""",
+            tenant, user, list(dates))
+        return {str(row["local_date"]): row for row in windows}
 
     async def mark_read(self, tenant_id: str, user_id: str, notification_id: UUID) -> None:
         """Menandai notifikasi sebagai telah dibaca."""

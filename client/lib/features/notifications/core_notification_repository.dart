@@ -146,6 +146,9 @@ class CoreNotificationRepository implements NotificationRepository {
       'age_hours',
       'is_expired',
       'paper_titles',
+      'skipped_paper_titles',
+      'daily_list_can_select',
+      'selection_expires_at',
     };
     for (final entry in payload.entries) {
       if (entry.key is String && allowed.contains(entry.key)) {

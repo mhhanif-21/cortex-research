@@ -296,7 +296,7 @@ void main() {
     expect(find.text('Open · 21 h left'), findsOneWidget);
     expect(find.text('Open report'), findsOneWidget);
     expect(find.text('Retry in Activity'), findsOneWidget);
-    expect(find.text('Daily list is read-only'), findsOneWidget);
+    expect(find.text('Selection complete'), findsOneWidget);
     expect(find.byKey(const ValueKey('notification-daily')), findsOneWidget);
     expect(find.byKey(const ValueKey('notification-report')), findsOneWidget);
     expect(find.byKey(const ValueKey('notification-failed')), findsOneWidget);

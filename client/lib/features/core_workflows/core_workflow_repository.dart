@@ -88,12 +88,38 @@ class DailyListSnapshot {
   const DailyListSnapshot({
     required this.localDate,
     required this.papers,
-    this.canSelect = false,
-  });
+    bool canSelect = false,
+    this.expiresAt,
+    this.finalizedBy,
+    this.isFallback = false,
+  }) : _canSelect = canSelect;
 
   final String localDate;
   final List<WorkflowPaper> papers;
-  final bool canSelect;
+  final bool _canSelect;
+  final DateTime? expiresAt;
+  final String? finalizedBy;
+  final bool isFallback;
+
+  /// Mempertahankan keputusan server serta menutup pilihan saat deadline persisten terlewati.
+  bool get canSelect =>
+      _canSelect &&
+      finalizedBy == null &&
+      (expiresAt == null || DateTime.now().toUtc().isBefore(expiresAt!));
+
+  /// Menjelaskan alasan penutupan tanpa menyamakan finalisasi dan menunggu seleksi otomatis.
+  String get selectionMessage {
+    if (finalizedBy == 'user') {
+      return 'Your paper selection has been submitted.';
+    }
+    if (finalizedBy == 'llm') {
+      return 'Automatic selection is complete. See notifications for the results.';
+    }
+    if (expiresAt != null && !DateTime.now().toUtc().isBefore(expiresAt!)) {
+      return 'The 24-hour selection window has ended. Automatic selection is pending.';
+    }
+    return 'Selection is unavailable. Refresh to check the latest status.';
+  }
 }
 
 /// Ringkasan hasil generate batch laporan daftar harian.

@@ -192,7 +192,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Select today’s offers · $localDate'), findsOneWidget);
+    expect(find.text('Select papers · $localDate'), findsOneWidget);
     expect(find.text('Paper 10'), findsOneWidget);
     expect(find.text('Paper 11'), findsNothing);
     expect(find.byType(Checkbox), findsNWidgets(10));

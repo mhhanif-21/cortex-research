@@ -101,7 +101,7 @@ void main() {
       List<Map<String, Object?>>.generate(11, (index) => paper(index + 1)),
     );
 
-    expect(find.text('Select today’s offers · $localDate'), findsOneWidget);
+    expect(find.text('Select papers · $localDate'), findsOneWidget);
     expect(find.text('Paper 10'), findsOneWidget);
     expect(find.text('Paper 11'), findsNothing);
     expect(find.byType(Checkbox), findsNWidgets(10));

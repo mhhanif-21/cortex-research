@@ -53,7 +53,7 @@ void main() {
       );
 
       expect(decision.isAllowed, isTrue);
-      expect(decision.routeName, AppRoutes.today);
+      expect(decision.routeName, AppRoutes.dailyListSelection('2026-02-01'));
       expect(decision.resourceId, '2026-02-01');
     },
   );
@@ -94,7 +94,11 @@ void main() {
       );
 
       expect(decision.isAllowed, isTrue, reason: eventType);
-      expect(decision.routeName, AppRoutes.today, reason: eventType);
+      expect(
+        decision.routeName,
+        AppRoutes.dailyListSelection('2026-02-01'),
+        reason: eventType,
+      );
       expect(decision.resourceId, '2026-02-01', reason: eventType);
     }
   });
@@ -264,7 +268,7 @@ void main() {
       await tester.ensureVisible(
         find.byKey(const ValueKey('notification-$oldId')),
       );
-      expect(find.text('Daily list is read-only'), findsOneWidget);
+      expect(find.text('Selection closed'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('notification-open-$oldId')));
       await tester.pumpAndSettle();
 
