@@ -31,8 +31,8 @@ class SettingsRow extends StatelessWidget {
     final tokens = context.appThemeTokens;
     final canTap = enabled && onTap != null;
     final content = Container(
-      constraints: const BoxConstraints(minHeight: 60),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: tokens.borderSoft)),
       ),
@@ -77,9 +77,12 @@ class SettingsRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Icon(Icons.chevron_right, size: 16, color: tokens.inkSoft),
+                if (canTap)
+                  Icon(Icons.chevron_right, size: 16, color: tokens.inkSoft),
               ],
             ),
+          if (canTap && value == null && trailing == null)
+            Icon(Icons.chevron_right, size: 16, color: tokens.inkSoft),
         ],
       ),
     );
@@ -182,4 +185,25 @@ class SettingsSubScaffold extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Mengelompokkan pengaturan terkait dalam satu kartu dengan batas visual yang konsisten.
+class SettingsGroup extends StatelessWidget {
+  /// Mengikat isi pengaturan tanpa mengubah state atau perilaku penyimpanannya.
+  const SettingsGroup({super.key, required this.child});
+  final Widget child;
+
+  /// Menampilkan satu kelompok dengan jarak dan border dari tema aktif.
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.only(bottom: 8),
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: context.appThemeTokens.surface,
+      border: Border.all(color: context.appThemeTokens.border),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: child,
+  );
 }

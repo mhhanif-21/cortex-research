@@ -34,17 +34,19 @@ class SettingsAccountSection extends StatelessWidget {
           title: 'Help',
           subtitle: 'User guide, FAQ and contact',
           onTap: onHelp,
+          enabled: onHelp != null,
         ),
         SettingsRow(
           key: const ValueKey('settings-about'),
           title: 'About Cortex Research',
           onTap: onAbout,
+          enabled: onAbout != null,
         ),
         const SettingsSectionLabel(label: 'Account'),
         SettingsRow(
           key: const ValueKey('settings-account'),
-          title: 'Signed in as',
-          value: accountLabel,
+          title: 'Account',
+          subtitle: accountLabel,
         ),
         SettingsRow(
           key: const ValueKey('settings-sign-out'),

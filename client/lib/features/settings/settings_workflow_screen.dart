@@ -11,6 +11,7 @@ import 'core_settings_workflow_repository.dart';
 import 'settings_account_section.dart';
 import 'settings_appearance_section.dart';
 import 'settings_reports_section.dart';
+import 'settings_widgets.dart';
 import 'settings_research_section.dart';
 import 'settings_workflow_models.dart';
 import 'category_selection_screen.dart';
@@ -26,6 +27,9 @@ class CoreSettingsWorkflowScreen extends StatefulWidget {
     this.onNotificationsRequested,
     this.onAccountRequested,
     this.onSignOutRequested,
+    this.loadAccountEmail,
+    this.onHelp,
+    this.onAbout,
   });
 
   final CoreSettingsWorkflowRepository repository;
@@ -34,6 +38,9 @@ class CoreSettingsWorkflowScreen extends StatefulWidget {
   final VoidCallback? onNotificationsRequested;
   final VoidCallback? onAccountRequested;
   final VoidCallback? onSignOutRequested;
+  final Future<String?> Function()? loadAccountEmail;
+  final VoidCallback? onHelp;
+  final VoidCallback? onAbout;
 
   @override
   State<CoreSettingsWorkflowScreen> createState() =>
@@ -46,6 +53,7 @@ class _CoreSettingsWorkflowScreenState
   SettingsWorkflowFailure? _failure;
   TimeOfDay? _dailyTime;
   final Set<String> _selectedKeys = <String>{};
+  String? _email;
   bool _loading = true;
   bool _saving = false;
 
@@ -67,8 +75,10 @@ class _CoreSettingsWorkflowScreenState
     });
     try {
       final data = await widget.repository.load();
+      final email = await widget.loadAccountEmail?.call();
       if (!mounted) return;
       setState(() {
+        _email = email;
         _data = data;
         _dailyTime = _parseTime(data.settings.fetchTime);
         _selectedKeys
@@ -286,40 +296,43 @@ class _CoreSettingsWorkflowScreenState
       ),
       body: SingleChildScrollView(
         key: const ValueKey('core-settings-scroll'),
-        padding: const EdgeInsets.only(bottom: 96),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             if (_failure != null) _statusBanner(),
-            SettingsResearchSection(
-              data: data,
-              dailyTime: _dailyTime,
-              saving: _saving,
-              selectedKeys: _selectedKeys,
-              onChooseTime: _chooseDailyTime,
-              onOpenCategories: _openCategories,
-              onSaveTime: () => _saveDailyTime(_dailyTime!),
+            SettingsGroup(
+              child: SettingsResearchSection(
+                data: data,
+                dailyTime: _dailyTime,
+                saving: _saving,
+                selectedKeys: _selectedKeys,
+                onChooseTime: _chooseDailyTime,
+                onOpenCategories: _openCategories,
+                onSaveTime: () => _saveDailyTime(_dailyTime!),
+              ),
             ),
-            SettingsReportsSection(
-              defaultFormatLabel:
-                  reportFormatLabels[data.settings.defaultPipelineVersion] ??
-                  data.settings.defaultPipelineVersion,
-              onChooseFormat: _saving ? null : _chooseDefaultFormat,
+            SettingsGroup(
+              child: SettingsReportsSection(
+                defaultFormatLabel:
+                    reportFormatLabels[data.settings.defaultPipelineVersion] ??
+                    data.settings.defaultPipelineVersion,
+                onChooseFormat: _saving ? null : _chooseDefaultFormat,
+              ),
             ),
-            _appearanceSection(context),
-            SettingsAccountSection(
-              accountLabel: _accountLabel(data),
-              onSignOutRequested: widget.onSignOutRequested,
+            SettingsGroup(child: _appearanceSection(context)),
+            SettingsGroup(
+              child: SettingsAccountSection(
+                accountLabel: _email ?? 'Account',
+                onHelp: widget.onHelp,
+                onAbout: widget.onAbout,
+                onSignOutRequested: widget.onSignOutRequested,
+              ),
             ),
           ],
         ),
       ),
     );
-  }
-
-  String _accountLabel(SettingsWorkflowData data) {
-    final userId = data.configuration.userId.trim();
-    return userId.isEmpty ? 'Not available' : userId;
   }
 
   Widget _statusBanner() {

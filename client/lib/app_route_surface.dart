@@ -131,7 +131,7 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
     }
     if (decision.path == AppRoutes.settingsAccount) {
       return SettingsAccountScreen(
-        accountLabel: runtime.auth.userId ?? 'Account',
+        accountLabel: runtime.auth.session?.email ?? 'Account',
         onSignOutRequested: () => unawaited(_signOut()),
         onHelp: () => Navigator.of(context).pushNamed(AppRoutes.help),
         onAbout: () => Navigator.of(context).pushNamed(AppRoutes.helpAbout),

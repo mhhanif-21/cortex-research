@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'core/theme/app_theme.dart';
 import 'core/auth/auth_recovery_link_receiver.dart';
+import 'core/auth/supabase_auth.dart';
 import 'features/auth/recovery_password_screen.dart';
 import 'core/theme/app_appearance_scope.dart';
 import 'features/auth/change_password_screen.dart';
@@ -439,6 +440,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
       ),
       CoreSettingsWorkflowScreen(
         repository: runtime.settingsWorkflowRepository,
+        loadAccountEmail: runtime.auth.loadAccountEmail,
+        onHelp: () => Navigator.of(context).pushNamed(AppRoutes.help),
+        onAbout: () => Navigator.of(context).pushNamed(AppRoutes.helpAbout),
         readerPreferences: _readerPreferences,
         onExploreRequested: () => openExplore(context),
         onNotificationsRequested: () => unawaited(_openNotifications(context)),

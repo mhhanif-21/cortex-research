@@ -206,7 +206,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Signed in as'), findsOneWidget);
+    expect(find.text('Signed in as'), findsNothing);
     expect(find.text('you@example.com'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('settings-sign-out')));

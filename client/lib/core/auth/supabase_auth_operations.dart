@@ -5,6 +5,41 @@ part of 'supabase_auth.dart';
 
 /// Menambah operasi akun di atas [SupabaseAuthSessionManager] yang sudah ada.
 extension SupabaseAuthOperations on SupabaseAuthSessionManager {
+  /// Memuat identitas email dari penyedia terautentikasi untuk sesi lama tanpa metadata email.
+  Future<String?> loadAccountEmail() async {
+    final current = session;
+    if (current == null) return null;
+    if (current.email != null) return current.email;
+    final generation = accountGeneration;
+    try {
+      if (!await ensureUsable()) return null;
+      final response = await _transport
+          .execute(
+            CoreHttpRequest(
+              method: 'GET',
+              path: '/auth/v1/user',
+              headers: {
+                'apikey': _anonKey,
+                'Authorization': 'Bearer $accessToken',
+              },
+            ),
+          )
+          .timeout(_requestTimeout);
+      if (response.statusCode != 200 || generation != accountGeneration) {
+        return null;
+      }
+      final user = SupabaseAuthSessionManager._objectMap(response.body);
+      if (userId == null || user['id'] != userId) return null;
+      final email = SupabaseAuthSessionManager._string(user['email']);
+      if (email != null && _session != null) {
+        await _replace(_session!.copyWith(email: email));
+      }
+      return email;
+    } on Object {
+      return null;
+    }
+  }
+
   /// Mengingat email yang menunggu verifikasi agar dapat dikenali saat masuk.
   void rememberPendingVerification(String email) {
     final normalized = email.trim().toLowerCase();

@@ -17,12 +17,14 @@ class AuthSession {
     required this.refreshToken,
     required this.expiresAtUtc,
     this.userId,
+    this.email,
   });
 
   final String accessToken;
   final String refreshToken;
   final DateTime expiresAtUtc;
   final String? userId;
+  final String? email;
 
   bool get isUsable {
     final refreshWindow = DateTime.now().toUtc().add(
@@ -36,12 +38,14 @@ class AuthSession {
     String? refreshToken,
     DateTime? expiresAtUtc,
     String? userId,
+    String? email,
   }) {
     return AuthSession(
       accessToken: accessToken ?? this.accessToken,
       refreshToken: refreshToken ?? this.refreshToken,
       expiresAtUtc: expiresAtUtc ?? this.expiresAtUtc,
       userId: userId ?? this.userId,
+      email: email ?? this.email,
     );
   }
 }
@@ -85,6 +89,7 @@ class FlutterSecureAuthSessionStore implements AuthSessionStore {
   static const _refreshTokenKey = 'cortex.auth.refresh_token';
   static const _expiresAtKey = 'cortex.auth.expires_at';
   static const _userIdKey = 'cortex.auth.user_id';
+  static const _emailKey = 'cortex.auth.email';
 
   final FlutterSecureStorage _storage;
 
@@ -107,6 +112,7 @@ class FlutterSecureAuthSessionStore implements AuthSessionStore {
       refreshToken: refreshToken,
       expiresAtUtc: parsedExpiresAt,
       userId: await _storage.read(key: _userIdKey),
+      email: await _storage.read(key: _emailKey),
     );
   }
 
@@ -114,6 +120,7 @@ class FlutterSecureAuthSessionStore implements AuthSessionStore {
   Future<void> write(AuthSession session) async {
     await _storage.write(key: _accessTokenKey, value: session.accessToken);
     await _storage.write(key: _refreshTokenKey, value: session.refreshToken);
+    await _storage.write(key: _emailKey, value: session.email);
     await _storage.write(
       key: _expiresAtKey,
       value: session.expiresAtUtc.toUtc().toIso8601String(),
@@ -132,6 +139,7 @@ class FlutterSecureAuthSessionStore implements AuthSessionStore {
       _storage.delete(key: _refreshTokenKey),
       _storage.delete(key: _expiresAtKey),
       _storage.delete(key: _userIdKey),
+      _storage.delete(key: _emailKey),
     ]);
   }
 }
@@ -298,7 +306,12 @@ class SupabaseAuthSessionManager extends ChangeNotifier {
         await _clear();
         return false;
       }
-      await _replace(next.copyWith(userId: next.userId ?? current?.userId));
+      await _replace(
+        next.copyWith(
+          userId: next.userId ?? current?.userId,
+          email: next.email ?? current?.email,
+        ),
+      );
       return generation == _operationGeneration;
     } on AuthFailure catch (error) {
       if (generation == _operationGeneration &&
@@ -421,6 +434,7 @@ class SupabaseAuthSessionManager extends ChangeNotifier {
       refreshToken: refreshToken,
       expiresAtUtc: expiresAt,
       userId: userId,
+      email: user is Map ? _string(user['email']) : null,
     );
   }
 
