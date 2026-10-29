@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+import traceback
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any
 
@@ -28,6 +30,8 @@ _STRING_FIELDS = (
     "outcome",
     "failure_code",
     "error_category",
+    "error_type",
+    "error_location",
 )
 _INTEGER_FIELDS = ("attempt_count", "processed_count")
 
@@ -39,6 +43,17 @@ def _redact_text(value: str) -> str:
     redacted = _BEARER_PATTERN.sub("Bearer [REDACTED]", redacted)
     redacted = _SECRET_PATTERN.sub(r"\1[REDACTED]", redacted)
     return _PAYLOAD_PATTERN.sub(r"\1[REDACTED]", redacted)
+
+
+def safe_exception_fields(error: BaseException) -> dict[str, str]:
+    """Merekam tipe dan lokasi kode tanpa pesan exception, argumen, atau variabel lokal."""
+    frames = traceback.extract_tb(error.__traceback__)[-4:]
+    return {
+        "error_type": type(error).__name__,
+        "error_location": " > ".join(
+            f"{Path(frame.filename).name}:{frame.name}:{frame.lineno}" for frame in frames
+        ),
+    }
 
 
 class StructuredJsonFormatter(logging.Formatter):

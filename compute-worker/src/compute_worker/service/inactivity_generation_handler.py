@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 import os
+import logging
+from compute_worker.service.structured_logging import safe_exception_fields
 from collections.abc import Awaitable, Callable
 
 from compute_worker.domain.job import Job, JobOutcome
@@ -65,10 +67,20 @@ class InactivityGenerationJobHandler(JobHandler):
             finally:
                 router.release_job(job)
             return JobOutcome.SUCCEEDED
-        except InactivityGenerationStateError:
+        except InactivityGenerationStateError as error:
+            self._log_failure(job, error)
             return JobOutcome.FAILED
-        except Exception:
+        except Exception as error:
+            self._log_failure(job, error)
             return JobOutcome.RETRYABLE
+
+    def _log_failure(self, job: Job, error: Exception) -> None:
+        """Mencatat lokasi kegagalan inactivity tanpa menyertakan input atau rahasia."""
+        logging.getLogger(__name__).error("Inactivity execution failed", extra={
+            "job_id": str(job.id), "job_type": job.type,
+            "correlation_id": str(job.correlation_id),
+            **safe_exception_fields(error),
+        })
 
     async def _schedule_next_inactivity(self, job: Job) -> None:
         """Mengantre jadwal inactivity berikutnya berdasarkan tanggal dan zona waktu akun."""

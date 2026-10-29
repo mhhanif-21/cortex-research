@@ -12,6 +12,8 @@ from compute_worker.domain.job import JobOutcome, JobExecutionResult
 from compute_worker.service.attempt_budget import SHUTDOWN_SECONDS, FINALIZATION_SECONDS, invocation_seconds, remaining_work_seconds
 from compute_worker.repository.job_retry_policy import get_attempt_timeout_minutes
 
+from compute_worker.service.structured_logging import safe_exception_fields
+
 logger = logging.getLogger(__name__)
 
 
@@ -113,12 +115,15 @@ class LeaseManager:
                 if job:
                     await asyncio.shield(self._complete(job, JobOutcome.RETRYABLE, "WORKER_CANCELLED"))
                 raise
-            except Exception:
+            except Exception as error:
                 logger.error(
                     "Exception during bounded loop execution",
                     extra={
                         "job_id": str(job.id) if job else "unknown",
                         "error_category": "worker_exception",
+                        "job_type": job.type if job else "unknown",
+                        "correlation_id": str(job.correlation_id) if job else "unknown",
+                        **safe_exception_fields(error),
                     },
                 )
                 if job:
