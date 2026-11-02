@@ -31,7 +31,10 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(paper.title, style: researchTitleStyle(context, size: 24)),
+            Text(
+              paper.title,
+              style: researchTitleStyle(context, size: 21, height: 1.22),
+            ),
             const SizedBox(height: 6),
             Row(
               children: <Widget>[

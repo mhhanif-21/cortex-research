@@ -8,7 +8,6 @@ import '../../core/ui/research_design.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../core/theme/app_theme_tokens.dart';
 import '../../core/ui/app_controls.dart';
-import '../../core/ui/app_rows.dart';
 import '../../core/ui/app_state_views.dart';
 import 'paper_status_labels.dart';
 import 'today_models.dart';
@@ -87,7 +86,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
           children: <Widget>[
             Text(
               'Daily Discovery',
-              style: researchTitleStyle(context, size: 32),
+              style: researchTitleStyle(context, size: 30, height: 1.05),
             ),
             Text(
               'Curation date: ${widget.targetDate}',
@@ -159,7 +158,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const AppSectionHeader(title: 'Paper selection summary'),
+          const ResearchEyebrow('Paper selection summary'),
           Text(
             '${_papers.length}',
             style: researchTitleStyle(context, size: 48),

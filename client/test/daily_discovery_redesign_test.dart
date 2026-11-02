@@ -44,6 +44,15 @@ void main() {
         );
       }
       expect(find.text('Rejected'), findsOneWidget);
+      final paperTitle = tester.widget<Text>(
+        find.text('A long research title for discovery'),
+      );
+      expect(paperTitle.style?.fontSize, 21);
+      expect(paperTitle.style?.height, 1.22);
+      final heading = tester.widget<Text>(find.text('Daily Discovery'));
+      expect(heading.style?.fontSize, 30);
+      expect(heading.style?.height, 1.05);
+      expect(find.text('PAPER SELECTION SUMMARY'), findsOneWidget);
       final more = find.text('Show more');
       await tester.ensureVisible(more);
       await tester.tap(more);

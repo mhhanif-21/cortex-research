@@ -109,6 +109,25 @@ void main() {
     viewModel.dispose();
   });
 
+  testWidgets('activity paper title matches the prototype typography', (
+    tester,
+  ) async {
+    final paper = _pendingPaper();
+    final model = PendingViewModel(
+      repository: FakePendingRepository(papers: [paper]),
+    );
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_host(PendingScreen(viewModel: model)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('activity-tab-deferred')));
+    await tester.pumpAndSettle();
+    final title = tester.widget<Text>(find.text(paper.paper.title));
+    expect(title.style?.fontSize, 18);
+    expect(title.style?.height, 1.25);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('activity empty state shows guidance actions', (tester) async {
     final viewModel = PendingViewModel(
       repository: FakePendingRepository(papers: const <PendingPaper>[]),

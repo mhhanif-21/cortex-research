@@ -104,6 +104,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('All-time Research'), findsOneWidget);
+    final previewTitle = tester.widget<Text>(
+      find.text('A Daily Research Offer'),
+    );
+    expect(previewTitle.style?.fontSize, 17);
+    expect(previewTitle.style?.height, 1.25);
     expect(find.text('Unique papers in reports'), findsOneWidget);
     expect(find.text('21'), findsWidgets);
     expect(find.text('Rejected by you'), findsOneWidget);

@@ -111,6 +111,12 @@ void main() {
       tester,
       (context) => todayScreen(repository, selection: true),
     );
+    final paperTitle = tester.widget<Text>(find.text('Paper One'));
+    expect(paperTitle.style?.fontSize, 18);
+    expect(paperTitle.style?.height, 1.25);
+    final heading = tester.widget<Text>(find.text('Today’s offers'));
+    expect(heading.style?.fontSize, 32);
+    expect(heading.style?.height, 1.05);
   });
 
   testWidgets('today offers selection view does not overflow at text scale', (

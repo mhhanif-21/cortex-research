@@ -173,7 +173,12 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: PrimaryTopBar(
       eyebrow: _selectionMode ? 'Select papers' : formatDateYmd(DateTime.now()),
-      title: Text(_selectionMode ? 'Today’s offers' : 'Today'),
+      title: Text(
+        _selectionMode ? 'Today’s offers' : 'Today',
+        style: _selectionMode
+            ? researchTitleStyle(context, size: 32, height: 1.05)
+            : null,
+      ),
       onNotificationsRequested: widget.onNotificationsRequested,
       actions: <Widget>[
         if (_selectionMode)

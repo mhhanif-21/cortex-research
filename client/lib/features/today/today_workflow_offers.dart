@@ -239,7 +239,11 @@ class _TodayOfferRowState extends State<_TodayOfferRow> {
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
                         paper.title,
-                        style: researchTitleStyle(context, size: 23),
+                        style: researchTitleStyle(
+                          context,
+                          size: 18,
+                          height: 1.25,
+                        ),
                       ),
                     ),
                   ),

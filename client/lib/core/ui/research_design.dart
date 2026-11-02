@@ -15,6 +15,7 @@ TextStyle researchTitleStyle(
   BuildContext context, {
   double size = 24,
   Color? color,
+  double height = 1.15,
 }) {
   final family = Theme.of(context).textTheme.bodyMedium?.fontFamily;
   return TextStyle(
@@ -22,7 +23,7 @@ TextStyle researchTitleStyle(
         ? 'Newsreader'
         : family,
     fontSize: size * researchTextScale(context),
-    height: 1.15,
+    height: height,
     fontWeight: FontWeight.w500,
     color: color ?? context.appThemeTokens.ink,
   );

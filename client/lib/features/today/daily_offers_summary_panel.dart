@@ -63,7 +63,7 @@ class DailyOffersSummaryPanel extends StatelessWidget {
                     paper.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: researchTitleStyle(context, size: 18),
+                    style: researchTitleStyle(context, size: 17, height: 1.25),
                   ),
                   const SizedBox(height: 4),
                   Text(

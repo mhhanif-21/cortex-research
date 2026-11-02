@@ -46,7 +46,11 @@ class _LibraryReportCard extends StatelessWidget {
                       children: [
                         Text(
                           report.title,
-                          style: researchTitleStyle(context, size: 24),
+                          style: researchTitleStyle(
+                            context,
+                            size: 20,
+                            height: 1.25,
+                          ),
                         ),
                         if (report.authors.isNotEmpty)
                           Padding(
