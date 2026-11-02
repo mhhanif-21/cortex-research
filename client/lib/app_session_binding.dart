@@ -5,6 +5,8 @@ extension _AppSessionBinding on _CortexResearchAppState {
   /// Membentuk preferensi dan lencana baru hanya ketika identitas sesi berubah.
   void _bindAccountState({bool replace = false}) {
     if (replace) {
+      _fallbackAppearance = const AppAppearancePreferences();
+      unawaited(_startupAppearance.clear());
       _readerPreferences.dispose();
       _notificationBadge?.dispose();
       _notificationBadge = null;

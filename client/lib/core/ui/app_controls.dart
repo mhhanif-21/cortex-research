@@ -57,8 +57,10 @@ class AppPrimaryButton extends StatelessWidget {
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               textStyle: WidgetStatePropertyAll(
-                TextStyle(
-                  fontSize: compact ? 13 : 15,
+                Theme.of(context).textTheme.labelLarge!.copyWith(
+                  fontSize:
+                      (compact ? 13 : 15) *
+                      (Theme.of(context).textTheme.bodyMedium!.fontSize! / 13),
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -111,7 +113,9 @@ class AppTextLink extends StatelessWidget {
       style: TextButton.styleFrom(
         minimumSize: const Size(44, 44),
         foregroundColor: tokens.steelText,
-        textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        textStyle: Theme.of(
+          context,
+        ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
       ),
       icon: icon == null ? const SizedBox.shrink() : Icon(icon, size: 16),
       label: Text(label),
@@ -219,7 +223,7 @@ class AppChip extends StatelessWidget {
       ),
     };
     final content = Container(
-      height: height,
+      constraints: BoxConstraints(minHeight: height),
       padding: padding,
       decoration: BoxDecoration(
         color: background,
@@ -240,12 +244,16 @@ class AppChip extends StatelessWidget {
             ),
             const SizedBox(width: 6),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: tone == AppChipTone.category ? 11.5 : 12.5,
-              fontWeight: FontWeight.w600,
-              color: foreground,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: tone == AppChipTone.category ? 11.5 : 12.5,
+                fontWeight: FontWeight.w600,
+                color: foreground,
+              ),
             ),
           ),
         ],

@@ -23,7 +23,7 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
     return Container(
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: tokens.border),
       ),
       child: Padding(
@@ -31,15 +31,7 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              paper.title,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                height: 1.3,
-                color: tokens.ink,
-              ),
-            ),
+            Text(paper.title, style: researchTitleStyle(context, size: 24)),
             const SizedBox(height: 6),
             Row(
               children: <Widget>[

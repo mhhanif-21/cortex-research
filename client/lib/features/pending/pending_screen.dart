@@ -3,6 +3,8 @@
 
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../core/ui/research_design.dart';
+import '../../core/ui/research_task_actions.dart';
 
 import '../../core/navigation/app_routes.dart';
 import '../../core/theme/app_theme_tokens.dart';
@@ -127,6 +129,7 @@ class _PendingScreenState extends State<PendingScreen>
       backgroundColor: tokens.background,
       appBar: PrimaryTopBar(
         title: const Text('Activity'),
+        eyebrow: 'Research queue',
         onNotificationsRequested: widget.onNotificationsRequested,
       ),
       body: RefreshIndicator(

@@ -133,11 +133,14 @@ void main() {
       );
     final repository = buildRepository(client);
 
-    await pumpForAllThemes(
-      tester,
-      (context) => todayScreen(repository, selection: true),
-      textScale: 1.3,
-    );
+    for (final width in [320.0, 600.0]) {
+      await pumpForAllThemes(
+        tester,
+        (context) => todayScreen(repository, selection: true),
+        size: Size(width, 844),
+        textScale: 1.3,
+      );
+    }
   });
 
   testWidgets('today shows the empty offers state with quick actions', (

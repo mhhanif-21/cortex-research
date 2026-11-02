@@ -35,34 +35,42 @@ class SettingsAppearanceSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         const SettingsSectionLabel(label: 'Appearance'),
-        _AppearanceControlRow(
-          title: 'Theme',
-          child: _ThemeModeControl(
-            key: const ValueKey('settings-app-theme'),
-            value: preferences.themeMode,
-            onChanged: enabled ? onThemeModeChanged : null,
-          ),
-        ),
-        _AppearanceControlRow(
-          title: 'Color theme',
-          child: _ColorThemeControl(
-            key: const ValueKey('settings-app-color-theme'),
-            value: preferences.colorTheme,
-            onChanged: enabled ? onColorThemeChanged : null,
-          ),
-        ),
-        SettingsRow(
-          key: const ValueKey('settings-app-font-family'),
-          title: 'Font',
-          value: preferences.fontFamily.label,
-          onTap: enabled ? () => _pickFont(context) : null,
-        ),
-        _AppearanceControlRow(
-          title: 'Text size',
-          child: _FontSizeControl(
-            key: const ValueKey('settings-app-font-size'),
-            value: preferences.fontSize,
-            onChanged: enabled ? onFontSizeChanged : null,
+        SettingsSurface(
+          child: Column(
+            children: [
+              _AppearanceControlRow(
+                title: 'Theme',
+                child: _ThemeModeControl(
+                  key: const ValueKey('settings-app-theme'),
+                  value: preferences.themeMode,
+                  onChanged: enabled ? onThemeModeChanged : null,
+                ),
+              ),
+              _AppearanceControlRow(
+                title: 'Color theme',
+                stacked: true,
+                child: _ColorThemeControl(
+                  key: const ValueKey('settings-app-color-theme'),
+                  value: preferences.colorTheme,
+                  onChanged: enabled ? onColorThemeChanged : null,
+                ),
+              ),
+              SettingsRow(
+                key: const ValueKey('settings-app-font-family'),
+                title: 'Font',
+                icon: Icons.text_fields,
+                value: preferences.fontFamily.label,
+                onTap: enabled ? () => _pickFont(context) : null,
+              ),
+              _AppearanceControlRow(
+                title: 'Text size',
+                child: _FontSizeControl(
+                  key: const ValueKey('settings-app-font-size'),
+                  value: preferences.fontSize,
+                  onChanged: enabled ? onFontSizeChanged : null,
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -76,39 +84,56 @@ class SettingsAppearanceSection extends StatelessWidget {
   }
 }
 
+/// Menempatkan kontrol ringkas sejajar dan swatch dalam baris penuh.
 class _AppearanceControlRow extends StatelessWidget {
-  const _AppearanceControlRow({required this.title, required this.child});
-
+  const _AppearanceControlRow({
+    required this.title,
+    required this.child,
+    this.stacked = false,
+  });
   final String title;
   final Widget child;
+  final bool stacked;
 
+  /// Menghindari overflow kontrol pada layar sempit atau skala teks besar.
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
+    final label = Text(
+      title,
+      style: TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        color: tokens.ink,
+      ),
+    );
     return Container(
       constraints: const BoxConstraints(minHeight: 60),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: tokens.borderSoft)),
       ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: tokens.ink,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (stacked ||
+              constraints.maxWidth < 300 ||
+              MediaQuery.textScalerOf(context).scale(14) > 20) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [label, const SizedBox(height: 12), child],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: label),
+              const SizedBox(width: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 220),
+                child: child,
               ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 220),
-            child: child,
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -150,24 +175,65 @@ class _ColorThemeControl extends StatelessWidget {
   final AppColorTheme value;
   final ValueChanged<AppColorTheme>? onChanged;
 
+  /// Menampilkan tiga swatch dari palet nyata dengan pilihan aktif yang eksplisit.
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: AppSegmentedControl<AppColorTheme>(
-        segments: AppColorTheme.values
-            .map(
-              (theme) => ButtonSegment<AppColorTheme>(
-                value: theme,
-                label: Text(theme.label),
+    final current = context.appThemeTokens;
+    final mode = Theme.of(context).brightness == Brightness.dark
+        ? AppThemeMode.dark
+        : AppThemeMode.light;
+    return Row(
+      children: [
+        for (final theme in AppColorTheme.values) ...[
+          if (theme != AppColorTheme.values.first) const SizedBox(width: 8),
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: theme == value,
+              label: '${theme.label} color theme',
+              child: InkWell(
+                key: ValueKey('palette-${theme.name}'),
+                onTap: onChanged == null ? null : () => onChanged!(theme),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 12,
+                    horizontal: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme == value
+                        ? current.copperTint
+                        : current.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: theme == value ? current.copper : current.border,
+                      width: theme == value ? 2 : 1,
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppThemeTokens.forTheme(theme, mode).copper,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        theme.label,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 11, color: current.ink),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            )
-            .toList(growable: false),
-        selected: <AppColorTheme>{value},
-        onSelectionChanged: onChanged == null
-            ? null
-            : (selection) => onChanged!(selection.single),
-      ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

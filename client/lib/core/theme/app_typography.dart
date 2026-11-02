@@ -11,9 +11,9 @@ abstract final class AppTypography {
 
   /// Mengatur font keluarga sistem pada satu style.
   static TextStyle applyFont(TextStyle style, AppFontFamily family) =>
-      style.copyWith(fontFamily: family.flutterFamily);
+      style.copyWith(fontFamily: family.flutterFamily ?? 'InstrumentSans');
 
   /// Mengatur font keluarga sistem pada seluruh text theme.
   static TextTheme applyToTheme(TextTheme theme, AppFontFamily family) =>
-      theme.apply(fontFamily: family.flutterFamily);
+      theme.apply(fontFamily: family.flutterFamily ?? 'InstrumentSans');
 }

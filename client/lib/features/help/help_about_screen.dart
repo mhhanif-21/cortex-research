@@ -2,6 +2,7 @@
 // Tautan yang belum memiliki layar menampilkan pesan jujur, bukan halaman kosong.
 
 import 'package:flutter/material.dart';
+import '../../core/branding/cortex_brand.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/ui/app_overlays.dart';
@@ -38,6 +39,8 @@ class AboutScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(28, 28, 28, 0),
             child: Column(
               children: <Widget>[
+                const CortexMark(size: 72),
+                const SizedBox(height: 12),
                 Text.rich(
                   TextSpan(
                     children: <InlineSpan>[

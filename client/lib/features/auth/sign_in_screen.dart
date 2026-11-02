@@ -2,6 +2,7 @@
 // Kredensial, token, dan detail penyedia tidak pernah ditampilkan ke pengguna.
 
 import 'package:flutter/material.dart';
+import '../../core/branding/cortex_brand.dart';
 
 import '../../core/theme/app_theme_tokens.dart';
 import '../../core/ui/app_controls.dart';
@@ -163,6 +164,11 @@ class _SignInScreenState extends State<SignInScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: CortexMark(size: 72),
+              ),
+              const SizedBox(height: 20),
               Text(
                 'Cortex',
                 style: TextStyle(

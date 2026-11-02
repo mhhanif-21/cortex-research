@@ -172,6 +172,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: PrimaryTopBar(
+      eyebrow: _selectionMode ? 'Select papers' : formatDateYmd(DateTime.now()),
       title: Text(_selectionMode ? 'Today’s offers' : 'Today'),
       onNotificationsRequested: widget.onNotificationsRequested,
       actions: <Widget>[
@@ -217,10 +218,28 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
                   Text(
                     'Today’s list is not available yet. Showing papers from ${_result.value!.localDate}.',
                   ),
+                if (!_selectionMode) ...[
+                  TodayDashboardPanel(
+                    result: _summary,
+                    onRefresh: _load,
+                    showDiscovery: false,
+                  ),
+                  const SizedBox(height: 24),
+                ],
                 _buildDailyOffers(context),
                 if (!_selectionMode) ...<Widget>[
                   const SizedBox(height: 24),
-                  TodayDashboardPanel(result: _summary, onRefresh: _load),
+                  ResearchTaskActions(
+                    onExplore: () => openExplore(context),
+                    onManual: () =>
+                        Navigator.of(context).pushNamed(AppRoutes.manualArxiv),
+                  ),
+                  const SizedBox(height: 24),
+                  if (_summary.isReady && _summary.value != null)
+                    ArxivDailySummaryPanel(
+                      global: _summary.value!.arxivGlobal,
+                      active: _summary.value!.arxivToday,
+                    ),
                 ],
               ],
             ),

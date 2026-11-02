@@ -17,9 +17,11 @@ class SettingsRow extends StatelessWidget {
     this.onTap,
     this.trailing,
     this.enabled = true,
+    this.icon,
   });
 
   final String title;
+  final IconData? icon;
   final String? value;
   final String? subtitle;
   final VoidCallback? onTap;
@@ -38,6 +40,10 @@ class SettingsRow extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
+          if (icon != null) ...[
+            Icon(icon, size: 20, color: tokens.copper),
+            const SizedBox(width: 12),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -105,12 +111,14 @@ class SettingsSectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 22, 20, 4),
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
+          fontSize: 11,
+          fontFamily: 'JetBrainsMono',
+          letterSpacing: 1.2,
+          fontWeight: FontWeight.w500,
           color: tokens.inkSoft,
         ),
       ),
@@ -195,14 +203,24 @@ class SettingsGroup extends StatelessWidget {
 
   /// Menampilkan satu kelompok dengan jarak dan border dari tema aktif.
   @override
+  Widget build(BuildContext context) =>
+      Padding(padding: const EdgeInsets.only(top: 16), child: child);
+}
+
+/// Permukaan pengaturan bersama yang mempertahankan aksesibilitas konten.
+class SettingsSurface extends StatelessWidget {
+  /// Mengelompokkan baris yang berkaitan di bawah satu label bagian.
+  const SettingsSurface({super.key, required this.child});
+  final Widget child;
+
+  /// Menempatkan baris dalam permukaan dengan border dan sudut bersama.
+  @override
   Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(top: 12),
-    padding: const EdgeInsets.only(bottom: 8),
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
       color: context.appThemeTokens.surface,
       border: Border.all(color: context.appThemeTokens.border),
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(22),
     ),
     child: child,
   );

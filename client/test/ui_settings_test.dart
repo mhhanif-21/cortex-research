@@ -60,17 +60,20 @@ void main() {
     addTearDown(preferences.dispose);
     addTearDown(appearance.dispose);
 
-    await pumpForAllThemes(
-      tester,
-      (context) => AppAppearanceScope(
-        store: appearance,
-        child: CoreSettingsWorkflowScreen(
-          repository: repository,
-          readerPreferences: preferences,
+    for (final width in [320.0, 600.0]) {
+      await pumpForAllThemes(
+        tester,
+        (context) => AppAppearanceScope(
+          store: appearance,
+          child: CoreSettingsWorkflowScreen(
+            repository: repository,
+            readerPreferences: preferences,
+          ),
         ),
-      ),
-      textScale: 1.3,
-    );
+        size: Size(width, 844),
+        textScale: 1.3,
+      );
+    }
   });
 
   testWidgets('daily time save success sends the command and shows a notice', (

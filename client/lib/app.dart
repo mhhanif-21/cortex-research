@@ -10,6 +10,7 @@ import 'core/auth/auth_recovery_link_receiver.dart';
 import 'core/auth/supabase_auth.dart';
 import 'features/auth/recovery_password_screen.dart';
 import 'core/theme/app_appearance_scope.dart';
+import 'core/theme/startup_appearance.dart';
 import 'features/auth/change_password_screen.dart';
 import 'features/auth/core_auth_repository.dart';
 import 'features/audit/audit_screen.dart';
@@ -63,6 +64,7 @@ import 'core/widgets/status_view.dart';
 
 part 'app_route_surface.dart';
 part 'app_session_binding.dart';
+part 'app_appearance_binding.dart';
 
 class CortexResearchApp extends StatefulWidget {
   const CortexResearchApp({
@@ -79,6 +81,7 @@ class CortexResearchApp extends StatefulWidget {
     this.runtimeConfigurationError,
     this.loginGateMessage,
     this.appearanceStore,
+    this.initialAppearance = const AppAppearancePreferences(),
     this.welcomeProgressStore,
   });
 
@@ -94,6 +97,7 @@ class CortexResearchApp extends StatefulWidget {
   final String? runtimeConfigurationError;
   final String? loginGateMessage;
   final AppAppearanceStore? appearanceStore;
+  final AppAppearancePreferences initialAppearance;
   final WelcomeProgressStore? welcomeProgressStore;
 
   @override
@@ -108,14 +112,28 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   NotificationBadgeController? _notificationBadge;
   AppAppearanceStore? _appearanceStore;
   bool _ownsAppearanceStore = false;
+  bool _appearanceRestored = false;
+  late AppAppearancePreferences _fallbackAppearance;
+  final _startupAppearance = const StartupAppearanceStore();
   final _navigatorKey = GlobalKey<NavigatorState>();
   int? _boundGeneration;
   final _recoveryLinks = AuthRecoveryLinkReceiver();
+
+  /// Menyegarkan theme MaterialApp setelah preferensi berhasil disimpan.
+  void _appearanceChanged() {
+    if (mounted) {
+      _appearanceRestored = true;
+      final preferences = _appearanceStore?.preferences;
+      if (preferences != null) unawaited(_startupAppearance.save(preferences));
+      setState(() {});
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _session = widget.session;
+    _fallbackAppearance = widget.initialAppearance;
     _welcomeProgress =
         widget.welcomeProgressStore ?? FlutterSecureWelcomeProgressStore();
     _bindAccountState();
@@ -135,47 +153,6 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
     _notificationBadge?.dispose();
     _releaseAppearance();
     super.dispose();
-  }
-
-  /// Mengikat preferensi hanya pada identitas Supabase yang benar-benar tersedia.
-  void _bindAppearance() {
-    _releaseAppearance();
-    final supplied = widget.appearanceStore;
-    final accountId = widget.productionRuntime?.auth.userId;
-    if (supplied != null) {
-      _appearanceStore = supplied;
-    } else if (accountId != null && accountId.trim().isNotEmpty) {
-      _appearanceStore = AppAppearanceStore(
-        repository: FlutterSecureAppAppearanceRepository(),
-        accountId: accountId,
-      );
-      _ownsAppearanceStore = true;
-    }
-    _appearanceStore?.addListener(_appearanceChanged);
-    final store = _appearanceStore;
-    if (store != null) unawaited(_restoreAppearance(store));
-  }
-
-  /// Menjaga startup tetap tersedia ketika preferensi tampilan perangkat gagal dibaca.
-  Future<void> _restoreAppearance(AppAppearanceStore store) async {
-    try {
-      await store.restore();
-    } catch (_) {
-      debugPrint('Application appearance preferences could not be restored.');
-    }
-  }
-
-  /// Menyegarkan theme MaterialApp setelah preferensi berhasil disimpan.
-  void _appearanceChanged() {
-    if (mounted) setState(() {});
-  }
-
-  /// Melepas listener tanpa membuang controller yang dimiliki pemanggil.
-  void _releaseAppearance() {
-    _appearanceStore?.removeListener(_appearanceChanged);
-    if (_ownsAppearanceStore) _appearanceStore?.dispose();
-    _appearanceStore = null;
-    _ownsAppearanceStore = false;
   }
 
   NotificationBadgeController? get _notificationBadgeController {
@@ -260,8 +237,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
 
   @override
   Widget build(BuildContext context) {
-    final preferences =
-        _appearanceStore?.preferences ?? const AppAppearancePreferences();
+    final preferences = _appearanceRestored
+        ? (_appearanceStore?.preferences ?? _fallbackAppearance)
+        : _fallbackAppearance;
     return AppAppearanceScope(
       store: _appearanceStore,
       child: MaterialApp(

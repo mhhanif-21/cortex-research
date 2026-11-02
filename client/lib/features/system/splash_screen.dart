@@ -2,6 +2,7 @@
 // Widget tidak memakai durasi tetap dan tidak menahan perpindahan layar aplikasi.
 
 import 'dart:math' as math;
+import '../../core/branding/cortex_brand.dart';
 
 import 'package:flutter/material.dart';
 
@@ -29,6 +30,8 @@ class SplashScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
+                const CortexMark(size: 96),
+                const SizedBox(height: 20),
                 _BrandWordmark(
                   first: 'Cortex',
                   second: 'Research',
@@ -74,7 +77,7 @@ class _BrandWordmark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = TextStyle(
-      fontFamily: 'serif',
+      fontFamily: 'Newsreader',
       fontSize: 48,
       height: 1.05,
       fontWeight: FontWeight.w700,

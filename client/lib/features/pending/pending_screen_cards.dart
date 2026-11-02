@@ -44,7 +44,7 @@ class _ActivityPaperCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: tokens.surface,
           border: Border.all(color: tokens.border),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(24),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -74,15 +74,7 @@ class _ActivityPaperCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            Text(
-              paper.title,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                height: 1.3,
-                color: tokens.ink,
-              ),
-            ),
+            Text(paper.title, style: researchTitleStyle(context, size: 24)),
             const SizedBox(height: 4),
             Text(
               paper.authors,

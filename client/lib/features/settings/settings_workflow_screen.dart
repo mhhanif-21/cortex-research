@@ -292,6 +292,7 @@ class _CoreSettingsWorkflowScreenState
     return Scaffold(
       appBar: PrimaryTopBar(
         title: const Text('Settings'),
+        eyebrow: 'Preferences',
         onNotificationsRequested: widget.onNotificationsRequested,
       ),
       body: SingleChildScrollView(
@@ -350,6 +351,7 @@ class _CoreSettingsWorkflowScreenState
   Widget _failureScreen() => Scaffold(
     appBar: PrimaryTopBar(
       title: const Text('Settings'),
+      eyebrow: 'Preferences',
       onNotificationsRequested: widget.onNotificationsRequested,
     ),
     body: Center(

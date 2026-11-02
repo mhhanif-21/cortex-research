@@ -3,6 +3,7 @@
 // Seluruh tampilan memakai komponen bersama core/ui dan token tema aktif.
 
 import 'package:flutter/material.dart';
+import '../../core/ui/research_design.dart';
 
 import '../../core/navigation/app_routes.dart';
 import '../../core/theme/app_theme_tokens.dart';
@@ -74,7 +75,8 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
     return Scaffold(
       backgroundColor: tokens.background,
       appBar: AppBar(
-        backgroundColor: tokens.surface,
+        backgroundColor: tokens.background,
+        toolbarHeight: 96,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -85,11 +87,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
           children: <Widget>[
             Text(
               'Daily Discovery',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: tokens.ink,
-              ),
+              style: researchTitleStyle(context, size: 32),
             ),
             Text(
               'Curation date: ${widget.targetDate}',
@@ -154,14 +152,20 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: tokens.surface2,
-        borderRadius: BorderRadius.circular(16),
+        color: tokens.copperTint,
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(color: tokens.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           const AppSectionHeader(title: 'Paper selection summary'),
+          Text(
+            '${_papers.length}',
+            style: researchTitleStyle(context, size: 48),
+          ),
+          Text('papers in this list', style: TextStyle(color: tokens.ink2)),
+          const SizedBox(height: 16),
           if (_snapshot?.canSelect == true &&
               (_snapshot?.expiresAt == null ||
                   DateTime.now().toUtc().isBefore(_snapshot!.expiresAt!)))

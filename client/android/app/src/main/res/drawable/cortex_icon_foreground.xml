@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo vektor dari geometri merek Cortex Research. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="120dp" android:height="120dp" android:viewportWidth="120" android:viewportHeight="120">
+    <group android:scaleX="0.72" android:scaleY="0.72" android:pivotX="60" android:pivotY="60"><path android:pathData="M94.18,90.78 A46,46 0,1 1,94.18 29.22" android:strokeColor="#EEF0FF" android:strokeWidth="9" android:strokeLineCap="round" android:fillColor="@android:color/transparent"/>
+    <path android:pathData="M77.84,76.06 A24,24 0,1 1,77.84 43.94" android:strokeColor="#EEF0FF" android:strokeWidth="9" android:strokeLineCap="round" android:fillColor="@android:color/transparent"/>
+    <path android:pathData="M55,60 A5,5 0,1 0,65 60 A5,5 0,1 0,55 60" android:fillColor="#5CC7CD"/></group>
+</vector>

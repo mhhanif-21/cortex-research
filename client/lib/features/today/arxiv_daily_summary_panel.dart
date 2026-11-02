@@ -1,12 +1,13 @@
-// Menampilkan ringkasan paper baru dengan bahasa produk dan rincian kategori ringkas.
+// Menampilkan hitungan arXiv per kategori atau subkategori pilihan tanpa menghitung ulang total.
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
+import '../../core/ui/research_design.dart';
 import '../../core/utils/date_time.dart';
 import 'dashboard_models.dart';
 
-/// Memisahkan hitungan seluruh arXiv dan paper pada subkategori pilihan pengguna.
-class ArxivDailySummaryPanel extends StatelessWidget {
-  /// Mengikat dua snapshot tanpa mengubah hitungan atau membuat nol buatan.
+/// Memilih cakupan All atau My topics dari dua snapshot server yang berbeda.
+class ArxivDailySummaryPanel extends StatefulWidget {
+  /// Mengikat snapshot opsional agar data tidak tersedia tidak dianggap nol.
   const ArxivDailySummaryPanel({
     super.key,
     required this.global,
@@ -15,114 +16,160 @@ class ArxivDailySummaryPanel extends StatelessWidget {
   final ArxivGlobalSummary? global;
   final ArxivDailyCount? active;
 
-  /// Mempertahankan nama panjang dan angka dalam satu baris yang dapat bertambah tinggi.
-  Widget _countRow({
-    required Key key,
-    required String label,
-    required int count,
-  }) => Padding(
-    key: key,
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: Text(label)),
-        const SizedBox(width: 12),
-        Text('$count', style: const TextStyle(fontWeight: FontWeight.w600)),
-      ],
-    ),
-  );
+  /// Menyimpan pilihan cakupan dan pengungkapan rincian hanya pada layar.
+  @override
+  State<ArxivDailySummaryPanel> createState() => _ArxivDailySummaryPanelState();
+}
 
-  /// Memberi tanggal singkat hanya bila angka bukan berasal dari hari kalender saat ini.
-  Widget _dateNote(String? date, String status) {
-    if (date != null && date != formatDateYmd(DateTime.now())) {
-      return Text('Latest available: $date');
-    }
-    if (status == 'stale') {
-      return const Text('Showing the latest available counts.');
-    }
-    return const SizedBox.shrink();
-  }
+/// Menjaga total unik asli sambil mengurutkan breakdown untuk keterbacaan.
+class _ArxivDailySummaryPanelState extends State<ArxivDailySummaryPanel> {
+  late bool _mine = widget.global == null && widget.active != null;
+  bool _expanded = false;
 
-  /// Mengelompokkan judul, total, dan daftar dalam kartu yang konsisten.
-  Widget _section(BuildContext context, String title, List<Widget> children) {
+  /// Mengambil identitas dan hitungan nyata dari cakupan yang dipilih.
+  List<(String, String, int)> get _counts => _mine
+      ? [
+          for (final item
+              in widget.active?.categories ?? <ArxivCategoryCount>[])
+            (
+              'today-arxiv-category-${item.categoryCode}',
+              item.name ?? item.categoryCode,
+              item.count,
+            ),
+        ]
+      : [
+          for (final item
+              in widget.global?.categories ?? <ArxivMainCategoryCount>[])
+            ('arxiv-main-category-${item.key}', item.name, item.count),
+        ];
+
+  /// Menampilkan kategori teratas dan rincian lengkap tanpa menggandakan paper lintas kategori.
+  @override
+  Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        border: Border.all(color: tokens.border),
-        borderRadius: BorderRadius.circular(12),
-      ),
+    final available = _mine
+        ? widget.active != null && widget.active!.dataStatus != 'unavailable'
+        : widget.global != null;
+    final counts = _counts;
+    final positive = counts.where((row) => row.$3 > 0).toList()
+      ..sort((a, b) => b.$3.compareTo(a.$3));
+    final visible = _expanded ? positive : positive.take(3);
+    final zeros = counts
+        .where((row) => row.$3 == 0)
+        .map((row) => row.$2)
+        .toList();
+    final total = _mine ? widget.active?.count : widget.global?.totalUnique;
+    final date = _mine
+        ? widget.active?.announcementDate
+        : widget.global?.announcementDate;
+    return ResearchCard(
+      key: const ValueKey('today-arxiv-details'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          ...children,
-        ],
-      ),
-    );
-  }
-
-  /// Menyajikan data tersedia, tertunda, dan kosong tanpa metadata diagnostik.
-  @override
-  Widget build(BuildContext context) {
-    final worldwide = global;
-    final selected = active;
-    final today = formatDateYmd(DateTime.now());
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _section(
-          context,
-          worldwide == null || worldwide.announcementDate == today
-              ? 'New arXiv papers today'
-              : 'New arXiv papers',
-          [
-            if (worldwide == null)
-              const Text('New paper counts are not available yet.')
-            else ...[
-              Text(
-                '${worldwide.totalUnique} new papers',
-                key: const ValueKey('arxiv-global-total'),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              _dateNote(worldwide.announcementDate, worldwide.dataStatus),
-              const SizedBox(height: 8),
-              for (final group in worldwide.categories)
-                _countRow(
-                  key: ValueKey('arxiv-main-category-${group.key}'),
-                  label: group.name,
-                  count: group.count,
-                ),
+          Text(
+            'New on arXiv',
+            key: const ValueKey('today-arxiv-toggle'),
+            style: researchTitleStyle(context, size: 26),
+          ),
+          const SizedBox(height: 14),
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: false, label: Text('All')),
+              ButtonSegment(value: true, label: Text('My topics')),
             ],
-          ],
-        ),
-        const SizedBox(height: 12),
-        _section(context, 'New papers in your selected subcategories', [
-          if (selected == null || selected.dataStatus == 'unavailable')
-            const Text(
-              'Paper counts for your selections are not available yet.',
-              key: ValueKey('today-arxiv-count-unavailable'),
+            selected: {_mine},
+            onSelectionChanged: (value) => setState(() {
+              _mine = value.single;
+              _expanded = false;
+            }),
+          ),
+          const SizedBox(height: 18),
+          ResearchEyebrow(
+            _mine ? 'In your selected subcategories' : 'New arXiv papers today',
+          ),
+          const SizedBox(height: 8),
+          if (!available)
+            Text(
+              _mine
+                  ? 'Paper counts for your selections are not available yet.'
+                  : 'New paper counts are not available yet.',
+              key: const ValueKey('today-arxiv-count-unavailable'),
             )
           else ...[
             Text(
-              '${selected.count} new papers',
-              key: const ValueKey('arxiv-active-total'),
-              style: Theme.of(context).textTheme.titleLarge,
+              '$total new papers',
+              key: ValueKey(
+                _mine ? 'arxiv-active-total' : 'arxiv-global-total',
+              ),
+              style: researchTitleStyle(context, size: 32),
             ),
-            _dateNote(selected.announcementDate, selected.dataStatus),
-            const SizedBox(height: 8),
-            for (final category in selected.categories)
-              _countRow(
-                key: ValueKey('today-arxiv-category-${category.categoryCode}'),
-                label: category.name ?? category.categoryCode,
-                count: category.count,
+            if (date != null && date != formatDateYmd(DateTime.now())) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Latest available: $date',
+                style: TextStyle(fontSize: 12, color: tokens.inkSoft),
+              ),
+            ],
+            const SizedBox(height: 14),
+            for (final row in visible)
+              Padding(
+                key: ValueKey(row.$1),
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            row.$2,
+                            style: TextStyle(color: tokens.ink2),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          '${row.$3}',
+                          style: TextStyle(
+                            color: tokens.ink,
+                            fontFamily: 'JetBrainsMono',
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    ExcludeSemantics(
+                      child: LinearProgressIndicator(
+                        value: row.$3 / positive.first.$3,
+                        minHeight: 3,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (positive.length > 3)
+              TextButton(
+                key: const ValueKey('arxiv-expand-counts'),
+                onPressed: () => setState(() => _expanded = !_expanded),
+                child: Text(
+                  _expanded ? 'Show fewer' : 'Show all ${positive.length}',
+                ),
+              ),
+            if (zeros.isNotEmpty && (_expanded || positive.length <= 3))
+              Text(
+                'No new papers in ${zeros.join(', ')}.',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: tokens.inkSoft,
+                ),
               ),
           ],
-        ]),
-      ],
+        ],
+      ),
     );
   }
 }

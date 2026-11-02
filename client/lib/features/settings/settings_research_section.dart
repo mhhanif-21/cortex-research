@@ -35,30 +35,44 @@ class SettingsResearchSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SettingsSectionLabel(label: 'Daily research'),
-        SettingsRow(
-          key: const ValueKey('settings-daily-time-picker'),
-          title: 'Daily time',
-          value: '$label · ${data.settings.timezone}',
-          onTap: saving ? null : onChooseTime,
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          child: FilledButton(
-            key: const ValueKey('settings-save-daily-time'),
-            onPressed:
-                saving ||
-                    data.settings.fetchTime.split(':').take(2).join(':') ==
-                        label
-                ? null
-                : onSaveTime,
-            child: const Text('Save daily time'),
+        SettingsSurface(
+          child: Column(
+            children: [
+              SettingsRow(
+                key: const ValueKey('settings-daily-time-picker'),
+                title: 'Daily time',
+                icon: Icons.schedule_outlined,
+                value: '$label · ${data.settings.timezone}',
+                onTap: saving ? null : onChooseTime,
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
+                ),
+                child: FilledButton(
+                  key: const ValueKey('settings-save-daily-time'),
+                  onPressed:
+                      saving ||
+                          data.settings.fetchTime
+                                  .split(':')
+                                  .take(2)
+                                  .join(':') ==
+                              label
+                      ? null
+                      : onSaveTime,
+                  child: const Text('Save daily time'),
+                ),
+              ),
+              SettingsRow(
+                key: const ValueKey('settings-choose-subcategories'),
+                title: 'Choose research subcategories',
+                icon: Icons.grid_view_outlined,
+                value: '${selectedKeys.length} active',
+                onTap: saving ? null : onOpenCategories,
+              ),
+            ],
           ),
-        ),
-        SettingsRow(
-          key: const ValueKey('settings-choose-subcategories'),
-          title: 'Choose research subcategories',
-          value: '${selectedKeys.length} active',
-          onTap: saving ? null : onOpenCategories,
         ),
       ],
     );

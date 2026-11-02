@@ -2,9 +2,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
-        android:label="cortex_research_client"
+        android:label="Cortex Research"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Identitas frontend ditandatangani sebagai bagian dari biner APK release. -->
+        <meta-data android:name="com.cortexresearch.client.CLIENT_COMMIT" android:value="${clientCommit}" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

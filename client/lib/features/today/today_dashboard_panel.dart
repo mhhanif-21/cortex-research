@@ -1,27 +1,26 @@
-// Purpose: menampilkan metrik riset sepanjang waktu dan panel arXiv harian.
-// Seluruh tampilan memakai komponen bersama core/ui dan token tema aktif.
-
+// Menampilkan ringkasan riset editorial dengan hitungan backend yang asli.
 import 'package:flutter/material.dart';
-
 import '../../core/theme/app_theme_tokens.dart';
-import '../../core/ui/app_rows.dart';
+import '../../core/ui/research_design.dart';
 import '../../core/ui/app_state_views.dart';
-import 'arxiv_daily_summary_panel.dart';
 import '../core_workflows/core_workflow_repository.dart';
 import 'dashboard_models.dart';
+import 'arxiv_daily_summary_panel.dart';
 
-/// Panel ringkasan dashboard Today beserta penghitung arXiv harian.
+/// Kartu metrik utama dengan rincian arXiv opsional bagi pemanggil existing.
 class TodayDashboardPanel extends StatelessWidget {
-  /// Membuat panel dengan hasil ringkasan dan aksi refresh.
+  /// Mengikat hasil dashboard tanpa mengarang angka ketika pemuatan gagal.
   const TodayDashboardPanel({
     super.key,
     required this.result,
     required this.onRefresh,
+    this.showDiscovery = true,
   });
-
   final CoreWorkflowResult<DashboardSummary> result;
   final VoidCallback onRefresh;
+  final bool showDiscovery;
 
+  /// Memisahkan status gagal dari nilai nol yang benar-benar disediakan server.
   @override
   Widget build(BuildContext context) {
     if (!result.isReady || result.value == null) {
@@ -36,116 +35,136 @@ class TodayDashboardPanel extends StatelessWidget {
         onAction: loading ? null : onRefresh,
       );
     }
-
-    final summary = result.value!;
-    final metrics = summary.researchMetrics;
+    final metrics = result.value!.researchMetrics;
+    final tokens = context.appThemeTokens;
+    final labels = <String, int>{
+      'Unique papers in reports': metrics.reportsGenerated,
+      'Rejected by you': metrics.rejectedByUser,
+      'Selected by LLM': metrics.selectedByLlm,
+      'Skipped by LLM': metrics.skippedByLlm,
+    }.entries.toList();
     return Column(
       key: const ValueKey('today-dashboard-status-summary'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        const AppSectionHeader(title: 'All-time Research'),
-        _ResearchMetric(
-          label: 'Total Papers Processed',
-          value: metrics.totalProcessed,
-        ),
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final columns = MediaQuery.textScalerOf(context).scale(14) > 20
-                ? 1
-                : 2;
-            final values = <String, int>{
-              'Unique papers in reports': metrics.reportsGenerated,
-              'Rejected by you': metrics.rejectedByUser,
-              'Selected by LLM': metrics.selectedByLlm,
-              'Skipped by LLM': metrics.skippedByLlm,
-            };
-            final entries = values.entries.toList(growable: false);
-            final rows = entries.length ~/ columns;
-            return IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var column = 0; column < columns; column++) ...[
-                    if (column > 0) const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (var row = 0; row < rows; row++) ...[
-                            if (row > 0) const SizedBox(height: 8),
-                            Expanded(
-                              child: _ResearchMetric(
-                                label: entries[row * columns + column].key,
-                                value: entries[row * columns + column].value,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
+      children: [
+        ResearchCard(
+          accented: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'All-time Research',
+                style: TextStyle(
+                  fontFamily: 'JetBrainsMono',
+                  fontSize: 11,
+                  letterSpacing: 1.2,
+                  color: tokens.onCopper,
+                ),
               ),
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-        ExpansionTile(
-          key: const ValueKey('today-arxiv-details'),
-          title: const Text(
-            'New arXiv papers',
-            key: ValueKey('today-arxiv-toggle'),
+              const SizedBox(height: 12),
+              Text(
+                metrics.totalProcessed?.toString() ?? 'Unavailable',
+                textAlign: TextAlign.center,
+                style: researchTitleStyle(
+                  context,
+                  size: 52,
+                  color: tokens.onCopper,
+                ),
+              ),
+              Text(
+                'Total Papers Processed',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: tokens.onCopper),
+              ),
+              const SizedBox(height: 18),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                  final columns = scale > 1.5
+                      ? 1
+                      : constraints.maxWidth >= 300 && scale <= 1.2
+                      ? 4
+                      : 2;
+                  return IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var col = 0; col < columns; col++) ...[
+                          if (col > 0) const SizedBox(width: 6),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (
+                                  var row = 0;
+                                  row < labels.length ~/ columns;
+                                  row++
+                                ) ...[
+                                  if (row > 0) const SizedBox(height: 8),
+                                  Expanded(
+                                    child: _ResearchMetric(
+                                      label: labels[row * columns + col].key,
+                                      value: labels[row * columns + col].value,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
-          subtitle: const Text('Browse counts by category'),
-          tilePadding: EdgeInsets.zero,
-          children: [
-            ArxivDailySummaryPanel(
-              global: summary.arxivGlobal,
-              active: summary.arxivToday,
-            ),
-          ],
         ),
+        if (showDiscovery) ...[
+          const SizedBox(height: 24),
+          ArxivDailySummaryPanel(
+            global: result.value!.arxivGlobal,
+            active: result.value!.arxivToday,
+          ),
+        ],
       ],
     );
   }
 }
 
-/// Karta metrik memisahkan angka dan label dengan tinggi mengikuti isi.
+/// Menjaga empat sel ringkasan sama besar tanpa mengunci tinggi teks.
 class _ResearchMetric extends StatelessWidget {
   const _ResearchMetric({required this.label, required this.value});
   final String label;
-  final int? value;
+  final int value;
 
-  /// Menampilkan nilai asli tanpa pemotongan teks atau perubahan penghitungan.
+  /// Mengikuti tinggi intrinsik terbesar agar angka dan label tidak terpotong.
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
     return Container(
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
       decoration: BoxDecoration(
-        color: tokens.surface,
-        border: Border.all(color: tokens.border),
+        color: tokens.onCopper.withValues(alpha: .09),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
-            value?.toString() ?? 'Unavailable',
+            '$value',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: tokens.ink,
+            style: researchTitleStyle(
+              context,
+              size: 26,
+              color: tokens.onCopper,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 5),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: tokens.inkSoft),
+            style: TextStyle(fontSize: 11, height: 1.3, color: tokens.onCopper),
           ),
         ],
       ),

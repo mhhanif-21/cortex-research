@@ -23,11 +23,18 @@ class SettingsReportsSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         const SettingsSectionLabel(label: 'Reports'),
-        SettingsRow(
-          key: const ValueKey('settings-default-format'),
-          title: 'Default format',
-          value: defaultFormatLabel,
-          onTap: onChooseFormat,
+        SettingsSurface(
+          child: Column(
+            children: [
+              SettingsRow(
+                key: const ValueKey('settings-default-format'),
+                title: 'Default format',
+                icon: Icons.description_outlined,
+                value: defaultFormatLabel,
+                onTap: onChooseFormat,
+              ),
+            ],
+          ),
         ),
       ],
     );

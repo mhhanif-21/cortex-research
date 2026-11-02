@@ -43,20 +43,8 @@ class _LibraryScreenState extends State<LibraryScreen>
     final state = viewModel.state;
     return Scaffold(
       appBar: PrimaryTopBar(
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const Text('Library'),
-            Text(
-              _countLabel(state),
-              key: const ValueKey('library-count'),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: context.appThemeTokens.inkSoft,
-              ),
-            ),
-          ],
-        ),
+        title: const Text('Library'),
+        eyebrow: _countLabel(state),
         onNotificationsRequested: widget.onNotificationsRequested,
       ),
       body: RefreshIndicator(
@@ -196,7 +184,8 @@ class _LibraryScreenState extends State<LibraryScreen>
             key: ValueKey('library-card-${report.id}'),
             report: report,
             onOpen: () => _openFormats(report),
-            onRate: () => _showRatingDialog(context, report.id),
+            onRate: (score) =>
+                _showRatingDialog(context, report.id, initialRating: score),
             onMenu: () => _showReportMenu(report),
           ),
         ),
@@ -206,13 +195,19 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   /// Meminta nilai 1-10 lalu menyimpan penilaian melalui view model.
-  Future<void> _showRatingDialog(BuildContext context, String reportId) async {
+  Future<void> _showRatingDialog(
+    BuildContext context,
+    String reportId, {
+    int? initialRating,
+  }) async {
     final reportIndex = viewModel.state.reports.indexWhere(
       (report) => report.id == reportId,
     );
-    var selectedRating = reportIndex < 0
-        ? 6
-        : (viewModel.state.reports[reportIndex].rating ?? 6);
+    var selectedRating =
+        initialRating ??
+        (reportIndex < 0
+            ? 6
+            : (viewModel.state.reports[reportIndex].rating ?? 6));
     final rating = await showDialog<int>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(

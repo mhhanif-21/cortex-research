@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cortex_research_client/core/theme/app_theme.dart';
+import 'package:cortex_research_client/core/ui/app_controls.dart';
+import 'package:cortex_research_client/core/ui/research_design.dart';
 
 /// Menjalankan pemeriksaan tema aplikasi.
 void main() {
@@ -59,6 +61,52 @@ void main() {
       greaterThan(defaultTheme.textTheme.bodyMedium!.fontSize!),
     );
   });
+
+  testWidgets(
+    'shared controls and editorial headings respect font preferences',
+    (tester) async {
+      for (final family in AppFontFamily.values) {
+        final theme = AppTheme.forPreferences(
+          AppAppearancePreferences(
+            fontFamily: family,
+            fontSize: AppFontSize.large,
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            themeAnimationDuration: Duration.zero,
+            home: Builder(
+              builder: (context) {
+                final heading = researchTitleStyle(context);
+                expect(
+                  heading.fontFamily,
+                  family == AppFontFamily.systemSans
+                      ? 'Newsreader'
+                      : family.flutterFamily,
+                );
+                expect(
+                  heading.fontSize,
+                  closeTo(24 * AppFontSize.large.scale, 0.01),
+                );
+                return Scaffold(
+                  body: AppPrimaryButton(label: 'Continue', onPressed: () {}),
+                );
+              },
+            ),
+          ),
+        );
+        final button = tester.widget<FilledButton>(find.byType(FilledButton));
+        final style = button.style!.textStyle!.resolve({})!;
+        expect(style.fontFamily, family.flutterFamily ?? 'InstrumentSans');
+        expect(style.fontSize, closeTo(15 * AppFontSize.large.scale, 0.01));
+        expect(
+          theme.segmentedButtonTheme.style!.textStyle!.resolve({})!.fontFamily,
+          family.flutterFamily ?? 'InstrumentSans',
+        );
+      }
+    },
+  );
 
   test('legacy dark theme accessor keeps the Slate and Copper scheme', () {
     expect(AppTheme.dark.colorScheme.primary, AppColors.copper);
@@ -148,10 +196,10 @@ void main() {
       AppThemeMode.dark,
     );
 
-    expect(light.background, const Color(0xFFF4F5F9));
+    expect(light.background, const Color(0xFFF3F4F9));
     expect(light.surface, const Color(0xFFFFFFFF));
-    expect(light.copper, const Color(0xFF4C5FC0));
-    expect(light.steel, const Color(0xFF1F7A8C));
+    expect(light.copper, const Color(0xFF3A41B5));
+    expect(light.steel, const Color(0xFF14696F));
     expect(light.sage, const Color(0xFF3F8F62));
     expect(light.terracotta, const Color(0xFFB4454C));
 

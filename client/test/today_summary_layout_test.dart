@@ -122,12 +122,20 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('12 papers'), findsOneWidget);
         expect(
-          find.text('Category breakdown for the first 10 papers'),
+          find.byKey(const ValueKey('offer-preview-paper-0')),
           findsOneWidget,
         );
         expect(
-          find.text('A very long interdisciplinary research category: 10'),
+          find.byKey(const ValueKey('offer-preview-paper-1')),
           findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('offer-preview-paper-2')),
+          findsNothing,
+        );
+        expect(find.text('+ 10 more papers'), findsOneWidget);
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('today-open-daily-offers')),
         );
         await tester.tap(find.byKey(const ValueKey('today-open-daily-offers')));
         expect(opened, 1);
@@ -136,7 +144,7 @@ void main() {
     }
   }
   for (final count in [1, 2, 3, 10]) {
-    testWidgets('offers use equal column widths for $count categories', (
+    testWidgets('offers preview stays bounded with $count papers', (
       tester,
     ) async {
       final papers = List<WorkflowPaper>.generate(
@@ -171,18 +179,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final widths = papers
-          .map(
-            (paper) => tester
-                .getSize(
-                  find.byKey(ValueKey('offer-category-${paper.category}')),
-                )
-                .width,
-          )
-          .toList();
-      for (final width in widths) {
-        expect(width, closeTo(widths.first, 1));
+      for (var index = 0; index < count; index++) {
+        expect(
+          find.byKey(ValueKey('offer-preview-paper-$index')),
+          index < 2 ? findsOneWidget : findsNothing,
+        );
       }
+      expect(find.text('$count papers'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

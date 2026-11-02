@@ -83,6 +83,47 @@ void main() {
     expect(selection, <String>{'matrix'});
   });
 
+  testWidgets('chips constrain long labels and grow for large text', (
+    tester,
+  ) async {
+    const label = 'Electrical Engineering and Systems Science';
+    for (final tone in AppChipTone.values) {
+      for (final scale in [1.0, 1.3, 2.0, 3.0]) {
+        await tester.pumpWidget(
+          _host(
+            MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+              child: Center(
+                child: SizedBox(
+                  width: 228,
+                  child: Wrap(
+                    children: [
+                      AppChip(
+                        label: label,
+                        tone: tone,
+                        dotColor: AppTheme.light.colorScheme.primary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final chipSize = tester.getSize(find.byType(AppChip));
+        final text = tester.widget<Text>(find.text(label));
+        expect(chipSize.width, lessThanOrEqualTo(228));
+        expect(
+          tester.getSize(find.text(label)).height,
+          lessThanOrEqualTo(chipSize.height - 2),
+        );
+        expect(text.maxLines, 1);
+        expect(text.overflow, TextOverflow.ellipsis);
+        expect(tester.takeException(), isNull, reason: '$tone scale=$scale');
+      }
+    }
+  });
+
   testWidgets('sheet opens and closes through the close button', (
     tester,
   ) async {

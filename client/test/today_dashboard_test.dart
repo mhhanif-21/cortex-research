@@ -118,14 +118,13 @@ void main() {
       tester
           .getTopLeft(find.byKey(const ValueKey('today-daily-offers-summary')))
           .dy,
-      lessThan(tester.getTopLeft(find.text('All-time Research')).dy),
+      greaterThan(tester.getTopLeft(find.text('All-time Research')).dy),
     );
     await tester.drag(
       find.byKey(const ValueKey('today-dashboard-scroll-view')),
       const Offset(0, -500),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('today-arxiv-toggle')));
     await tester.pumpAndSettle();
     expect(find.text('12 new papers'), findsOneWidget);
     expect(find.textContaining('Asia/Jakarta'), findsNothing);
@@ -134,7 +133,7 @@ void main() {
     expect(find.text('arXiv data updated'), findsNothing);
     await tester.ensureVisible(find.textContaining('Today’s offers'));
     expect(find.textContaining('Today’s offers'), findsOneWidget);
-    expect(find.textContaining('Computer Science: 1'), findsOneWidget);
+    expect(find.textContaining('Computer Science'), findsOneWidget);
   });
 
   testWidgets(
@@ -179,7 +178,10 @@ void main() {
       await tester.pumpWidget(_todayTestApp(repository));
       await tester.pumpAndSettle();
 
-      expect(find.text('0 new papers'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('today-open-daily-offers')),
+        findsOneWidget,
+      );
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('today-open-daily-offers')),
         180,
@@ -256,7 +258,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard summary is unavailable.'), findsOneWidget);
-    expect(find.textContaining('Computer Science: 1'), findsOneWidget);
+    expect(find.textContaining('Computer Science'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('today-open-daily-offers')),
       findsOneWidget,

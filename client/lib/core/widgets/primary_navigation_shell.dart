@@ -2,6 +2,7 @@
 // Empat tab utama tetap hidup dalam IndexedStack; Explore dan Notifications dibuka dari tombol shell.
 
 import 'package:flutter/material.dart';
+import '../ui/research_design.dart';
 import 'package:flutter/services.dart';
 
 import '../../features/notifications/notification_badge.dart';
@@ -310,10 +311,12 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.onNotificationsRequested,
     this.hasUnreadNotification,
     this.bottom,
+    this.eyebrow,
     this.actions = const [],
   });
 
   final Widget title;
+  final String? eyebrow;
   final VoidCallback? onNotificationsRequested;
 
   /// Bila null, status unread diambil dari NotificationBadgeScope terdekat.
@@ -322,8 +325,10 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
   final List<Widget> actions;
 
   @override
-  Size get preferredSize =>
-      Size.fromHeight(kToolbarHeight + (bottom?.preferredSize.height ?? 0));
+  Size get preferredSize => Size.fromHeight(
+    (eyebrow == null ? kToolbarHeight : 104) +
+        (bottom?.preferredSize.height ?? 0),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -334,10 +339,25 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
         false;
     return AppBar(
       automaticallyImplyLeading: false,
-      title: title,
+      toolbarHeight: eyebrow == null ? kToolbarHeight : 104,
+      titleSpacing: 20,
+      title: eyebrow == null
+          ? title
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ResearchEyebrow(eyebrow!),
+                const SizedBox(height: 8),
+                DefaultTextStyle(
+                  style: researchTitleStyle(context, size: 40),
+                  child: title,
+                ),
+              ],
+            ),
       foregroundColor: tokens.ink,
-      backgroundColor: tokens.surface,
-      surfaceTintColor: tokens.surface,
+      backgroundColor: tokens.background,
+      surfaceTintColor: tokens.background,
       elevation: 0,
       scrolledUnderElevation: 0,
       bottom: bottom,

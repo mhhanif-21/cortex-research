@@ -42,11 +42,14 @@ void main() {
     final viewModel = LibraryViewModel(
       repository: FakeLibraryRepository(cachedReports: reports),
     );
-    await pumpForAllThemes(
-      tester,
-      (context) => LibraryScreen(viewModel: viewModel),
-      textScale: 1.3,
-    );
+    for (final width in [320.0, 600.0]) {
+      await pumpForAllThemes(
+        tester,
+        (context) => LibraryScreen(viewModel: viewModel),
+        size: Size(width, 844),
+        textScale: 1.3,
+      );
+    }
     viewModel.dispose();
   });
 

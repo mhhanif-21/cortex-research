@@ -13,7 +13,7 @@ class _LibraryReportCard extends StatelessWidget {
 
   final LibraryReport report;
   final VoidCallback onOpen;
-  final VoidCallback onRate;
+  final ValueChanged<int?> onRate;
   final VoidCallback onMenu;
 
   @override
@@ -23,95 +23,162 @@ class _LibraryReportCard extends StatelessWidget {
     final dateLabel = formatDateYmd(report.publishedAtUtc);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: tokens.surface,
         border: Border.all(color: tokens.border),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(24),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          AppListRow(
-            key: ValueKey('library-open-${report.id}'),
-            title: report.title,
-            subtitle: report.authors.isEmpty ? null : report.authors,
-            trailing: AppIconButton(
-              key: ValueKey('library-menu-${report.id}'),
-              icon: Icons.more_horiz,
-              tooltip: 'Report options',
-              onPressed: onMenu,
-            ),
-            onTap: onOpen,
-            showHairline: false,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                AppChip(
-                  label: _humanizeCategory(report.category),
-                  dotColor: categoryColor,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: InkWell(
+                    key: ValueKey('library-open-${report.id}'),
+                    onTap: onOpen,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          report.title,
+                          style: researchTitleStyle(context, size: 24),
+                        ),
+                        if (report.authors.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              report.authors,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.5,
+                                color: tokens.inkSoft,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
-                Text(
-                  dateLabel,
-                  style: TextStyle(fontSize: 12, color: tokens.inkSoft),
-                ),
-                _RatingControl(
-                  key: ValueKey('library-rate-${report.id}'),
-                  rating: report.rating,
-                  onTap: onRate,
+                AppIconButton(
+                  key: ValueKey('library-menu-${report.id}'),
+                  icon: Icons.more_horiz,
+                  tooltip: 'Report options',
+                  onPressed: onMenu,
                 ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (report.category.isNotEmpty)
+                  AppChip(
+                    label: _humanizeCategory(report.category),
+                    dotColor: categoryColor,
+                  ),
+                Text(
+                  dateLabel,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'JetBrainsMono',
+                    color: tokens.inkSoft,
+                  ),
+                ),
+              ],
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Divider(),
+            ),
+            _RatingControl(
+              key: ValueKey('library-rate-${report.id}'),
+              rating: report.rating,
+              onTap: onRate,
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Menampilkan bintang penilaian dan membuka dialog rating saat ditekan.
+/// Menampilkan skala sepuluh nilai; setiap pilihan membuka draft sebelum submit.
 class _RatingControl extends StatelessWidget {
   const _RatingControl({super.key, required this.rating, required this.onTap});
-
   final int? rating;
-  final VoidCallback onTap;
+  final ValueChanged<int?> onTap;
 
+  /// Mempertahankan aksi generic dan memberikan nilai awal pada dialog rating.
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
-    final filledStars = rating == null ? 0 : (rating! / 2).round().clamp(0, 5);
     return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            ...List.generate(5, (index) {
-              final filled = index < filledStars;
-              return Icon(
-                filled ? Icons.star_rounded : Icons.star_outline_rounded,
-                size: 15,
-                color: filled ? tokens.copper : tokens.inkFaint,
-              );
-            }),
-            const SizedBox(width: 4),
-            Text(
-              rating == null ? 'Rate' : '$rating/10',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: rating == null ? tokens.steelText : tokens.ink,
-              ),
+      onTap: () => onTap(null),
+      borderRadius: BorderRadius.circular(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            rating == null
+                ? 'Your rating · Not rated'
+                : 'Your rating · $rating/10',
+            style: TextStyle(
+              fontSize: 11,
+              color: tokens.inkSoft,
+              fontFamily: 'JetBrainsMono',
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 4,
+            runSpacing: 6,
+            children: [
+              for (var score = 1; score <= 10; score++)
+                Semantics(
+                  label: 'Rate $score out of 10',
+                  button: true,
+                  selected: score == rating,
+                  child: InkWell(
+                    onTap: () => onTap(score),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      width: 27,
+                      height: 34,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: score <= (rating ?? 0)
+                            ? tokens.copper
+                            : tokens.surface,
+                        border: Border.all(
+                          color: score <= (rating ?? 0)
+                              ? tokens.copper
+                              : tokens.borderStrong,
+                        ),
+                      ),
+                      child: Text(
+                        '$score',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: score <= (rating ?? 0)
+                              ? tokens.onCopper
+                              : tokens.inkSoft,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

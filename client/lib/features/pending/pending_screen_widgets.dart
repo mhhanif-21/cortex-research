@@ -115,70 +115,13 @@ class _ActivityShortcuts extends StatelessWidget {
   final VoidCallback onCustomResearch;
   final VoidCallback onManualArxiv;
 
+  /// Menyatukan pintasan riset dengan komponen yang digunakan Today.
   @override
-  Widget build(BuildContext context) {
-    final tokens = context.appThemeTokens;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        border: Border.all(color: tokens.border),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            'Start a research task',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: tokens.ink,
-            ),
-          ),
-          const SizedBox(height: 10),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final stacked =
-                  constraints.maxWidth < 330 ||
-                  MediaQuery.textScalerOf(context).scale(14) > 19;
-              final width = stacked
-                  ? constraints.maxWidth
-                  : (constraints.maxWidth - 8) / 2;
-              return Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  SizedBox(
-                    width: width,
-                    child: AppPrimaryButton(
-                      key: const ValueKey('activity-custom-research'),
-                      label: 'Explore',
-                      icon: Icons.travel_explore,
-                      tone: AppButtonTone.secondary,
-                      expand: true,
-                      onPressed: onCustomResearch,
-                    ),
-                  ),
-                  SizedBox(
-                    width: width,
-                    child: AppPrimaryButton(
-                      key: const ValueKey('activity-manual-arxiv'),
-                      label: 'Manual arXiv',
-                      icon: Icons.link,
-                      tone: AppButtonTone.secondary,
-                      expand: true,
-                      onPressed: onManualArxiv,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ResearchTaskActions(
+    keyPrefix: 'activity',
+    onExplore: onCustomResearch,
+    onManual: onManualArxiv,
+  );
 }
 
 /// State kosong global Activity sesuai board ActivityEmpty.

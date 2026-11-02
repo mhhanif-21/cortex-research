@@ -29,42 +29,59 @@ class SettingsAccountSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         const SettingsSectionLabel(label: 'Help and about'),
-        SettingsRow(
-          key: const ValueKey('settings-help'),
-          title: 'Help',
-          subtitle: 'User guide, FAQ and contact',
-          onTap: onHelp,
-          enabled: onHelp != null,
+        SettingsSurface(
+          child: Column(
+            children: [
+              SettingsRow(
+                key: const ValueKey('settings-help'),
+                title: 'Help',
+                icon: Icons.help_outline,
+                subtitle: 'User guide, FAQ and contact',
+                onTap: onHelp,
+                enabled: onHelp != null,
+              ),
+              SettingsRow(
+                key: const ValueKey('settings-about'),
+                title: 'About Cortex Research',
+                icon: Icons.info_outline,
+                onTap: onAbout,
+                enabled: onAbout != null,
+              ),
+            ],
+          ),
         ),
-        SettingsRow(
-          key: const ValueKey('settings-about'),
-          title: 'About Cortex Research',
-          onTap: onAbout,
-          enabled: onAbout != null,
-        ),
+        const SizedBox(height: 16),
         const SettingsSectionLabel(label: 'Account'),
-        SettingsRow(
-          key: const ValueKey('settings-account'),
-          title: 'Account',
-          subtitle: accountLabel,
-        ),
-        SettingsRow(
-          key: const ValueKey('settings-sign-out'),
-          title: 'Sign out',
-          enabled: onSignOutRequested != null,
-          onTap: onSignOutRequested == null
-              ? null
-              : () => _confirmSignOut(context),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-          child: Text(
-            'Signing out removes your session from this device. Your papers and reports stay in your workspace.',
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.5,
-              color: context.appThemeTokens.inkSoft,
-            ),
+        SettingsSurface(
+          child: Column(
+            children: [
+              SettingsRow(
+                key: const ValueKey('settings-account'),
+                title: 'Account',
+                icon: Icons.person_outline,
+                subtitle: accountLabel,
+              ),
+              SettingsRow(
+                key: const ValueKey('settings-sign-out'),
+                title: 'Sign out',
+                icon: Icons.logout,
+                enabled: onSignOutRequested != null,
+                onTap: onSignOutRequested == null
+                    ? null
+                    : () => _confirmSignOut(context),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+                child: Text(
+                  'Signing out removes your session from this device. Your papers and reports stay in your workspace.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: context.appThemeTokens.inkSoft,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],

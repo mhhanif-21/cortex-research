@@ -2,6 +2,7 @@
 // Seluruh warna diambil dari token terpusat agar setiap layar memakai palet konsisten.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app_appearance.dart';
 import 'app_typography.dart';
@@ -26,6 +27,7 @@ abstract final class AppThemeData {
   }) {
     final tokens = AppThemeTokens.forTheme(colorTheme, mode);
     final scale = fontSize.scale;
+    final resolvedFontFamily = fontFamily.flutterFamily ?? 'InstrumentSans';
     final base = mode == AppThemeMode.dark
         ? ThemeData.dark(useMaterial3: true)
         : ThemeData.light(useMaterial3: true);
@@ -34,47 +36,64 @@ abstract final class AppThemeData {
         .copyWith(
           // Heading memakai ukuran dan bobot yang konsisten pada seluruh layar.
           headlineLarge: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 26,
             fontWeight: FontWeight.w600,
             color: tokens.ink,
             height: 1.28,
           ),
           headlineMedium: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 22,
             fontWeight: FontWeight.w600,
             color: tokens.ink,
             height: 1.3,
           ),
           headlineSmall: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 19,
             fontWeight: FontWeight.w600,
             color: tokens.ink,
             height: 1.32,
           ),
           titleLarge: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 16,
             fontWeight: FontWeight.w600,
             color: tokens.ink,
           ),
           // Teks antarmuka memakai kontras yang sesuai dengan palet aktif.
-          bodyLarge: TextStyle(fontSize: 14, color: tokens.ink, height: 1.5),
+          bodyLarge: TextStyle(
+            fontFamily: resolvedFontFamily,
+            fontSize: 14,
+            color: tokens.ink,
+            height: 1.5,
+          ),
           bodyMedium: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 13,
             color: tokens.inkSoft,
             height: 1.5,
           ),
-          bodySmall: TextStyle(fontSize: 11.5, color: tokens.inkSoft),
+          bodySmall: TextStyle(
+            fontFamily: resolvedFontFamily,
+            fontSize: 11.5,
+            color: tokens.inkSoft,
+          ),
           labelLarge: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 13.5,
             fontWeight: FontWeight.w600,
             color: tokens.ink,
           ),
           labelMedium: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 12,
             fontWeight: FontWeight.w500,
             color: tokens.inkSoft,
           ),
           labelSmall: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 10.8,
             letterSpacing: 0.03,
             color: tokens.inkFaint,
@@ -131,6 +150,16 @@ abstract final class AppThemeData {
       primaryTextTheme: resolvedTextTheme,
       // App bar memakai warna chrome dari token aktif.
       appBarTheme: AppBarTheme(
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: tokens.background,
+          systemNavigationBarColor: tokens.background,
+          statusBarIconBrightness: mode == AppThemeMode.dark
+              ? Brightness.light
+              : Brightness.dark,
+          systemNavigationBarIconBrightness: mode == AppThemeMode.dark
+              ? Brightness.light
+              : Brightness.dark,
+        ),
         backgroundColor: tokens.surface,
         foregroundColor: tokens.ink,
         surfaceTintColor: tokens.transparent,
@@ -138,6 +167,7 @@ abstract final class AppThemeData {
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
+          fontFamily: resolvedFontFamily,
           fontSize: 20 * scale,
           fontWeight: FontWeight.w600,
           color: tokens.ink,
@@ -168,12 +198,14 @@ abstract final class AppThemeData {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return TextStyle(
+              fontFamily: resolvedFontFamily,
               fontSize: 11 * scale,
               fontWeight: FontWeight.w600,
               color: tokens.copper,
             );
           }
           return TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 11 * scale,
             fontWeight: FontWeight.w500,
             color: tokens.inkSoft,
@@ -207,11 +239,12 @@ abstract final class AppThemeData {
           backgroundColor: tokens.copper,
           foregroundColor: tokens.onCopper,
           textStyle: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 13.5 * scale,
             fontWeight: FontWeight.w600,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(16),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
           elevation: 0,
@@ -222,11 +255,12 @@ abstract final class AppThemeData {
           foregroundColor: tokens.ink,
           side: BorderSide(color: tokens.border, width: 1.4),
           textStyle: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 13.5 * scale,
             fontWeight: FontWeight.w600,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(16),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
         ),
@@ -235,6 +269,7 @@ abstract final class AppThemeData {
         style: TextButton.styleFrom(
           foregroundColor: tokens.copper,
           textStyle: TextStyle(
+            fontFamily: resolvedFontFamily,
             fontSize: 13 * scale,
             fontWeight: FontWeight.w600,
           ),
@@ -268,9 +303,18 @@ abstract final class AppThemeData {
           horizontal: 14,
           vertical: 12,
         ),
-        hintStyle: TextStyle(fontSize: 13 * scale, color: tokens.inkFaint),
-        labelStyle: TextStyle(fontSize: 13 * scale, color: tokens.inkSoft),
+        hintStyle: TextStyle(
+          fontFamily: resolvedFontFamily,
+          fontSize: 13 * scale,
+          color: tokens.inkFaint,
+        ),
+        labelStyle: TextStyle(
+          fontFamily: resolvedFontFamily,
+          fontSize: 13 * scale,
+          color: tokens.inkSoft,
+        ),
         floatingLabelStyle: TextStyle(
+          fontFamily: resolvedFontFamily,
           fontSize: 12 * scale,
           color: tokens.copper,
         ),
@@ -280,6 +324,7 @@ abstract final class AppThemeData {
         backgroundColor: tokens.surface,
         selectedColor: tokens.steel,
         labelStyle: TextStyle(
+          fontFamily: resolvedFontFamily,
           fontSize: 12 * scale,
           fontWeight: FontWeight.w500,
           color: tokens.inkSoft,
@@ -318,14 +363,22 @@ abstract final class AppThemeData {
             ),
           ),
           textStyle: WidgetStateProperty.all(
-            TextStyle(fontSize: 11.5 * scale, fontWeight: FontWeight.w600),
+            TextStyle(
+              fontFamily: resolvedFontFamily,
+              fontSize: 11.5 * scale,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),
       // Snack bar mempertahankan kontras pada permukaan mengambang.
       snackBarTheme: SnackBarThemeData(
         backgroundColor: tokens.surface2,
-        contentTextStyle: TextStyle(fontSize: 13 * scale, color: tokens.ink),
+        contentTextStyle: TextStyle(
+          fontFamily: resolvedFontFamily,
+          fontSize: 13 * scale,
+          color: tokens.ink,
+        ),
         actionTextColor: tokens.copper,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         behavior: SnackBarBehavior.floating,

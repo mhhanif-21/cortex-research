@@ -71,17 +71,45 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Computer Science'), findsOneWidget);
-      expect(find.textContaining('Data status:'), findsNothing);
-      expect(find.textContaining('America/'), findsNothing);
-      expect(find.text('Artificial Intelligence'), findsOneWidget);
-      expect(find.text('Econometrics'), findsOneWidget);
       expect(find.text('5 new papers'), findsOneWidget);
-      expect(find.text('3 new papers'), findsOneWidget);
+      expect(find.text('3 new papers'), findsNothing);
+      expect(find.text('Statistics'), findsOneWidget);
+      expect(find.text('Artificial Intelligence'), findsNothing);
+      expect(find.textContaining('Computer Science'), findsNothing);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('arxiv-expand-counts')),
+      );
+      await tester.tap(find.byKey(const ValueKey('arxiv-expand-counts')));
+      await tester.pumpAndSettle();
       expect(
-        find.text('New papers in your selected subcategories'),
+        find.text('Electrical Engineering and Systems Science'),
         findsOneWidget,
       );
+      expect(find.text('No new papers in Computer Science.'), findsOneWidget);
+      expect(find.textContaining('Data status:'), findsNothing);
+      expect(find.textContaining('America/'), findsNothing);
+
+      await tester.ensureVisible(find.text('My topics'));
+      await tester.tap(find.text('My topics'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 new papers'), findsOneWidget);
+      expect(find.text('5 new papers'), findsNothing);
+      expect(find.text('Statistics'), findsNothing);
+      expect(find.text('Artificial Intelligence'), findsOneWidget);
+      expect(find.text('No new papers in Econometrics.'), findsOneWidget);
+      expect(find.text('IN YOUR SELECTED SUBCATEGORIES'), findsOneWidget);
+      expect(find.byKey(const ValueKey('arxiv-active-total')), findsOneWidget);
+      expect(find.byKey(const ValueKey('arxiv-global-total')), findsNothing);
+
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      expect(find.text('5 new papers'), findsOneWidget);
+      expect(find.text('3 new papers'), findsNothing);
+      expect(
+        find.text('Electrical Engineering and Systems Science'),
+        findsNothing,
+      );
+      expect(find.text('Show all 7'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -99,10 +127,15 @@ void main() {
       find.text('New paper counts are not available yet.'),
       findsOneWidget,
     );
+    expect(find.text('0 new papers'), findsNothing);
+    await tester.tap(find.text('My topics'));
+    await tester.pumpAndSettle();
+    expect(find.text('New paper counts are not available yet.'), findsNothing);
     expect(
       find.text('Paper counts for your selections are not available yet.'),
       findsOneWidget,
     );
-    expect(find.text('0'), findsNothing);
+    expect(find.text('0 new papers'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
