@@ -14,6 +14,7 @@ from pathlib import Path
 from android_release_config import AndroidReleaseError, IMAGE, ROOT, _load_anon_key, _load_environment, _load_signing, _read_json
 from android_apk import apk_path, inspect_apk, load_backend, metadata_path, release_metadata, run, safe_release_id, validate_identity
 from release_manifest import ReleaseError, source_identity
+from android_source import validate_client_source
 
 
 def resolve_version(build_name: str | None, build_number: int | None) -> tuple[str, int]:
@@ -53,8 +54,9 @@ def build_release(environment: str, release_id: str, build_name: str | None = No
         identity = source_identity(ROOT)
     except ReleaseError as exc:
         raise AndroidReleaseError("Identitas sumber APK tidak dapat dibaca.") from exc
-    if not identity["source_clean"] or identity["commit"] != backend["commit"]:
-        raise AndroidReleaseError("APK harus dibangun dari checkout bersih yang sama dengan backend release.")
+    if not identity["source_clean"]:
+        raise AndroidReleaseError("APK harus dibangun dari checkout bersih yang dapat ditelusuri.")
+    validate_client_source(ROOT, identity["commit"], backend["commit"])
     version, number = resolve_version(build_name, build_number)
     latest = apk_path(environment)
     archive = latest.parent / "releases" / release_id / f"cortex-research-client-{environment}-{version}+{number}.apk"
@@ -65,6 +67,7 @@ def build_release(environment: str, release_id: str, build_name: str | None = No
     build_environment = os.environ.copy()
     build_environment.update(signing_environment)
     build_environment.update({
+        "ANDROID_CLIENT_COMMIT": identity["commit"],
         "ANDROID_APPLICATION_ID": config["android_application_id"],
         "ANDROID_KEYSTORE_PATH": "/run/secrets/release.keystore",
         "CORE_API_BASE_URL": config["core_api_url"], "SUPABASE_URL": config["supabase_url"],
@@ -83,7 +86,7 @@ def build_release(environment: str, release_id: str, build_name: str | None = No
     with tempfile.TemporaryDirectory(prefix=".build-", dir=latest.parent) as temporary:
         staging = Path(temporary)
         arguments = ["docker", "run", "--rm", "-v", f"{staging}:/out", "-v", f"{keystore}:/run/secrets/release.keystore:ro", "-v", "cortex-research-android-gradle:/root/.gradle"]
-        for key in (*signing_environment, "ANDROID_APPLICATION_ID", "ANDROID_KEYSTORE_PATH", "CORE_API_BASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY", "ANDROID_BUILD_NAME", "ANDROID_BUILD_NUMBER"):
+        for key in (*signing_environment, "ANDROID_CLIENT_COMMIT", "ANDROID_APPLICATION_ID", "ANDROID_KEYSTORE_PATH", "CORE_API_BASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY", "ANDROID_BUILD_NAME", "ANDROID_BUILD_NUMBER"):
             arguments.extend(["-e", key])
         print("[apk] phase=build-binary", flush=True)
         run([*arguments, IMAGE, "sh", "-c", command], environment=build_environment)
@@ -92,7 +95,7 @@ def build_release(environment: str, release_id: str, build_name: str | None = No
         validate_identity(actual, config, certificate)
         if (actual["version_name"], actual["version_code"]) != (version, number):
             raise AndroidReleaseError("Versi biner APK berbeda dari input build.")
-        metadata = release_metadata(staged_apk, config, release_id, actual, anon_key)
+        metadata = release_metadata(staged_apk, config, release_id, actual, anon_key, client_commit=identity["commit"])
         archive.parent.mkdir(parents=True, exist_ok=True)
         # Mode eksklusif melindungi APK historis dari build ulang dengan versi yang sama.
         with archive.open("xb") as destination, staged_apk.open("rb") as source:
@@ -113,8 +116,15 @@ def verify_release(environment: str, release_id: str, apk: Path | None = None) -
         raise AndroidReleaseError("APK atau metadata release belum tersedia.")
     actual = inspect_apk(selected)
     validate_identity(actual, config, certificate)
-    expected = release_metadata(selected, config, release_id, actual, _load_anon_key(config))
-    if _read_json(metadata_path(selected), "Metadata release tidak dapat dibaca.") != expected:
+    stored = _read_json(metadata_path(selected), "Metadata release tidak dapat dibaca.")
+    version = stored.get("metadata_version")
+    if version not in (1, 2) or (version == 1 and "client_commit" in actual):
+        raise AndroidReleaseError("Versi metadata tidak cocok dengan identitas biner APK.")
+    client_commit = actual.get("client_commit") if version == 2 else None
+    if version == 2 and client_commit is None:
+        raise AndroidReleaseError("Commit frontend pada biner APK tidak tersedia.")
+    expected = release_metadata(selected, config, release_id, actual, _load_anon_key(config), client_commit=client_commit)
+    if stored != expected:
         raise AndroidReleaseError("Provenance, hash, versi atau environment metadata tidak cocok.")
     return selected
 

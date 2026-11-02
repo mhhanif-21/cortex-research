@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -133,7 +134,7 @@ def test_verify_rejects_wrong_actual_certificate(project):
 
 def test_build_archives_provenance_and_passes_only_public_runtime_defines(project, monkeypatch):
     """Menguji coordinator build nyata dengan Docker/signer sebagai boundary terisolasi."""
-    root, _, _ = project
+    root, _, identity = project
     calls = []
 
     def run(command, **kwargs):
@@ -142,6 +143,7 @@ def test_build_archives_provenance_and_passes_only_public_runtime_defines(projec
         if command[:2] == ["docker", "run"]:
             output = next(value[:-5] for value in command if value.endswith(":/out"))
             (Path(output) / "app-release.apk").write_bytes(b"apk-build-boundary")
+            identity["client_commit"] = kwargs["environment"]["ANDROID_CLIENT_COMMIT"]
         return ""
 
     monkeypatch.setattr(android_release, "run", run)
@@ -186,3 +188,61 @@ def test_binary_inspection_parses_version_sdk_and_certificate():
     for suffix in ("Signer #2 certificate SHA-256 digest: " + CERTIFICATE, "Signer #1 certificate DN: CN=Android Debug"):
         with pytest.raises(configuration.AndroidReleaseError):
             android_apk.parse_inspection(output + suffix)
+
+
+def test_binary_inspection_reads_client_commit_from_signed_manifest():
+    """Identitas frontend berasal dari AndroidManifest biner, bukan sidecar yang dapat diganti."""
+    output = (
+        f"Signer #1 certificate SHA-256 digest: {CERTIFICATE}\n"
+        "package: name='io.example.production' versionCode='7' versionName='1.2.3'\n"
+        "sdkVersion:'23'\nnative-code: 'arm64-v8a'\n"
+        "  E: meta-data (line=8)\n"
+        '    A: android:name(0x01010003)="com.cortexresearch.client.CLIENT_COMMIT"\n'
+        f'    A: android:value(0x01010024)="{COMMIT}"\n'
+    )
+    assert android_apk.parse_inspection(output)["client_commit"] == COMMIT
+    with pytest.raises(configuration.AndroidReleaseError, match="manifest biner"):
+        android_apk.parse_inspection(output.replace(COMMIT, "development"))
+
+
+@pytest.mark.parametrize("field", ["commit", "client_commit", "backend_commit", "metadata_version"])
+def test_verify_binds_frontend_sidecar_to_signed_binary(project, field):
+    """Commit dan versi provenance yang diubah tidak melewati verifikasi biner."""
+    _, config, identity = project
+    identity["client_commit"] = COMMIT
+    apk = android_apk.apk_path("production")
+    apk.parent.mkdir()
+    apk.write_bytes(b"apk-signed-metadata-boundary")
+    sidecar = android_apk.metadata_path(apk)
+    metadata = android_apk.release_metadata(apk, config, RELEASE, identity, "sb_publishable_fixture", client_commit=COMMIT)
+    sidecar.write_text(json.dumps(metadata))
+    assert android_release.verify_release("production", RELEASE) == apk
+    metadata[field] = 1 if field == "metadata_version" else "b" * 40
+    sidecar.write_text(json.dumps(metadata))
+    with pytest.raises(configuration.AndroidReleaseError, match="metadata tidak cocok"):
+        android_release.verify_release("production", RELEASE)
+
+
+def test_build_tracks_different_frontend_and_backend_commits(project, monkeypatch):
+    """Build frontend-only mempertahankan backend immutable dan merekam commit biner berbeda."""
+    root, _, identity = project
+    client_commit = "b" * 40
+    monkeypatch.setattr(android_release, "source_identity", lambda _: {"source_clean": True, "commit": client_commit})
+    monkeypatch.setattr("android_source.subprocess.run", lambda *_a, **_k:
+                        SimpleNamespace(returncode=0, stdout=""))
+
+    def run(command, **kwargs):
+        """Menghasilkan keluaran APK hanya pada boundary Docker build yang diisolasi."""
+        if command[:2] == ["docker", "run"]:
+            target = next(value[:-5] for value in command if value.endswith(":/out"))
+            (Path(target) / "app-release.apk").write_bytes(b"frontend-only-apk-boundary")
+            identity["client_commit"] = kwargs["environment"]["ANDROID_CLIENT_COMMIT"]
+        return ""
+
+    monkeypatch.setattr(android_release, "run", run)
+    apk = android_release.build_release("production", RELEASE)
+    metadata = json.loads(android_apk.metadata_path(apk).read_text())
+    assert metadata["metadata_version"] == 2
+    assert metadata["client_commit"] == metadata["commit"] == client_commit
+    assert metadata["backend_commit"] == COMMIT
+    assert android_release.verify_release("production", RELEASE) == apk

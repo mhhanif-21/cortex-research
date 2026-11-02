@@ -11,6 +11,7 @@ from typing import Any
 from android_release_config import AndroidReleaseError, IMAGE, ROOT
 from release_manifest import ReleaseError, environment_release_dir, load_manifest, release_path
 from release_state import has_immutable_pair, matches_environment
+from android_source import validate_client_source
 
 
 def run(arguments: list[str], *, environment: dict[str, str] | None = None) -> str:
@@ -58,7 +59,8 @@ def inspect_apk(apk: Path) -> dict[str, Any]:
     result = run([
         "docker", "run", "--rm", "-v", f"{ROOT}:/workspace:ro", IMAGE, "sh", "-c",
         '"$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$1" && '
-        '"$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$1"', "sh", container_path,
+        '"$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$1" && '
+        '"$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree "$1" AndroidManifest.xml', "sh", container_path,
     ])
     return parse_inspection(result)
 
@@ -82,8 +84,16 @@ def parse_inspection(output: str) -> dict[str, Any]:
             raise ValueError
     except (KeyError, ValueError) as exc:
         raise AndroidReleaseError("Metadata versi atau sertifikat APK tidak valid.") from exc
-    return {"application_id": application, "certificate_sha256": certificate, "version_code": code,
-            "version_name": name, "minimum_sdk": int(sdk.group(1)), "abis": architectures}
+    identity = {"application_id": application, "certificate_sha256": certificate, "version_code": code,
+                "version_name": name, "minimum_sdk": int(sdk.group(1)), "abis": architectures}
+    for block in re.findall(r"E: meta-data\b(.*?)(?=\n\s*E:|\Z)", output, re.S):
+        if '="com.cortexresearch.client.CLIENT_COMMIT"' not in block:
+            continue
+        value = re.search(r'android:value\([^)]*\)="([^"]+)"', block)
+        if value is None or not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", value.group(1)):
+            raise AndroidReleaseError("Commit frontend pada manifest biner tidak valid.")
+        identity["client_commit"] = value.group(1)
+    return identity
 
 
 def load_backend(config: dict[str, str], release_id: str) -> tuple[dict[str, Any], str]:
@@ -119,12 +129,17 @@ def validate_identity(identity: dict[str, Any], config: dict[str, str], certific
         raise AndroidReleaseError("Package atau sertifikat APK berbeda dari konfigurasi signing yang diharapkan.")
 
 
-def release_metadata(apk: Path, config: dict[str, str], release_id: str, identity: dict[str, Any], anon_key: str) -> dict[str, Any]:
+def release_metadata(apk: Path, config: dict[str, str], release_id: str, identity: dict[str, Any], anon_key: str, *, client_commit: str | None = None) -> dict[str, Any]:
     """Membangun provenance APK dari biner aktual dan hash manifest backend immutable."""
     backend, manifest_hash = load_backend(config, release_id)
+    if client_commit is not None:
+        if identity.get("client_commit") != client_commit:
+            raise AndroidReleaseError("Commit frontend pada biner APK tidak cocok dengan sumber build.")
+        validate_client_source(ROOT, client_commit, backend["commit"])
     return {
-        "metadata_version": 1, "environment": config["environment"], "release_id": release_id,
-        "commit": backend["commit"], "backend_manifest_sha256": manifest_hash,
+        "metadata_version": 2 if client_commit else 1, "environment": config["environment"], "release_id": release_id,
+        **({"backend_commit": backend["commit"]} if client_commit else {}),
+        "commit": client_commit or backend["commit"], "backend_manifest_sha256": manifest_hash,
         "backend_images": backend["images"], "schema_head": backend["schema"]["head"],
         "core_api_url": config["core_api_url"], "supabase_url": config["supabase_url"],
         "supabase_anon_key_sha256": hashlib.sha256(anon_key.encode()).hexdigest(),
