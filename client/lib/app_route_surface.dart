@@ -227,6 +227,7 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
     }
     if (path == AppRoutes.explore) {
       return ExploreScreen(
+        openCategoriesDirectly: true,
         viewModel: ExploreViewModel(repository: runtime.exploreRepository),
       );
     }

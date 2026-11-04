@@ -43,6 +43,13 @@ class _ExploreScreenState extends State<ExploreScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.openCategoriesDirectly &&
+        widget.viewModel.state == ExploreScreenState.initial) {
+      return ExploreCategoriesOverviewScreen(
+        viewModel: widget.viewModel,
+        closeOnSelection: false,
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         leading: _appBarBackEnabled

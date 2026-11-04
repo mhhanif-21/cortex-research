@@ -62,60 +62,82 @@ class TodayDashboardPanel extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              Text(
-                metrics.totalProcessed?.toString() ?? 'Unavailable',
-                textAlign: TextAlign.center,
-                style: researchTitleStyle(
-                  context,
-                  size: 52,
-                  color: tokens.onCopper,
-                ),
-              ),
-              Text(
-                'Total Papers Processed',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: tokens.onCopper),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Flexible(
+                    flex: 3,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        metrics.totalProcessed?.toString() ?? 'Unavailable',
+                        style: researchTitleStyle(
+                          context,
+                          size: 64,
+                          height: .95,
+                          color: tokens.onCopper,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      'Total Papers Processed',
+                      style: TextStyle(fontSize: 15, color: tokens.onCopper),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 18),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-                  final columns = scale > 1.5
-                      ? 1
-                      : constraints.maxWidth >= 300 && scale <= 1.2
-                      ? 4
-                      : 2;
-                  return IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var col = 0; col < columns; col++) ...[
-                          if (col > 0) const SizedBox(width: 6),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (
-                                  var row = 0;
-                                  row < labels.length ~/ columns;
-                                  row++
-                                ) ...[
-                                  if (row > 0) const SizedBox(height: 8),
-                                  Expanded(
-                                    child: _ResearchMetric(
-                                      label: labels[row * columns + col].key,
-                                      value: labels[row * columns + col].value,
+              Container(
+                decoration: BoxDecoration(
+                  color: tokens.onCopper.withValues(alpha: .08),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(14) / 14;
+                    final columns = scale > 1.5
+                        ? 1
+                        : constraints.maxWidth >= 300 && scale <= 1.2
+                        ? 4
+                        : 2;
+                    return IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var col = 0; col < columns; col++) ...[
+                            if (col > 0) const SizedBox(width: 6),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (
+                                    var row = 0;
+                                    row < labels.length ~/ columns;
+                                    row++
+                                  ) ...[
+                                    if (row > 0) const SizedBox(height: 8),
+                                    Expanded(
+                                      child: _ResearchMetric(
+                                        label: labels[row * columns + col].key,
+                                        value:
+                                            labels[row * columns + col].value,
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
-                    ),
-                  );
-                },
+                      ),
+                    );
+                  },
+                ),
               ),
             ],
           ),
@@ -123,6 +145,7 @@ class TodayDashboardPanel extends StatelessWidget {
         if (showDiscovery) ...[
           const SizedBox(height: 24),
           ArxivDailySummaryPanel(
+            onRefresh: onRefresh,
             global: result.value!.arxivGlobal,
             active: result.value!.arxivToday,
           ),
@@ -144,12 +167,8 @@ class _ResearchMetric extends StatelessWidget {
     final tokens = context.appThemeTokens;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-      decoration: BoxDecoration(
-        color: tokens.onCopper.withValues(alpha: .09),
-        borderRadius: BorderRadius.circular(12),
-      ),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisAlignment: MainAxisAlignment.start,
         children: [
           Text(
             '$value',

@@ -120,7 +120,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('12 papers'), findsOneWidget);
+        expect(find.text('12'), findsOneWidget);
+        expect(find.text('papers offered today'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('offer-preview-paper-0')),
           findsOneWidget,
@@ -185,7 +186,8 @@ void main() {
           index < 2 ? findsOneWidget : findsNothing,
         );
       }
-      expect(find.text('$count papers'), findsOneWidget);
+      expect(find.text('$count'), findsOneWidget);
+      expect(find.text('papers offered today'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

@@ -264,6 +264,7 @@ abstract final class AppThemePalettes {
     inkSoft: Color(0xFF565E82),
     inkFaint: Color(0xFF9298B0),
     copper: Color(0xFF3A41B5),
+    heroBackground: Color(0xFF23287F),
     onCopper: Color(0xFFFFFFFF),
     copperTint: Color(0xFFE3E7F7),
     steel: Color(0xFF14696F),

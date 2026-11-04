@@ -264,12 +264,13 @@ void main() {
           (context) => ExploreScreen(
             key: ValueKey('$colorTheme-$mode'),
             viewModel: viewModel,
+            openCategoriesDirectly: true,
           ),
           colorTheme: colorTheme,
           mode: mode,
         );
-        await tester.tap(find.text('Browse by category'));
-        await tester.pumpAndSettle();
+        expect(find.text('Submit via arXiv ID / Link'), findsNothing);
+        expect(find.text('Browse by category'), findsNothing);
         await tester.tap(
           find.byKey(const ValueKey('explore-catalog-group-biology')),
         );
@@ -288,6 +289,33 @@ void main() {
           (searchRequest.body as Map<String, Object?>)['category_key'],
           'bio-neuro',
         );
+        await tester.ensureVisible(find.text('Search again'));
+        await tester.tap(find.text('Search again'));
+        await tester.pumpAndSettle();
+        expect(
+          Navigator.of(
+            tester.element(find.byType(ExploreCategoriesOverviewScreen)),
+          ).canPop(),
+          isFalse,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('explore-catalog-group-biology')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('explore-subcategory-bio-neuro')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Test Paper'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('explore-catalog-overview')),
+          findsOneWidget,
+        );
+        expect(find.text('Back to search results'), findsOneWidget);
+        expect(find.text('Submit via arXiv ID / Link'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
         viewModel.dispose();
       }
     }

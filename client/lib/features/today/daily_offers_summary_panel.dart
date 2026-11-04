@@ -40,13 +40,27 @@ class DailyOffersSummaryPanel extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: tokens.inkSoft),
           ),
           const SizedBox(height: 14),
-          Text(
-            '${snapshot.papers.length} papers',
-            style: researchTitleStyle(context, size: 42),
-          ),
-          Text(
-            'offered for your research',
-            style: researchTitleStyle(context, size: 20),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${snapshot.papers.length}',
+                    style: researchTitleStyle(context, size: 46, height: 1),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 5,
+                child: Text(
+                  'papers offered today',
+                  style: researchTitleStyle(context, size: 22),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           for (final paper in snapshot.papers.take(2))
@@ -61,7 +75,7 @@ class DailyOffersSummaryPanel extends StatelessWidget {
                 children: [
                   Text(
                     paper.title,
-                    maxLines: 2,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: researchTitleStyle(context, size: 17, height: 1.25),
                   ),
@@ -71,7 +85,7 @@ class DailyOffersSummaryPanel extends StatelessWidget {
                       paper.authors.join(', '),
                       paper.category,
                     ].where((value) => value.isNotEmpty).join(' · '),
-                    maxLines: 2,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,

@@ -139,6 +139,15 @@ void main() {
     await tester.ensureVisible(find.textContaining('Today’s offers'));
     expect(find.textContaining('Today’s offers'), findsOneWidget);
     expect(find.textContaining('Computer Science'), findsOneWidget);
+    client.respondWith<Object?>(
+      '/v1/dashboard/summary',
+      ApiResult<Object?>.success(summary(count: 13)),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('13 new papers'), findsOneWidget);
+    expect(find.text('12 new papers'), findsNothing);
   });
 
   testWidgets(

@@ -4,6 +4,10 @@ part of 'explore_screen.dart';
 mixin _ExploreStateBuilders on State<ExploreScreen> {
   /// Membuka katalog kategori; layar katalog memulai pencarian topik terpilih.
   Future<void> _browseCategories() async {
+    if (widget.openCategoriesDirectly) {
+      widget.viewModel.resetToForm();
+      return;
+    }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (context) =>
@@ -28,7 +32,7 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
 
   Future<void> _searchAgain() async {
     widget.viewModel.resetToForm();
-    await _browseCategories();
+    if (!widget.openCategoriesDirectly) await _browseCategories();
   }
 
   Widget _buildLoadingState() {

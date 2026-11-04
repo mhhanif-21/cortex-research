@@ -31,7 +31,12 @@ extension _ExploreThemePalette on BuildContext {
 }
 
 class ExploreScreen extends StatefulWidget {
-  const ExploreScreen({super.key, required this.viewModel});
+  const ExploreScreen({
+    super.key,
+    required this.viewModel,
+    this.openCategoriesDirectly = false,
+  });
+  final bool openCategoriesDirectly;
   final ExploreViewModel viewModel;
 
   @override

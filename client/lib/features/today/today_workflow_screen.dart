@@ -30,7 +30,8 @@ class CoreTodayWorkflowScreen extends StatefulWidget {
       _CoreTodayWorkflowScreenState();
 }
 
-class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
+class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen>
+    with WidgetsBindingObserver {
   CoreWorkflowResult<DailyListSnapshot> _result =
       CoreWorkflowResult<DailyListSnapshot>.empty();
   bool _loading = true;
@@ -47,6 +48,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectionMode = widget.startInSelectionMode;
     _load();
   }
@@ -67,6 +69,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
   /// Membatalkan timer ketika pengguna meninggalkan layar.
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _selectionDeadline?.cancel();
     super.dispose();
   }
@@ -103,6 +106,17 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
         _generating = false;
         _loading = false;
       });
+    }
+  }
+
+  /// Memperbarui data Today ketika pengguna kembali tanpa mengganggu draft pilihan.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !_loading &&
+        !_generating &&
+        !_selectionMode) {
+      unawaited(_load());
     }
   }
 
@@ -229,19 +243,20 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen> {
                     onRefresh: _load,
                     showDiscovery: false,
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 32),
                 ],
                 _buildDailyOffers(context),
                 if (!_selectionMode) ...<Widget>[
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 32),
                   ResearchTaskActions(
                     onExplore: () => openExplore(context),
                     onManual: () =>
                         Navigator.of(context).pushNamed(AppRoutes.manualArxiv),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 32),
                   if (_summary.isReady && _summary.value != null)
                     ArxivDailySummaryPanel(
+                      onRefresh: _load,
                       global: _summary.value!.arxivGlobal,
                       active: _summary.value!.arxivToday,
                     ),

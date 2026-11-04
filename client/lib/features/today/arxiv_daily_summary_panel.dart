@@ -4,6 +4,7 @@ import '../../core/theme/app_theme_tokens.dart';
 import '../../core/ui/research_design.dart';
 import '../../core/utils/date_time.dart';
 import 'dashboard_models.dart';
+import 'arxiv_snapshot_consistency.dart';
 
 /// Memilih cakupan All atau My topics dari dua snapshot server yang berbeda.
 class ArxivDailySummaryPanel extends StatefulWidget {
@@ -12,9 +13,11 @@ class ArxivDailySummaryPanel extends StatefulWidget {
     super.key,
     required this.global,
     required this.active,
+    this.onRefresh,
   });
   final ArxivGlobalSummary? global;
   final ArxivDailyCount? active;
+  final VoidCallback? onRefresh;
 
   /// Menyimpan pilihan cakupan dan pengungkapan rincian hanya pada layar.
   @override
@@ -49,7 +52,7 @@ class _ArxivDailySummaryPanelState extends State<ArxivDailySummaryPanel> {
     final tokens = context.appThemeTokens;
     final available = _mine
         ? widget.active != null && widget.active!.dataStatus != 'unavailable'
-        : widget.global != null;
+        : globalSnapshotMatchesActive(widget.global, widget.active);
     final counts = _counts;
     final positive = counts.where((row) => row.$3 > 0).toList()
       ..sort((a, b) => b.$3.compareTo(a.$3));
@@ -62,114 +65,160 @@ class _ArxivDailySummaryPanelState extends State<ArxivDailySummaryPanel> {
     final date = _mine
         ? widget.active?.announcementDate
         : widget.global?.announcementDate;
-    return ResearchCard(
+    return Column(
       key: const ValueKey('today-arxiv-details'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'New on arXiv',
-            key: const ValueKey('today-arxiv-toggle'),
-            style: researchTitleStyle(context, size: 26),
-          ),
-          const SizedBox(height: 14),
-          SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: false, label: Text('All')),
-              ButtonSegment(value: true, label: Text('My topics')),
-            ],
-            selected: {_mine},
-            onSelectionChanged: (value) => setState(() {
-              _mine = value.single;
-              _expanded = false;
-            }),
-          ),
-          const SizedBox(height: 18),
-          ResearchEyebrow(
-            _mine ? 'In your selected subcategories' : 'New arXiv papers today',
-          ),
-          const SizedBox(height: 8),
-          if (!available)
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 12,
+          children: [
             Text(
-              _mine
-                  ? 'Paper counts for your selections are not available yet.'
-                  : 'New paper counts are not available yet.',
-              key: const ValueKey('today-arxiv-count-unavailable'),
-            )
-          else ...[
-            Text(
-              '$total new papers',
-              key: ValueKey(
-                _mine ? 'arxiv-active-total' : 'arxiv-global-total',
-              ),
-              style: researchTitleStyle(context, size: 32),
+              'New on arXiv',
+              key: const ValueKey('today-arxiv-toggle'),
+              style: researchTitleStyle(context, size: 25, height: 1.1),
             ),
-            if (date != null && date != formatDateYmd(DateTime.now())) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Latest available: $date',
-                style: TextStyle(fontSize: 12, color: tokens.inkSoft),
+            SizedBox(
+              width: 180,
+              child: SegmentedButton<bool>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  backgroundColor: tokens.surface2,
+                  foregroundColor: tokens.inkSoft,
+                  selectedBackgroundColor: tokens.surface,
+                  selectedForegroundColor: tokens.ink,
+                  side: BorderSide.none,
+                ),
+                segments: const [
+                  ButtonSegment(value: false, label: Text('All')),
+                  ButtonSegment(value: true, label: Text('My topics')),
+                ],
+                selected: {_mine},
+                onSelectionChanged: (value) => setState(() {
+                  _mine = value.single;
+                  _expanded = false;
+                }),
               ),
-            ],
-            const SizedBox(height: 14),
-            for (final row in visible)
-              Padding(
-                key: ValueKey(row.$1),
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Column(
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            row.$2,
-                            style: TextStyle(color: tokens.ink2),
-                          ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        ResearchCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ResearchEyebrow(
+                _mine
+                    ? 'In your selected subcategories'
+                    : 'Across all arXiv categories',
+              ),
+              const SizedBox(height: 8),
+              if (!available) ...[
+                Text(
+                  _mine
+                      ? 'Paper counts for your selections are not available yet.'
+                      : widget.global == null
+                      ? 'New paper counts are not available yet.'
+                      : 'Counts for all categories are not ready yet. Check My topics for your selected subcategories.',
+                  key: const ValueKey('today-arxiv-count-unavailable'),
+                ),
+                if (widget.onRefresh != null)
+                  TextButton(
+                    onPressed: widget.onRefresh,
+                    child: const Text('Refresh counts'),
+                  ),
+              ] else ...[
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: '$total'),
+                      TextSpan(
+                        text: ' new papers',
+                        style: TextStyle(
+                          fontFamily: Theme.of(
+                            context,
+                          ).textTheme.bodyMedium?.fontFamily,
+                          fontSize: 15 * researchTextScale(context),
                         ),
-                        const SizedBox(width: 12),
-                        Text(
-                          '${row.$3}',
-                          style: TextStyle(
-                            color: tokens.ink,
-                            fontFamily: 'JetBrainsMono',
-                            fontWeight: FontWeight.w500,
+                      ),
+                    ],
+                  ),
+                  key: ValueKey(
+                    _mine ? 'arxiv-active-total' : 'arxiv-global-total',
+                  ),
+                  style: researchTitleStyle(context, size: 52, height: 1),
+                ),
+                if (date != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    date == formatDateYmd(DateTime.now())
+                        ? 'New papers for $date'
+                        : 'Latest available: $date',
+                    style: TextStyle(fontSize: 12, color: tokens.inkSoft),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                for (final row in visible)
+                  Padding(
+                    key: ValueKey(row.$1),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                row.$2,
+                                style: TextStyle(color: tokens.ink2),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Text(
+                              '${row.$3}',
+                              style: TextStyle(
+                                color: tokens.ink,
+                                fontFamily: 'JetBrainsMono',
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 7),
+                        ExcludeSemantics(
+                          child: LinearProgressIndicator(
+                            value: row.$3 / positive.first.$3,
+                            minHeight: 3,
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 7),
-                    ExcludeSemantics(
-                      child: LinearProgressIndicator(
-                        value: row.$3 / positive.first.$3,
-                        minHeight: 3,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+                  ),
+                if (positive.length > 3)
+                  TextButton(
+                    key: const ValueKey('arxiv-expand-counts'),
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    child: Text(
+                      _expanded ? 'Show fewer' : 'Show all ${positive.length}',
                     ),
-                  ],
-                ),
-              ),
-            if (positive.length > 3)
-              TextButton(
-                key: const ValueKey('arxiv-expand-counts'),
-                onPressed: () => setState(() => _expanded = !_expanded),
-                child: Text(
-                  _expanded ? 'Show fewer' : 'Show all ${positive.length}',
-                ),
-              ),
-            if (zeros.isNotEmpty && (_expanded || positive.length <= 3))
-              Text(
-                'No new papers in ${zeros.join(', ')}.',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.5,
-                  color: tokens.inkSoft,
-                ),
-              ),
-          ],
-        ],
-      ),
+                  ),
+                if (zeros.isNotEmpty && (_expanded || positive.length <= 3))
+                  Text(
+                    'No papers in ${zeros.join(', ')}${date == null ? '' : ' on $date'}.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: tokens.inkSoft,
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

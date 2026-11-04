@@ -71,7 +71,9 @@ class ResearchCard extends StatelessWidget {
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: accented ? tokens.copper : tokens.surface,
+        color: accented
+            ? (tokens.heroBackground ?? tokens.copper)
+            : tokens.surface,
         borderRadius: BorderRadius.circular(26),
         border: accented ? null : Border.all(color: tokens.border),
       ),

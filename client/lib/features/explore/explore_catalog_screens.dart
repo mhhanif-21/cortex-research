@@ -13,7 +13,12 @@ import 'explore_view_model.dart';
 
 /// Layar katalog yang menampilkan seluruh grup dan pencarian topik lintas grup.
 class ExploreCategoriesOverviewScreen extends StatefulWidget {
-  const ExploreCategoriesOverviewScreen({super.key, required this.viewModel});
+  const ExploreCategoriesOverviewScreen({
+    super.key,
+    required this.viewModel,
+    this.closeOnSelection = true,
+  });
+  final bool closeOnSelection;
 
   final ExploreViewModel viewModel;
 
@@ -52,7 +57,9 @@ class _ExploreCategoriesOverviewScreenState
         ),
       ),
     );
-    if (selected == true && mounted) Navigator.of(context).pop();
+    if (selected == true && mounted && widget.closeOnSelection) {
+      Navigator.of(context).pop();
+    }
   }
 
   /// Memulai pencarian nyata untuk subkategori lalu menutup katalog.
@@ -62,7 +69,7 @@ class _ExploreCategoriesOverviewScreenState
       maxResults: widget.viewModel.lastMaxResults,
       categoryLabel: subcategory.label,
     );
-    Navigator.of(context).pop();
+    if (widget.closeOnSelection) Navigator.of(context).pop();
   }
 
   /// Menyaring grup dan subkategori berdasarkan kueri pencarian aktif.
@@ -165,6 +172,16 @@ class _ExploreCategoriesOverviewScreenState
       key: const ValueKey('explore-catalog-overview'),
       padding: const EdgeInsets.only(bottom: 32),
       children: <Widget>[
+        if (!widget.closeOnSelection && widget.viewModel.hasHoldingArea)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: OutlinedButton.icon(
+              onPressed: widget.viewModel.restoreHoldingArea,
+              icon: const Icon(Icons.restore_rounded),
+              label: const Text('Back to search results'),
+            ),
+          ),
+
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
           child: Column(

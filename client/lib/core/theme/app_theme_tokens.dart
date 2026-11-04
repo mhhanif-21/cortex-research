@@ -23,6 +23,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     required this.inkSoft,
     required this.inkFaint,
     required this.copper,
+    this.heroBackground,
     required this.onCopper,
     required this.copperTint,
     required this.steel,
@@ -68,6 +69,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color inkSoft;
   final Color inkFaint;
   final Color copper;
+  final Color? heroBackground;
   final Color onCopper;
   final Color copperTint;
   final Color steel;
@@ -124,6 +126,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
         inkSoft: inkSoft,
         inkFaint: inkFaint,
         copper: copper,
+        heroBackground: heroBackground,
         onCopper: onCopper,
         copperTint: copperTint,
         steel: steel,
@@ -175,6 +178,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       inkSoft: mix(inkSoft, other.inkSoft),
       inkFaint: mix(inkFaint, other.inkFaint),
       copper: mix(copper, other.copper),
+      heroBackground: mix(
+        heroBackground ?? copper,
+        other.heroBackground ?? other.copper,
+      ),
       onCopper: mix(onCopper, other.onCopper),
       copperTint: mix(copperTint, other.copperTint),
       steel: mix(steel, other.steel),
