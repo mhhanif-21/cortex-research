@@ -86,7 +86,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
           children: <Widget>[
             Text(
               'Daily Discovery',
-              style: researchTitleStyle(context, size: 30, height: 1.05),
+              style: researchTitleStyle(context, size: 26, height: 1.05),
             ),
             Text(
               'Curation date: ${widget.targetDate}',
@@ -161,7 +161,7 @@ class _DailyListHistoryScreenState extends State<DailyListHistoryScreen> {
           const ResearchEyebrow('Paper selection summary'),
           Text(
             '${_papers.length}',
-            style: researchTitleStyle(context, size: 48),
+            style: researchTitleStyle(context, size: 32),
           ),
           Text('papers in this list', style: TextStyle(color: tokens.ink2)),
           const SizedBox(height: 16),

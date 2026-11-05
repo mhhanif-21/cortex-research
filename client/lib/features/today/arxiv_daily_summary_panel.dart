@@ -78,7 +78,7 @@ class _ArxivDailySummaryPanelState extends State<ArxivDailySummaryPanel> {
             Text(
               'New on arXiv',
               key: const ValueKey('today-arxiv-toggle'),
-              style: researchTitleStyle(context, size: 25, height: 1.1),
+              style: researchTitleStyle(context, size: 20, height: 1.1),
             ),
             SizedBox(
               width: 180,
@@ -140,7 +140,7 @@ class _ArxivDailySummaryPanelState extends State<ArxivDailySummaryPanel> {
                           fontFamily: Theme.of(
                             context,
                           ).textTheme.bodyMedium?.fontFamily,
-                          fontSize: 15 * researchTextScale(context),
+                          fontSize: 13 * researchTextScale(context),
                         ),
                       ),
                     ],
@@ -148,7 +148,7 @@ class _ArxivDailySummaryPanelState extends State<ArxivDailySummaryPanel> {
                   key: ValueKey(
                     _mine ? 'arxiv-active-total' : 'arxiv-global-total',
                   ),
-                  style: researchTitleStyle(context, size: 52, height: 1),
+                  style: researchTitleStyle(context, size: 32, height: 1),
                 ),
                 if (date != null) ...[
                   const SizedBox(height: 4),

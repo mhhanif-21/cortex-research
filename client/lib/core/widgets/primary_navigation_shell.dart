@@ -350,7 +350,7 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
                 ResearchEyebrow(eyebrow!),
                 const SizedBox(height: 8),
                 DefaultTextStyle(
-                  style: researchTitleStyle(context, size: 40, height: 1),
+                  style: researchTitleStyle(context, size: 28, height: 1),
                   child: title,
                 ),
               ],

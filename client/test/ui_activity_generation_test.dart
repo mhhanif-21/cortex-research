@@ -122,7 +122,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('activity-tab-deferred')));
     await tester.pumpAndSettle();
     final title = tester.widget<Text>(find.text(paper.paper.title));
-    expect(title.style?.fontSize, 18);
+    expect(title.style?.fontSize, 16);
     expect(title.style?.height, 1.25);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

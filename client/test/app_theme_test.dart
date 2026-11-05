@@ -87,7 +87,7 @@ void main() {
                 );
                 expect(
                   heading.fontSize,
-                  closeTo(24 * AppFontSize.large.scale, 0.01),
+                  closeTo(20 * AppFontSize.large.scale, 0.01),
                 );
                 return Scaffold(
                   body: AppPrimaryButton(label: 'Continue', onPressed: () {}),

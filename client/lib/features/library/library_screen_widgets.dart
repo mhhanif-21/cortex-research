@@ -48,7 +48,7 @@ class _LibraryReportCard extends StatelessWidget {
                           report.title,
                           style: researchTitleStyle(
                             context,
-                            size: 20,
+                            size: 17,
                             height: 1.25,
                           ),
                         ),

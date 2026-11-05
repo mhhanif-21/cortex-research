@@ -241,7 +241,7 @@ class _TodayOfferRowState extends State<_TodayOfferRow> {
                         paper.title,
                         style: researchTitleStyle(
                           context,
-                          size: 18,
+                          size: 16,
                           height: 1.25,
                         ),
                       ),

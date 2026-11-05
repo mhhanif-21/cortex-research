@@ -33,7 +33,7 @@ class _HistoryPaperCardState extends State<_HistoryPaperCard> {
           children: <Widget>[
             Text(
               paper.title,
-              style: researchTitleStyle(context, size: 21, height: 1.22),
+              style: researchTitleStyle(context, size: 18, height: 1.22),
             ),
             const SizedBox(height: 6),
             Row(

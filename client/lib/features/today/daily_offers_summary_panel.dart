@@ -48,7 +48,7 @@ class DailyOffersSummaryPanel extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   child: Text(
                     '${snapshot.papers.length}',
-                    style: researchTitleStyle(context, size: 46, height: 1),
+                    style: researchTitleStyle(context, size: 32, height: 1),
                   ),
                 ),
               ),
@@ -57,7 +57,7 @@ class DailyOffersSummaryPanel extends StatelessWidget {
                 flex: 5,
                 child: Text(
                   'papers offered today',
-                  style: researchTitleStyle(context, size: 22),
+                  style: researchTitleStyle(context, size: 17),
                 ),
               ),
             ],
@@ -77,7 +77,7 @@ class DailyOffersSummaryPanel extends StatelessWidget {
                     paper.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: researchTitleStyle(context, size: 17, height: 1.25),
+                    style: researchTitleStyle(context, size: 16, height: 1.25),
                   ),
                   const SizedBox(height: 4),
                   Text(

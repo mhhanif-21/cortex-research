@@ -34,7 +34,7 @@ void main() {
       (context) => LibraryScreen(viewModel: viewModel),
     );
     final paperTitle = tester.widget<Text>(find.text(reports.first.title));
-    expect(paperTitle.style?.fontSize, 20);
+    expect(paperTitle.style?.fontSize, 17);
     expect(paperTitle.style?.height, 1.25);
     viewModel.dispose();
   });

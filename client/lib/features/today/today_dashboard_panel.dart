@@ -38,7 +38,7 @@ class TodayDashboardPanel extends StatelessWidget {
     final metrics = result.value!.researchMetrics;
     final tokens = context.appThemeTokens;
     final labels = <String, int>{
-      'Unique papers in reports': metrics.reportsGenerated,
+      'Unique in reports': metrics.reportsGenerated,
       'Rejected by you': metrics.rejectedByUser,
       'Selected by LLM': metrics.selectedByLlm,
       'Skipped by LLM': metrics.skippedByLlm,
@@ -58,7 +58,7 @@ class TodayDashboardPanel extends StatelessWidget {
                   fontFamily: 'JetBrainsMono',
                   fontSize: 11,
                   letterSpacing: 1.2,
-                  color: tokens.onCopper,
+                  color: tokens.heroForeground,
                 ),
               ),
               const SizedBox(height: 12),
@@ -73,9 +73,9 @@ class TodayDashboardPanel extends StatelessWidget {
                         metrics.totalProcessed?.toString() ?? 'Unavailable',
                         style: researchTitleStyle(
                           context,
-                          size: 64,
+                          size: 36,
                           height: .95,
-                          color: tokens.onCopper,
+                          color: tokens.heroForeground,
                         ),
                       ),
                     ),
@@ -85,7 +85,10 @@ class TodayDashboardPanel extends StatelessWidget {
                     flex: 2,
                     child: Text(
                       'Total Papers Processed',
-                      style: TextStyle(fontSize: 15, color: tokens.onCopper),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: tokens.heroForeground,
+                      ),
                     ),
                   ),
                 ],
@@ -93,7 +96,7 @@ class TodayDashboardPanel extends StatelessWidget {
               const SizedBox(height: 18),
               Container(
                 decoration: BoxDecoration(
-                  color: tokens.onCopper.withValues(alpha: .08),
+                  color: tokens.heroForeground.withValues(alpha: .08),
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: LayoutBuilder(
@@ -175,15 +178,19 @@ class _ResearchMetric extends StatelessWidget {
             textAlign: TextAlign.center,
             style: researchTitleStyle(
               context,
-              size: 26,
-              color: tokens.onCopper,
+              size: 21,
+              color: tokens.heroForeground,
             ),
           ),
           const SizedBox(height: 5),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11, height: 1.3, color: tokens.onCopper),
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.3,
+              color: tokens.heroForeground,
+            ),
           ),
         ],
       ),

@@ -76,7 +76,7 @@ class _ActivityPaperCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               paper.title,
-              style: researchTitleStyle(context, size: 18, height: 1.25),
+              style: researchTitleStyle(context, size: 16, height: 1.25),
             ),
             const SizedBox(height: 4),
             Text(

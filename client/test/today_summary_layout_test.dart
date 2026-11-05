@@ -1,13 +1,75 @@
 // Memverifikasi panel ringkasan metrik dengan angka besar dan teks aksesibel.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cortex_research_client/core/theme/app_theme.dart';
+import 'package:cortex_research_client/core/ui/research_design.dart';
+import 'support/theme_conformance.dart';
 import 'package:cortex_research_client/features/today/dashboard_models.dart';
 import 'package:cortex_research_client/features/today/daily_offers_summary_panel.dart';
 import 'package:cortex_research_client/features/today/today_dashboard_panel.dart';
 import 'package:cortex_research_client/features/core_workflows/core_workflow_repository.dart';
 
+const _summary = DashboardSummary(
+  total: 123456789,
+  arxivToday: null,
+  researchMetrics: ResearchMetrics(
+    totalProcessed: 123456789,
+    reportsGenerated: 12345,
+    rejectedByUser: 23456,
+    selectedByLlm: 34567,
+    skippedByLlm: 45678,
+  ),
+  statusCounts: DashboardStatusCounts(
+    discovered: 0,
+    offered: 0,
+    pendingTriage: 0,
+    accepted: 0,
+    rejected: 0,
+    failed: 0,
+    deferred: 0,
+    processing: 0,
+  ),
+);
+
 /// Menjaga lima nilai asli tetap terbaca pada matriks lebar dan skala teks.
 void main() {
+  testWidgets(
+    'research hero retains prototype background and contrast on six themes',
+    (tester) async {
+      for (final palette in AppColorTheme.values) {
+        for (final mode in AppThemeMode.values) {
+          await pumpForTheme(
+            tester,
+            (_) => Scaffold(
+              body: TodayDashboardPanel(
+                result: CoreWorkflowResult.ready(_summary),
+                onRefresh: () {},
+                showDiscovery: false,
+              ),
+            ),
+            colorTheme: palette,
+            mode: mode,
+          );
+          final card = find.byType(ResearchCard).first;
+          final container = tester.widget<Container>(
+            find.descendant(of: card, matching: find.byType(Container)).first,
+          );
+          final background = (container.decoration! as BoxDecoration).color!;
+          final number = tester.widget<Text>(find.text('123456789'));
+          expect(background, const Color(0xFF23287F));
+          expect(number.style?.color, const Color(0xFFFFFFFF));
+          expect(number.style?.fontSize, 36);
+          expect(
+            (number.style!.color!.computeLuminance() + .05) /
+                (background.computeLuminance() + .05),
+            greaterThan(4.5),
+          );
+          expect(find.text('Unique in reports'), findsOneWidget);
+          expect(find.text('Unique papers in reports'), findsNothing);
+        }
+      }
+    },
+  );
   for (final width in [320.0, 360.0, 390.0, 412.0, 600.0]) {
     for (final scale in [1.0, 1.3, 2.0]) {
       testWidgets('summary width=$width scale=$scale', (tester) async {
@@ -15,27 +77,6 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        const summary = DashboardSummary(
-          total: 123456789,
-          arxivToday: null,
-          researchMetrics: ResearchMetrics(
-            totalProcessed: 123456789,
-            reportsGenerated: 12345,
-            rejectedByUser: 23456,
-            selectedByLlm: 34567,
-            skippedByLlm: 45678,
-          ),
-          statusCounts: DashboardStatusCounts(
-            discovered: 0,
-            offered: 0,
-            pendingTriage: 0,
-            accepted: 0,
-            rejected: 0,
-            failed: 0,
-            deferred: 0,
-            processing: 0,
-          ),
-        );
         await tester.pumpWidget(
           MaterialApp(
             home: MediaQuery(
@@ -43,7 +84,7 @@ void main() {
               child: Scaffold(
                 body: SingleChildScrollView(
                   child: TodayDashboardPanel(
-                    result: CoreWorkflowResult.ready(summary),
+                    result: CoreWorkflowResult.ready(_summary),
                     onRefresh: () {},
                   ),
                 ),
@@ -55,12 +96,10 @@ void main() {
         for (final value in ['123456789', '12345', '23456', '34567', '45678']) {
           expect(find.text(value), findsOneWidget);
         }
-        final first = tester.getSize(
-          find.text('Unique papers in reports').first,
-        );
+        final first = tester.getSize(find.text('Unique in reports').first);
         expect(first.width, greaterThan(0));
         for (final label in [
-          'Unique papers in reports',
+          'Unique in reports',
           'Rejected by you',
           'Selected by LLM',
           'Skipped by LLM',
@@ -72,7 +111,7 @@ void main() {
               .first;
           final other = find
               .ancestor(
-                of: find.text('Unique papers in reports'),
+                of: find.text('Unique in reports'),
                 matching: find.byType(Container),
               )
               .first;

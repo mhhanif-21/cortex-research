@@ -13,7 +13,7 @@ double researchTextScale(BuildContext context) {
 /// Memilih serif editorial tanpa mengabaikan pilihan font aksesibel pengguna.
 TextStyle researchTitleStyle(
   BuildContext context, {
-  double size = 24,
+  double size = 20,
   Color? color,
   double height = 1.15,
 }) {
@@ -68,16 +68,44 @@ class ResearchCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
+    final content = Padding(padding: padding, child: child);
     return Container(
-      padding: padding,
+      clipBehavior: accented ? Clip.antiAlias : Clip.none,
       decoration: BoxDecoration(
-        color: accented
-            ? (tokens.heroBackground ?? tokens.copper)
-            : tokens.surface,
+        color: accented ? tokens.heroBackground : tokens.surface,
         borderRadius: BorderRadius.circular(26),
         border: accented ? null : Border.all(color: tokens.border),
       ),
-      child: child,
+      child: accented
+          ? CustomPaint(
+              painter: _HeroRingsPainter(tokens.heroForeground),
+              child: content,
+            )
+          : content,
     );
   }
+}
+
+/// Menggambar tiga lingkaran samar pada sudut hero sesuai latar prototype.
+class _HeroRingsPainter extends CustomPainter {
+  /// Mengikat warna kontras hero tanpa menambah aset atau jaringan.
+  const _HeroRingsPainter(this.color);
+  final Color color;
+
+  /// Menempatkan motif di luar sudut kanan atas dan mengikuti clipping kartu.
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()
+      ..color = color.withValues(alpha: .13)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (final radius in [40.0, 70.0, 100.0]) {
+      canvas.drawCircle(Offset(size.width - 40, 20), radius, pen);
+    }
+  }
+
+  /// Menggambar ulang hanya bila warna kontras hero berubah.
+  @override
+  bool shouldRepaint(_HeroRingsPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

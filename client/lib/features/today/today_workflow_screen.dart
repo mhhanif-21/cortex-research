@@ -190,7 +190,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen>
       title: Text(
         _selectionMode ? 'Today’s offers' : 'Today',
         style: _selectionMode
-            ? researchTitleStyle(context, size: 32, height: 1.05)
+            ? researchTitleStyle(context, size: 26, height: 1.05)
             : null,
       ),
       onNotificationsRequested: widget.onNotificationsRequested,
