@@ -404,7 +404,6 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         onReportGenerationRequested: (paperId, jobId) => Navigator.of(
           context,
         ).pushNamed(AppRoutes.reportGenerate(paperId), arguments: jobId),
-        onExploreRequested: () => openExplore(context),
         onNotificationsRequested: () => unawaited(_openNotifications(context)),
       ),
       LibraryScreen(

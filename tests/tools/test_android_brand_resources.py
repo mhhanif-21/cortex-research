@@ -33,3 +33,14 @@ def test_launch_resources_use_brand_in_all_android_modes():
         theme = ET.parse(RES / qualifier / "styles.xml").getroot().find("style[@name='LaunchTheme']")
         assert theme.find("item[@name='android:windowSplashScreenAnimatedIcon']").text == "@drawable/cortex_mark_reversed"
         assert theme.find("item[@name='android:windowSplashScreenBackground']").text == "@color/cortex_launch_background"
+
+
+def test_native_marks_use_the_new_cr_geometry():
+    """Seluruh varian native memakai C radius 50 dan huruf R, tanpa titik logo lama."""
+    for name in ("cortex_mark", "cortex_mark_reversed", "cortex_icon_foreground", "cortex_icon_monochrome"):
+        root = ET.parse(RES / "drawable" / (name + ".xml")).getroot()
+        paths = list(root.iter("path"))
+        assert len(paths) == 2
+        assert "A50 50" in paths[0].attrib[ANDROID + "pathData"]
+        assert "M48 33L48 87" in paths[1].attrib[ANDROID + "pathData"]
+        assert "L77 87" in paths[1].attrib[ANDROID + "pathData"]

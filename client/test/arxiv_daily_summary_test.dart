@@ -19,16 +19,16 @@ ArxivGlobalSummary _global(
   sourceTimezone: 'America/New_York',
 );
 
-/// Membentuk rincian pilihan dari satu batch sumber dengan dua paper baru.
-ArxivDailyCount _active(String code) => ArxivDailyCount(
+/// Membentuk rincian pilihan dari satu batch sumber dengan hitungan eksplisit.
+ArxivDailyCount _active(String code, {int count = 2}) => ArxivDailyCount(
   localDate: '2026-11-04',
-  count: 2,
+  count: count,
   updatedAt: DateTime.utc(2026, 11, 4),
   timezone: 'Asia/Jakarta',
   active: true,
   announcementDate: '2026-11-04',
   dataStatus: 'fresh',
-  categories: [ArxivCategoryCount(categoryCode: code, count: 2)],
+  categories: [ArxivCategoryCount(categoryCode: code, count: count)],
 );
 
 /// Menjaga nol terverifikasi, status sumber dan total union tetap jelas.
@@ -77,7 +77,7 @@ void main() {
           body: SingleChildScrollView(
             child: ArxivDailySummaryPanel(
               global: _global('computer-science', 0),
-              active: _active('cs.AI'),
+              active: _active('cs.AI', count: 1),
             ),
           ),
         ),
@@ -92,7 +92,7 @@ void main() {
     expect(find.textContaining('No papers in'), findsNothing);
     await tester.tap(find.text('My topics'));
     await tester.pumpAndSettle();
-    expect(find.text('2 new papers'), findsOneWidget);
+    expect(find.text('1 new paper'), findsOneWidget);
   });
   for (final scale in [1.0, 1.3, 2.0]) {
     testWidgets('global and active snapshots stay separate at scale $scale', (

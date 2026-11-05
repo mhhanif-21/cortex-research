@@ -135,7 +135,7 @@ class _ArxivDailySummaryPanelState extends State<ArxivDailySummaryPanel> {
                     children: [
                       TextSpan(text: '$total'),
                       TextSpan(
-                        text: ' new papers',
+                        text: total == 1 ? ' new paper' : ' new papers',
                         style: TextStyle(
                           fontFamily: Theme.of(
                             context,

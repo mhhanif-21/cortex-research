@@ -41,14 +41,15 @@ void main() {
         for (final label in ['Deferred', 'Processing', 'Failed']) {
           expect(find.text(label), findsOneWidget);
         }
-        final first = tester.getSize(
+        expect(
           find.byKey(const ValueKey('activity-custom-research')),
+          findsNothing,
         );
-        final second = tester.getSize(
+        expect(
           find.byKey(const ValueKey('activity-manual-arxiv')),
+          findsNothing,
         );
-        expect(first.width, closeTo(second.width, 1));
-        expect(first.height, closeTo(second.height, 1));
+        expect(find.text('Start a research task'), findsNothing);
         expect(
           tester
               .getTopLeft(find.byKey(const ValueKey('activity-tab-deferred')))

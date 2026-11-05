@@ -105,25 +105,6 @@ class _ActivityTab extends StatelessWidget {
   }
 }
 
-/// Kartu shortcut Explore dan Manual arXiv pada bagian atas Activity.
-class _ActivityShortcuts extends StatelessWidget {
-  const _ActivityShortcuts({
-    required this.onCustomResearch,
-    required this.onManualArxiv,
-  });
-
-  final VoidCallback onCustomResearch;
-  final VoidCallback onManualArxiv;
-
-  /// Menyatukan pintasan riset dengan komponen yang digunakan Today.
-  @override
-  Widget build(BuildContext context) => ResearchTaskActions(
-    keyPrefix: 'activity',
-    onExplore: onCustomResearch,
-    onManual: onManualArxiv,
-  );
-}
-
 /// State kosong global Activity sesuai board ActivityEmpty.
 class _ActivityEmptyState extends StatelessWidget {
   const _ActivityEmptyState({

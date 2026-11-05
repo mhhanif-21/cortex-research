@@ -36,6 +36,7 @@ void main() {
   testWidgets(
     'research hero retains prototype background and contrast on six themes',
     (tester) async {
+      final backgrounds = <Color>{};
       for (final palette in AppColorTheme.values) {
         for (final mode in AppThemeMode.values) {
           await pumpForTheme(
@@ -55,8 +56,12 @@ void main() {
             find.descendant(of: card, matching: find.byType(Container)).first,
           );
           final background = (container.decoration! as BoxDecoration).color!;
+          backgrounds.add(background);
           final number = tester.widget<Text>(find.text('123456789'));
-          expect(background, const Color(0xFF23287F));
+          expect(
+            background,
+            AppThemeTokens.forTheme(palette, mode).heroBackground,
+          );
           expect(number.style?.color, const Color(0xFFFFFFFF));
           expect(number.style?.fontSize, 36);
           expect(
@@ -64,10 +69,11 @@ void main() {
                 (background.computeLuminance() + .05),
             greaterThan(4.5),
           );
-          expect(find.text('Unique in reports'), findsOneWidget);
+          expect(find.text('Unique in\nreports'), findsOneWidget);
           expect(find.text('Unique papers in reports'), findsNothing);
         }
       }
+      expect(backgrounds, hasLength(6));
     },
   );
   for (final width in [320.0, 360.0, 390.0, 412.0, 600.0]) {
@@ -96,10 +102,10 @@ void main() {
         for (final value in ['123456789', '12345', '23456', '34567', '45678']) {
           expect(find.text(value), findsOneWidget);
         }
-        final first = tester.getSize(find.text('Unique in reports').first);
+        final first = tester.getSize(find.text('Unique in\nreports').first);
         expect(first.width, greaterThan(0));
         for (final label in [
-          'Unique in reports',
+          'Unique in\nreports',
           'Rejected by you',
           'Selected by LLM',
           'Skipped by LLM',
@@ -111,7 +117,7 @@ void main() {
               .first;
           final other = find
               .ancestor(
-                of: find.text('Unique in reports'),
+                of: find.text('Unique in\nreports'),
                 matching: find.byType(Container),
               )
               .first;
@@ -226,7 +232,10 @@ void main() {
         );
       }
       expect(find.text('$count'), findsOneWidget);
-      expect(find.text('papers offered today'), findsOneWidget);
+      expect(
+        find.text(count == 1 ? 'paper offered today' : 'papers offered today'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   }

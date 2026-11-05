@@ -5,7 +5,7 @@ import 'settings_workflow_models.dart';
 
 /// Merangkum jadwal dan pilihan tanpa daftar subkategori inline.
 class SettingsResearchSection extends StatelessWidget {
-  /// Mengikat draft waktu serta aksi simpan masing-masing pengaturan.
+  /// Mengikat waktu tersimpan dan pintasan editor kategori.
   const SettingsResearchSection({
     super.key,
     required this.data,
@@ -14,7 +14,6 @@ class SettingsResearchSection extends StatelessWidget {
     required this.selectedKeys,
     required this.onChooseTime,
     required this.onOpenCategories,
-    required this.onSaveTime,
   });
   final SettingsWorkflowData data;
   final TimeOfDay? dailyTime;
@@ -22,9 +21,8 @@ class SettingsResearchSection extends StatelessWidget {
   final Set<String> selectedKeys;
   final VoidCallback onChooseTime;
   final VoidCallback onOpenCategories;
-  final VoidCallback onSaveTime;
 
-  /// Menyusun satu pintasan kategori dan kontrol waktu dengan Save tersendiri.
+  /// Menyusun pintasan jadwal dan kategori tanpa tombol Save inline.
   @override
   Widget build(BuildContext context) {
     final time = dailyTime;
@@ -44,25 +42,6 @@ class SettingsResearchSection extends StatelessWidget {
                 icon: Icons.schedule_outlined,
                 value: '$label · ${data.settings.timezone}',
                 onTap: saving ? null : onChooseTime,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 8,
-                ),
-                child: FilledButton(
-                  key: const ValueKey('settings-save-daily-time'),
-                  onPressed:
-                      saving ||
-                          data.settings.fetchTime
-                                  .split(':')
-                                  .take(2)
-                                  .join(':') ==
-                              label
-                      ? null
-                      : onSaveTime,
-                  child: const Text('Save daily time'),
-                ),
               ),
               SettingsRow(
                 key: const ValueKey('settings-choose-subcategories'),

@@ -37,7 +37,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Cortex Research'), findsOneWidget);
     expect(find.text('Daily research'), findsOneWidget);
     expect(find.text('Choose research subcategories'), findsOneWidget);
     expect(find.text('Reader appearance'), findsNothing);
@@ -75,7 +75,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-daily-time-picker')));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.keyboard_outlined), findsOneWidget);
-    expect(find.text('OK'), findsOneWidget);
+    expect(find.text('Save'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-fetch-time')), findsNothing);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();

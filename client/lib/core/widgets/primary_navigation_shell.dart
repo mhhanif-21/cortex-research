@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 import '../ui/research_design.dart';
+import '../branding/cortex_brand.dart';
 import 'package:flutter/services.dart';
 
 import '../../features/notifications/notification_badge.dart';
@@ -312,11 +313,13 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.hasUnreadNotification,
     this.bottom,
     this.eyebrow,
+    this.showBrand = false,
     this.actions = const [],
   });
 
   final Widget title;
   final String? eyebrow;
+  final bool showBrand;
   final VoidCallback? onNotificationsRequested;
 
   /// Bila null, status unread diambil dari NotificationBadgeScope terdekat.
@@ -326,7 +329,7 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Size get preferredSize => Size.fromHeight(
-    (eyebrow == null ? kToolbarHeight : 104) +
+    (showBrand || eyebrow == null ? kToolbarHeight : 104) +
         (bottom?.preferredSize.height ?? 0),
   );
 
@@ -339,9 +342,11 @@ class PrimaryTopBar extends StatelessWidget implements PreferredSizeWidget {
         false;
     return AppBar(
       automaticallyImplyLeading: false,
-      toolbarHeight: eyebrow == null ? kToolbarHeight : 104,
+      toolbarHeight: showBrand || eyebrow == null ? kToolbarHeight : 104,
       titleSpacing: 20,
-      title: eyebrow == null
+      title: showBrand
+          ? const CortexBrandHeader()
+          : eyebrow == null
           ? title
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,

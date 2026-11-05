@@ -94,9 +94,6 @@ void main() {
     );
 
     await _pickDailyTime(tester, hour: '08', minute: '00');
-    expect(client.commands, isEmpty);
-    await tester.tap(find.byKey(const ValueKey('settings-save-daily-time')));
-    await tester.pumpAndSettle();
 
     expect(client.commands, hasLength(1));
     expect(client.commands.single.path, '/v1/settings');
@@ -134,14 +131,39 @@ void main() {
     );
 
     await _pickDailyTime(tester, hour: '08', minute: '00');
-    expect(client.commands, isEmpty);
-    await tester.tap(find.byKey(const ValueKey('settings-save-daily-time')));
-    await tester.pumpAndSettle();
 
-    expect(find.textContaining('08:00'), findsOneWidget);
+    expect(find.textContaining('07:00'), findsOneWidget);
     expect(find.text('Settings saved'), findsNothing);
     expect(find.byKey(const ValueKey('settings-status')), findsOneWidget);
     preferences.dispose();
+  });
+
+  testWidgets('daily time cancel and unchanged save send no command', (
+    tester,
+  ) async {
+    final client = RecordingCoreApiClient(
+      fetchResults: settingsReaderLoadResults(),
+    );
+    final preferences = ReaderPreferencesStore(
+      repository: SettingsReaderPreferencesDouble(),
+    );
+    addTearDown(preferences.dispose);
+    await _pumpScreen(
+      tester,
+      CoreSettingsWorkflowScreen(
+        repository: _repository(client),
+        readerPreferences: preferences,
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey('settings-save-daily-time')),
+      findsNothing,
+    );
+    await _pickDailyTime(tester, hour: '08', minute: '00', save: false);
+    expect(client.commands, isEmpty);
+    expect(find.textContaining('07:00'), findsOneWidget);
+    await _pickDailyTime(tester, hour: '07', minute: '00');
+    expect(client.commands, isEmpty);
   });
 
   testWidgets('appearance preferences persist through the appearance store', (
@@ -225,6 +247,7 @@ Future<void> _pickDailyTime(
   WidgetTester tester, {
   required String hour,
   required String minute,
+  bool save = true,
 }) async {
   await tester.tap(find.byKey(const ValueKey('settings-daily-time-picker')));
   await tester.pumpAndSettle();
@@ -234,7 +257,7 @@ Future<void> _pickDailyTime(
   await tester.enterText(fields.at(0), hour);
   await tester.enterText(fields.at(1), minute);
   await tester.pumpAndSettle();
-  await tester.tap(find.text('OK'));
+  await tester.tap(find.text(save ? 'Save' : 'Cancel'));
   await tester.pumpAndSettle();
 }
 

@@ -20,6 +20,7 @@ abstract final class AppThemePalettes {
 
   // Tema Cortex memakai token desain v2 yang tersimpan pada AppColors.
   static const _cortexDark = AppThemeTokens(
+    heroBackground: Color(0xFF503820),
     transparent: AppColors.transparent,
     background: AppColors.background,
     surface: AppColors.surface,
@@ -66,6 +67,7 @@ abstract final class AppThemePalettes {
   );
 
   static const _cortexLight = AppThemeTokens(
+    heroBackground: Color(0xFF63431F),
     transparent: AppColors.transparent,
     background: AppColors.lightBackground,
     surface: AppColors.lightSurface,
@@ -113,6 +115,7 @@ abstract final class AppThemePalettes {
 
   // Tema Parchment memakai palet krem kertas pada mode terang dan warm dark pada mode gelap.
   static const _parchmentDark = AppThemeTokens(
+    heroBackground: Color(0xFF4A2C24),
     transparent: AppColors.transparent,
     background: Color(0xFF1B1611),
     surface: Color(0xFF241E17),
@@ -159,6 +162,7 @@ abstract final class AppThemePalettes {
   );
 
   static const _parchmentLight = AppThemeTokens(
+    heroBackground: Color(0xFF7B4934),
     transparent: AppColors.transparent,
     background: Color(0xFFF6EFE2),
     surface: Color(0xFFEAD9BE),
@@ -206,6 +210,7 @@ abstract final class AppThemePalettes {
 
   // Tema Indigo memakai netral dingin dengan aksen indigo, teal, hijau, dan merah.
   static const _indigoDark = AppThemeTokens(
+    heroBackground: Color(0xFF303867),
     transparent: AppColors.transparent,
     background: Color(0xFF101218),
     surface: Color(0xFF181B24),
@@ -252,6 +257,7 @@ abstract final class AppThemePalettes {
   );
 
   static const _indigoLight = AppThemeTokens(
+    heroBackground: Color(0xFF23287F),
     transparent: AppColors.transparent,
     background: Color(0xFFF3F4F9),
     surface: Color(0xFFFFFFFF),
@@ -264,7 +270,6 @@ abstract final class AppThemePalettes {
     inkSoft: Color(0xFF565E82),
     inkFaint: Color(0xFF9298B0),
     copper: Color(0xFF3A41B5),
-    heroBackground: Color(0xFF23287F),
     onCopper: Color(0xFFFFFFFF),
     copperTint: Color(0xFFE3E7F7),
     steel: Color(0xFF14696F),

@@ -4,7 +4,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/ui/research_design.dart';
-import '../../core/ui/research_task_actions.dart';
 
 import '../../core/navigation/app_routes.dart';
 import '../../core/theme/app_theme_tokens.dart';
@@ -25,14 +24,12 @@ class PendingScreen extends StatefulWidget {
     super.key,
     required this.viewModel,
     this.onReportGenerationRequested,
-    this.onExploreRequested,
     this.onNotificationsRequested,
   });
 
   final PendingViewModel viewModel;
   final void Function(String paperId, String jobId)?
   onReportGenerationRequested;
-  final VoidCallback? onExploreRequested;
   final VoidCallback? onNotificationsRequested;
 
   @override
@@ -128,6 +125,7 @@ class _PendingScreenState extends State<PendingScreen>
     return Scaffold(
       backgroundColor: tokens.background,
       appBar: PrimaryTopBar(
+        showBrand: true,
         title: const Text('Activity'),
         eyebrow: 'Research queue',
         onNotificationsRequested: widget.onNotificationsRequested,
@@ -150,11 +148,6 @@ class _PendingScreenState extends State<PendingScreen>
               _buildJobBanner(context, state),
               const SizedBox(height: 12),
             ],
-            _ActivityShortcuts(
-              onCustomResearch: _openExplore,
-              onManualArxiv: _openManualArxiv,
-            ),
-            const SizedBox(height: 12),
             if (_isCompletelyEmpty(state))
               _ActivityEmptyState(
                 onAddPaper: _openManualArxiv,
@@ -166,15 +159,6 @@ class _PendingScreenState extends State<PendingScreen>
         ),
       ),
     );
-  }
-
-  void _openExplore() {
-    final callback = widget.onExploreRequested;
-    if (callback != null) {
-      callback();
-      return;
-    }
-    Navigator.of(context).pushNamed(AppRoutes.explore);
   }
 
   void _openManualArxiv() =>

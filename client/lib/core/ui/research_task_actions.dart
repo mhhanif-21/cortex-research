@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'app_controls.dart';
 import 'research_design.dart';
 
-/// Menyatukan pintasan Today dan Activity tanpa memasukkan logika navigasi.
+/// Menyatukan dua pintasan Today tanpa memasukkan logika navigasi.
 class ResearchTaskActions extends StatelessWidget {
   /// Mengikat aksi Explore dan Manual arXiv dari layar pemanggil.
   const ResearchTaskActions({
@@ -55,7 +55,6 @@ class ResearchTaskActions extends StatelessWidget {
                   icon: Icons.add_link,
                   onPressed: onManual,
                   expand: true,
-                  tone: AppButtonTone.secondary,
                 ),
               ),
             ],

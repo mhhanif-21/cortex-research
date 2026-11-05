@@ -186,6 +186,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: PrimaryTopBar(
+      showBrand: !_selectionMode,
       eyebrow: _selectionMode ? 'Select papers' : formatDateYmd(DateTime.now()),
       title: Text(
         _selectionMode ? 'Today’s offers' : 'Today',

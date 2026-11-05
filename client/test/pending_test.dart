@@ -409,7 +409,7 @@ void main() {
   });
 
   testWidgets(
-    'Activity shortcuts route to Explore and manual arXiv when loading fails',
+    'Activity load errors retain recovery without research shortcuts',
     (tester) async {
       final viewModel = PendingViewModel(
         repository: FakePendingRepository(
@@ -417,34 +417,26 @@ void main() {
         ),
       );
       await tester.pumpWidget(
-        MaterialApp(
-          home: PendingScreen(viewModel: viewModel),
-          routes: <String, WidgetBuilder>{
-            AppRoutes.explore: (_) =>
-                const Scaffold(body: Text('Explore destination')),
-            AppRoutes.manualArxiv: (_) =>
-                const Scaffold(body: Text('Manual arXiv destination')),
-          },
-        ),
+        MaterialApp(home: PendingScreen(viewModel: viewModel)),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('activity-tab-deferred')));
       await tester.pumpAndSettle();
       expect(find.text('Deferred could not be loaded'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('activity-custom-research')));
+      expect(
+        find.byKey(const ValueKey('activity-custom-research')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('activity-manual-arxiv')), findsNothing);
+      await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
-      expect(find.text('Explore destination'), findsOneWidget);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('activity-manual-arxiv')));
-      await tester.pumpAndSettle();
-      expect(find.text('Manual arXiv destination'), findsOneWidget);
+      expect(find.text('Deferred could not be loaded'), findsOneWidget);
+      expect(tester.takeException(), isNull);
       viewModel.dispose();
     },
   );
 
-  testWidgets('Activity tabs switch and keep the shortcut card visible', (
+  testWidgets('Activity tabs switch without research shortcuts', (
     tester,
   ) async {
     final pending = pendingPaper(
@@ -475,7 +467,7 @@ void main() {
     );
     expect(
       find.byKey(const ValueKey('activity-custom-research')),
-      findsOneWidget,
+      findsNothing,
     );
 
     await tester.tap(find.byKey(const ValueKey('activity-tab-failed')));

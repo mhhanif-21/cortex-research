@@ -133,7 +133,7 @@ class _CoreSettingsWorkflowScreenState
     return active.toSet().toList(growable: false);
   }
 
-  /// Membuka pemilih waktu dan menerapkan OK hanya pada draft lokal.
+  /// Memilih waktu melalui Save atau Cancel sebelum mengirim perubahan jadwal.
   Future<void> _chooseDailyTime() async {
     final data = _data;
     if (data == null) return;
@@ -141,12 +141,17 @@ class _CoreSettingsWorkflowScreenState
     final selected = await showTimePicker(
       context: context,
       initialTime: initial,
+      helpText: 'Daily research time',
+      confirmText: 'Save',
+      cancelText: 'Cancel',
     );
     if (selected == null || !mounted) return;
-    setState(() => _dailyTime = selected);
+    if (_formatTime(selected) != _formatTime(initial)) {
+      await _saveDailyTime(selected);
+    }
   }
 
-  /// Menyimpan jadwal tersendiri dan mempertahankan draft bila request gagal.
+  /// Menyimpan jadwal tersendiri dan mempertahankan waktu tersimpan bila request gagal.
   Future<void> _saveDailyTime(TimeOfDay time) async {
     final data = _data;
     if (data == null) return;
@@ -291,6 +296,7 @@ class _CoreSettingsWorkflowScreenState
     }
     return Scaffold(
       appBar: PrimaryTopBar(
+        showBrand: true,
         title: const Text('Settings'),
         eyebrow: 'Preferences',
         onNotificationsRequested: widget.onNotificationsRequested,
@@ -310,7 +316,6 @@ class _CoreSettingsWorkflowScreenState
                 selectedKeys: _selectedKeys,
                 onChooseTime: _chooseDailyTime,
                 onOpenCategories: _openCategories,
-                onSaveTime: () => _saveDailyTime(_dailyTime!),
               ),
             ),
             SettingsGroup(

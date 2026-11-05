@@ -168,6 +168,14 @@ class _ResearchMetric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.appThemeTokens;
+    final unique = label == 'Unique in reports';
+    final caption = Text(
+      unique ? 'Unique in\nreports' : label,
+      textAlign: TextAlign.center,
+      maxLines: unique ? 2 : null,
+      softWrap: !unique,
+      style: TextStyle(fontSize: 11, height: 1.3, color: tokens.heroForeground),
+    );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
       child: Column(
@@ -183,15 +191,10 @@ class _ResearchMetric extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 5),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.3,
-              color: tokens.heroForeground,
-            ),
-          ),
+          if (unique)
+            FittedBox(fit: BoxFit.scaleDown, child: caption)
+          else
+            caption,
         ],
       ),
     );

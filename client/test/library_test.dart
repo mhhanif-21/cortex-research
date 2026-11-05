@@ -435,7 +435,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Library'), findsNWidgets(2));
+    expect(find.text('Library'), findsOneWidget);
+    expect(find.text('Cortex Research'), findsOneWidget);
     expect(find.textContaining('results found'), findsOneWidget);
     viewModel.dispose();
   });

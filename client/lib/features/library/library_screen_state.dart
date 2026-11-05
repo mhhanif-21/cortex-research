@@ -43,6 +43,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     final state = viewModel.state;
     return Scaffold(
       appBar: PrimaryTopBar(
+        showBrand: true,
         title: const Text('Library'),
         eyebrow: _countLabel(state),
         onNotificationsRequested: widget.onNotificationsRequested,

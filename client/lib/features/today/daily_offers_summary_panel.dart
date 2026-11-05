@@ -56,7 +56,9 @@ class DailyOffersSummaryPanel extends StatelessWidget {
               Expanded(
                 flex: 5,
                 child: Text(
-                  'papers offered today',
+                  snapshot.papers.length == 1
+                      ? 'paper offered today'
+                      : 'papers offered today',
                   style: researchTitleStyle(context, size: 17),
                 ),
               ),
