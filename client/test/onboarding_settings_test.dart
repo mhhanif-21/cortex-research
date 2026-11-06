@@ -97,6 +97,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Today'), findsNothing);
+    expect(find.byIcon(Icons.home_rounded), findsOneWidget);
     expect(find.byKey(const ValueKey('primary-tab-today')), findsOneWidget);
     expect(find.byKey(const ValueKey('primary-tab-pending')), findsOneWidget);
     expect(find.byKey(const ValueKey('primary-tab-library')), findsOneWidget);
@@ -123,6 +126,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Today'), findsNothing);
     expect(find.byType(NavigationBar), findsNothing);
   });
 }

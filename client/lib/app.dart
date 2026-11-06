@@ -498,7 +498,7 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   }
 
   String _titleFor(String path) {
-    if (path == AppRoutes.today) return 'Today';
+    if (path == AppRoutes.today) return 'Home';
     if (path == AppRoutes.library) return 'Library';
     if (path == AppRoutes.pending) return 'Activity';
     if (path == AppRoutes.settings) return 'Settings';

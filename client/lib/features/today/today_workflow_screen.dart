@@ -189,7 +189,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen>
       showBrand: !_selectionMode,
       eyebrow: _selectionMode ? 'Select papers' : formatDateYmd(DateTime.now()),
       title: Text(
-        _selectionMode ? 'Today’s offers' : 'Today',
+        _selectionMode ? 'Today’s offers' : 'Home',
         style: _selectionMode
             ? researchTitleStyle(context, size: 26, height: 1.05)
             : null,
@@ -200,7 +200,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen>
           AppIconButton(
             key: const ValueKey('core-today-close-selection'),
             icon: Icons.close,
-            tooltip: 'Back to Today',
+            tooltip: 'Back to Home',
             onPressed: () => Navigator.of(context).maybePop(),
           ),
       ],
@@ -234,10 +234,6 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen>
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               children: <Widget>[
-                if (_result.value?.isFallback == true)
-                  Text(
-                    'Today’s list is not available yet. Showing papers from ${_result.value!.localDate}.',
-                  ),
                 if (!_selectionMode) ...[
                   TodayDashboardPanel(
                     result: _summary,

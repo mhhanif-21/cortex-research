@@ -140,6 +140,7 @@ class _PendingScreenState extends State<PendingScreen>
           children: <Widget>[
             _ActivityTabBar(
               selected: _selectedTab,
+              state: state,
               labelFor: _tabLabel,
               onSelect: _selectTab,
             ),

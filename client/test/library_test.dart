@@ -269,7 +269,7 @@ void main() {
   });
 
   testWidgets(
-    'library renders result count, active chips, and offline status',
+    'library renders active filters and offline recovery without status clutter',
     (tester) async {
       final viewModel = LibraryViewModel(
         repository: FakeLibraryRepository(
@@ -312,7 +312,10 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Offline - showing 3 local results.'), findsOneWidget);
+      expect(
+        find.text('No connection. Showing saved reports.'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const ValueKey('library-filter-button')));
       await tester.pumpAndSettle();
@@ -337,7 +340,8 @@ void main() {
         find.byKey(const ValueKey('library-active-filters')),
         findsOneWidget,
       );
-      expect(find.textContaining('1 results'), findsOneWidget);
+      expect(viewModel.state.reports, hasLength(1));
+      expect(find.byKey(const ValueKey('library-status')), findsNothing);
       viewModel.dispose();
     },
   );
@@ -365,6 +369,8 @@ void main() {
       find.byKey(ValueKey('library-card-${secondPage.first.id}')),
       findsNothing,
     );
+    expect(find.textContaining('another page is available'), findsNothing);
+    expect(find.byKey(const ValueKey('library-status')), findsNothing);
     final loadMore = find.byKey(const ValueKey('library-load-more'));
     await tester.ensureVisible(loadMore);
     await tester.pumpAndSettle();
@@ -437,7 +443,7 @@ void main() {
 
     expect(find.text('Library'), findsOneWidget);
     expect(find.text('Cortex Research'), findsOneWidget);
-    expect(find.textContaining('results found'), findsOneWidget);
+    expect(find.textContaining('results found'), findsNothing);
     viewModel.dispose();
   });
 }

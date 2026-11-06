@@ -66,7 +66,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               hint: 'Search title, author or ID',
               onChanged: _onKeywordChanged,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             _buildFilterRow(context, state),
             if (state.filters.activeLabels.isNotEmpty) ...<Widget>[
               const SizedBox(height: 10),
@@ -85,18 +85,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                     .toList(growable: false),
               ),
             ],
-            Semantics(
-              liveRegion: true,
-              label: _statusLabel(state),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Text(
-                  _statusLabel(state),
-                  key: const ValueKey('library-status'),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            ),
+            const SizedBox(height: 16),
             _buildContent(context, state),
           ],
         ),
@@ -118,7 +107,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               selected: state.filters.category != null,
               onTap: () => _showFilterSheet(context, 'category'),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 16),
             AppChip(
               key: const ValueKey('library-format-button'),
               label: 'Format',
@@ -126,7 +115,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               selected: state.filters.pipelineVersion != null,
               onTap: () => _showFilterSheet(context, 'format'),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 16),
             AppChip(
               key: const ValueKey('library-sort-button'),
               label: state.filters.sort.label,
@@ -135,7 +124,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               onTap: () => _showFilterSheet(context, 'sort'),
             ),
             if (state.filters.isActive) ...[
-              const SizedBox(width: 8),
+              const SizedBox(width: 16),
               AppTextLink(
                 key: const ValueKey('library-clear-filters'),
                 label: 'Clear all',
@@ -377,24 +366,5 @@ class _LibraryScreenState extends State<LibraryScreen>
     return state.reports.length == 1
         ? '1 paper'
         : '${state.reports.length} papers';
-  }
-
-  String _statusLabel(LibraryViewState state) {
-    switch (state.syncState) {
-      case LibrarySyncState.loading:
-        return 'Loading library';
-      case LibrarySyncState.stale:
-        return 'Showing ${state.reports.length} local reports; refresh in progress.';
-      case LibrarySyncState.synced:
-        return state.hasMore
-            ? '${state.reports.length} results loaded; another page is available.'
-            : '${state.reports.length} results found.';
-      case LibrarySyncState.offline:
-        return 'Offline - showing ${state.reports.length} local results.';
-      case LibrarySyncState.failure:
-        return 'Library could not be loaded: ${state.message}';
-      case LibrarySyncState.empty:
-        return 'No saved reports.';
-    }
   }
 }

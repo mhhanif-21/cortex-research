@@ -191,6 +191,8 @@ void main() {
 
       await tester.pumpWidget(_todayTestApp(repository));
       await tester.pumpAndSettle();
+      expect(find.textContaining('list is not available yet'), findsNothing);
+      expect(find.text(yesterday), findsOneWidget);
 
       expect(
         find.byKey(const ValueKey('today-open-daily-offers')),

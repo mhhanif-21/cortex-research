@@ -1,15 +1,17 @@
-// Bagian dari pending_screen.dart: widget tab, shortcut, dan state kosong Activity.
+// Bagian dari pending_screen.dart: widget tab, indikator status, dan state kosong Activity.
 part of 'pending_screen.dart';
 
 /// Membangun tab bar tiga status aktivitas tanpa lencana jumlah.
 class _ActivityTabBar extends StatelessWidget {
   const _ActivityTabBar({
     required this.selected,
+    required this.state,
     required this.labelFor,
     required this.onSelect,
   });
 
   final PendingTab selected;
+  final PendingViewState state;
   final String Function(PendingTab) labelFor;
   final ValueChanged<PendingTab> onSelect;
 
@@ -44,6 +46,14 @@ class _ActivityTabBar extends StatelessWidget {
                         tab: tab,
                         label: labelFor(tab),
                         selected: tab == selected,
+                        hasItems: switch (tab) {
+                          PendingTab.deferred =>
+                            state.deferredPapers.isNotEmpty,
+                          PendingTab.processing =>
+                            state.processingPapers.isNotEmpty,
+                          PendingTab.failed => state.failedPapers.isNotEmpty,
+                          PendingTab.completed => false,
+                        },
                         onTap: () => onSelect(tab),
                       ),
                     ),
@@ -57,18 +67,20 @@ class _ActivityTabBar extends StatelessWidget {
   }
 }
 
-/// Satu tombol tab dengan state terpilih tanpa lencana jumlah item.
+/// Satu tab dengan titik pemberitahuan saat daftar status berisi item.
 class _ActivityTab extends StatelessWidget {
   const _ActivityTab({
     required this.tab,
     required this.label,
     required this.selected,
+    required this.hasItems,
     required this.onTap,
   });
 
   final PendingTab tab;
   final String label;
   final bool selected;
+  final bool hasItems;
   final VoidCallback onTap;
 
   @override
@@ -77,6 +89,7 @@ class _ActivityTab extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
+      label: hasItems ? 'Items available' : null,
       child: InkWell(
         key: ValueKey('activity-tab-${tab.name}'),
         onTap: onTap,
@@ -89,15 +102,36 @@ class _ActivityTab extends StatelessWidget {
             color: selected ? tokens.surface2 : tokens.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Text(
-            label,
-            maxLines: 1,
-            softWrap: false,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-              color: selected ? tokens.ink : tokens.inkSoft,
-            ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? tokens.ink : tokens.inkSoft,
+                ),
+              ),
+              if (hasItems)
+                Positioned(
+                  top: -3,
+                  right: -8,
+                  child: ExcludeSemantics(
+                    child: Container(
+                      key: ValueKey('activity-status-dot-${tab.name}'),
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.error,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

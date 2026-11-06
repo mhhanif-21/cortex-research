@@ -64,7 +64,7 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
     });
   }
 
-  /// Menangani tombol kembali: kembali ke tab Today, atau keluar bila sudah di Today.
+  /// Menangani tombol kembali: kembali ke tab Home, atau keluar bila sudah di Home.
   void _handleBack() {
     if (_selectedIndex != 0) {
       _select(0);
@@ -86,7 +86,7 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
 
   String _tabDisplayLabel(int index) {
     return switch (index) {
-      0 => 'Today',
+      0 => 'Home',
       1 => 'Activity',
       2 => 'Library',
       3 => 'Settings',
@@ -106,7 +106,7 @@ class _PrimaryNavigationShellState extends State<PrimaryNavigationShell> {
 
   IconData _tabIcon(int index, {required bool selected}) {
     return switch (index) {
-      0 => selected ? Icons.today : Icons.today_outlined,
+      0 => selected ? Icons.home_rounded : Icons.home_outlined,
       1 => selected ? Icons.schedule : Icons.schedule_outlined,
       2 => selected ? Icons.local_library : Icons.local_library_outlined,
       3 => selected ? Icons.settings : Icons.settings_outlined,

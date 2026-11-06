@@ -30,7 +30,7 @@ class NotFoundScreen extends StatelessWidget {
               icon: Icons.search_off,
               title: 'Page not found',
               message: _message,
-              actionLabel: 'Go to Today',
+              actionLabel: 'Go to Home',
               onAction: onGoToToday,
             ),
           ),

@@ -44,6 +44,11 @@ void main() {
       final sort = find.byKey(const ValueKey('library-sort-button'));
       expect(tester.getTopLeft(category).dy, tester.getTopLeft(format).dy);
       expect(tester.getTopLeft(sort).dy, tester.getTopLeft(format).dy);
+      expect(
+        tester.getTopLeft(format).dx - tester.getTopRight(category).dx,
+        16,
+      );
+      expect(tester.getTopLeft(sort).dx - tester.getTopRight(format).dx, 16);
       final bounds = tester
           .getRect(category)
           .expandToInclude(tester.getRect(sort));

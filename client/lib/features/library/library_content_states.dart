@@ -30,7 +30,7 @@ class _LibraryEmpty extends StatelessWidget {
         title: 'No reports yet',
         message:
             'Finished reports are saved here so you can read, rate and search them later.',
-        actionLabel: onExploreRequested == null ? null : 'Go to Today',
+        actionLabel: onExploreRequested == null ? null : 'Go to Home',
         onAction: onExploreRequested,
       ),
     );
