@@ -4,12 +4,22 @@ import 'package:flutter/foundation.dart';
 import 'core_explore_repository.dart';
 import 'explore_models.dart';
 import '../report_pipeline/report_pipeline_models.dart';
+import '../report_formats/report_format_reference.dart';
 
 class ExploreViewModel extends ChangeNotifier {
-  ExploreViewModel({required CoreExploreRepository repository})
-    : _repository = repository {
+  ExploreViewModel({
+    required CoreExploreRepository repository,
+    this.selectionLimit = 10,
+    this.useAccountDefault = false,
+  }) : _repository = repository {
     _restoreHoldingArea();
   }
+  final int selectionLimit;
+  final bool useAccountDefault;
+  ReportFormatOption? selectedFormat;
+  bool _explicitBuiltin = false;
+  int _searchSequence = 0;
+  bool _disposed = false;
   final CoreExploreRepository _repository;
 
   ExploreScreenState _state = ExploreScreenState.initial;
@@ -73,7 +83,21 @@ class ExploreViewModel extends ChangeNotifier {
   void selectPipelineVersion(String pipelineVersion) {
     if (!supportedPipelineVersions.contains(pipelineVersion)) return;
     selectedPipelineVersion = pipelineVersion;
+    _explicitBuiltin = true;
+    selectedFormat = null;
     notifyListeners();
+  }
+
+  /// Memilih identitas katalog tanpa menukar ID custom dengan pipeline engine.
+  void selectReportFormat(ReportFormatOption format) {
+    selectedFormat = format;
+    notifyListeners();
+  }
+
+  /// Mengabaikan notifikasi setelah layar pemilik dibuang.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
   }
 
   /// Memulihkan hasil pencarian yang masih tersimpan pada sesi backend.
@@ -102,7 +126,7 @@ class ExploreViewModel extends ChangeNotifier {
   void toggleCandidate(String candidateId) {
     if (_selectedIds.contains(candidateId)) {
       _selectedIds.remove(candidateId);
-    } else {
+    } else if (_selectedIds.length < selectionLimit) {
       _selectedIds.add(candidateId);
     }
     _repository.syncHoldingSelection(_selectedIds);
@@ -111,7 +135,11 @@ class ExploreViewModel extends ChangeNotifier {
 
   void selectAll() {
     if (_searchResult != null) {
-      _selectedIds.addAll(_searchResult!.candidates.map((c) => c.candidateId));
+      _selectedIds.addAll(
+        _searchResult!.candidates
+            .take(selectionLimit)
+            .map((c) => c.candidateId),
+      );
       _repository.syncHoldingSelection(_selectedIds);
       notifyListeners();
     }
@@ -128,6 +156,7 @@ class ExploreViewModel extends ChangeNotifier {
     required int maxResults,
     String? categoryLabel,
   }) async {
+    final sequence = ++_searchSequence;
     _state = ExploreScreenState.loading;
     _errorMessage = '';
     _searchResult = null;
@@ -141,6 +170,7 @@ class ExploreViewModel extends ChangeNotifier {
         categoryKey: categoryKey,
         maxResults: maxResults,
       );
+      if (_disposed || sequence != _searchSequence) return;
       _searchResult = result;
       lastCategoryLabel = result.categoryName;
       _selectedIds.clear();
@@ -148,13 +178,22 @@ class ExploreViewModel extends ChangeNotifier {
           ? ExploreScreenState.empty
           : ExploreScreenState.results;
     } catch (e) {
+      if (_disposed || sequence != _searchSequence) return;
       _state = ExploreScreenState.error;
       _errorMessage = e.toString();
     }
     notifyListeners();
   }
 
+  /// Membuang listener dan menolak hasil pencarian yang terlambat.
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   Future<void> generateSelected() async {
+    if (_repository.exampleRoomId != null) return;
     if (_state == ExploreScreenState.generating ||
         _selectedIds.isEmpty ||
         _searchResult == null) {
@@ -166,7 +205,10 @@ class ExploreViewModel extends ChangeNotifier {
       final result = await _repository.generate(
         sessionId: _searchResult!.sessionId,
         candidateIds: _selectedIds.toList(),
-        pipelineVersion: selectedPipelineVersion,
+        pipelineVersion: useAccountDefault && !_explicitBuiltin
+            ? null
+            : selectedPipelineVersion,
+        formatReference: selectedFormat?.reference,
       );
       _generateResult = result;
       _selectedIds.clear();

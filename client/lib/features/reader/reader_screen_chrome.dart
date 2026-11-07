@@ -70,19 +70,20 @@ extension _ReaderScreenChrome on _ReaderScreenState {
           ),
 
           // More options sheet
-          IconButton(
-            key: const ValueKey('reader-more'),
-            tooltip: 'More options',
-            onPressed: () => _showReaderMenu(context, report, state, tokens),
-            icon: Icon(
-              Icons.more_horiz_rounded,
-              size: 20,
-              color: tokens.textSoft,
+          if (!widget.previewMode)
+            IconButton(
+              key: const ValueKey('reader-more'),
+              tooltip: 'More options',
+              onPressed: () => _showReaderMenu(context, report, state, tokens),
+              icon: Icon(
+                Icons.more_horiz_rounded,
+                size: 20,
+                color: tokens.textSoft,
+              ),
             ),
-          ),
 
           // Delete action (two-tap)
-          _deleteButton(state, tokens),
+          if (!widget.previewMode) _deleteButton(state, tokens),
         ],
       ),
     );
@@ -166,13 +167,21 @@ extension _ReaderScreenChrome on _ReaderScreenState {
             ),
           ),
 
-          // 3. Rate / Nilai
+          // Preview kembali ke chat; penilaian hanya tersedia untuk laporan biasa.
           Expanded(
             child: _PillAction(
-              icon: Icons.star_outline_rounded,
-              label: 'Rate',
+              icon: widget.previewMode
+                  ? Icons.chat_bubble_outline_rounded
+                  : Icons.star_outline_rounded,
+              label: widget.previewMode ? 'Feedback' : 'Rate',
               color: tokens.textSoft,
-              onTap: () => _showRateDialog(context, state.report!, tokens),
+              onTap: () {
+                if (widget.previewMode) {
+                  Navigator.of(context).maybePop();
+                } else {
+                  _showRateDialog(context, state.report!, tokens);
+                }
+              },
             ),
           ),
         ],

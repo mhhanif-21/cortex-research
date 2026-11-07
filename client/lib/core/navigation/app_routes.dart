@@ -27,6 +27,15 @@ class AppRoutes {
   static const explore = '/explore';
   static const accessRevoked = '/access-revoked';
   static const reportGenerationPrefix = '/reports/generate/';
+  static const formats = '/formats';
+  static const createFormat = '/formats/new';
+
+  /// Membentuk rute room tanpa mengubah empat area navigasi utama.
+  static String studioRoom(String roomId) => '/format-studio/rooms/$roomId';
+
+  /// Membuka dokumen contoh pada scope room yang diperiksa server.
+  static String studioPreview(String roomId, String runId) =>
+      '${studioRoom(roomId)}/previews/$runId';
 
   static String report(String reportId) => '/reports/$reportId';
 
@@ -90,6 +99,9 @@ class RouteDecision {
 }
 
 class RouteGuard {
+  static final RegExp _studioRoute = RegExp(
+    '^/format-studio/rooms/($uuidPattern)(?:/previews/($uuidPattern))?\$',
+  );
   static final RegExp _reportRoute = RegExp('^/reports/($uuidPattern)\$');
   static final RegExp _reportGenerationRoute = RegExp(
     '^/reports/generate/($uuidPattern)\$',
@@ -124,6 +136,8 @@ class RouteGuard {
     AppRoutes.manualArxiv,
     AppRoutes.audit,
     AppRoutes.explore,
+    AppRoutes.formats,
+    AppRoutes.createFormat,
   };
 
   RouteDecision resolve(String path, SessionState session) {
@@ -198,6 +212,13 @@ class RouteGuard {
         reportGenerationMatch?.group(1) ??
         triageMatch?.group(1) ??
         auditSkippedMatch?.group(1);
+    final studioMatch = _studioRoute.firstMatch(path);
+    if (studioMatch != null &&
+        session.isSetupComplete &&
+        (session.canAccess(studioMatch.group(1)!) ||
+            session.allowServerScopedResources)) {
+      return RouteDecision(kind: RouteDecisionKind.allow, path: path);
+    }
     if (resourceId != null &&
         (session.canAccess(resourceId) ||
             (session.isActive && session.allowServerScopedResources))) {

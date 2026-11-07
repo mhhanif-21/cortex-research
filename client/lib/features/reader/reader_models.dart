@@ -49,6 +49,9 @@ class ReaderReport {
   const ReaderReport({
     required this.id,
     this.paperId = '',
+    this.formatId,
+    this.formatRevision,
+    this.previewRoomId,
     required this.title,
     required this.authors,
     this.formatLabel = '',
@@ -69,6 +72,9 @@ class ReaderReport {
 
   final String id;
   final String paperId;
+  final String? formatId;
+  final int? formatRevision;
+  final String? previewRoomId;
   final String title;
   final String authors;
   final String formatLabel;
@@ -112,7 +118,7 @@ class ReaderReport {
   String get displayCategory {
     final cat = signal['category'];
     if (cat is String && cat.isNotEmpty) return cat;
-    return 'Machine Learning';
+    return 'Research';
   }
 
   String get displayArxivId {

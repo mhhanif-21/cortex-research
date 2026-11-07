@@ -119,7 +119,9 @@ class _ReportFormatPickerState extends State<ReportFormatPicker> {
         if (!widget.generateOnly)
           ...formats.map(
             (format) => ListTile(
-              key: ValueKey('report-format-${format.pipelineVersion}'),
+              key: ValueKey(
+                'report-format-${format.formatId ?? format.pipelineVersion}',
+              ),
               leading: const Icon(Icons.article_outlined),
               title: Text(format.formatLabel),
               subtitle: const Text('Ready to read'),

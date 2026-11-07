@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'explore_catalog_screens.dart';
 import 'explore_models.dart';
 import 'explore_view_model.dart';
+import '../format_studio/studio_repository.dart';
+import '../report_formats/format_catalog_dialog.dart';
 import '../report_pipeline/report_pipeline_models.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../core/theme/app_theme.dart';
@@ -35,7 +37,15 @@ class ExploreScreen extends StatefulWidget {
     super.key,
     required this.viewModel,
     this.openCategoriesDirectly = false,
+    this.onExamplesSelected,
+    this.formatRepository,
+    this.onCreateFormat,
+    this.ownsViewModel = false,
   });
+  final ValueChanged<List<ExploreCandidate>>? onExamplesSelected;
+  final StudioRepository? formatRepository;
+  final Future<void> Function()? onCreateFormat;
+  final bool ownsViewModel;
   final bool openCategoriesDirectly;
   final ExploreViewModel viewModel;
 

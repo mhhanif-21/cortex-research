@@ -12,7 +12,19 @@ class _ExploreScreenState extends State<ExploreScreen>
   @override
   void dispose() {
     widget.viewModel.removeListener(_onViewModelChanged);
+    if (widget.ownsViewModel) widget.viewModel.dispose();
     super.dispose();
+  }
+
+  /// Mengganti listener bila composition root mengganti scope view model.
+  @override
+  void didUpdateWidget(ExploreScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.viewModel != widget.viewModel) {
+      oldWidget.viewModel.removeListener(_onViewModelChanged);
+      if (oldWidget.ownsViewModel) oldWidget.viewModel.dispose();
+      widget.viewModel.addListener(_onViewModelChanged);
+    }
   }
 
   void _onViewModelChanged() {
@@ -103,13 +115,14 @@ class _ExploreScreenState extends State<ExploreScreen>
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
               const SizedBox(height: 28),
-              _ActionCard(
-                icon: Icons.explore_rounded,
-                title: 'Submit via arXiv ID / Link',
-                subtitle: 'Submit a specific paper for analysis',
-                onTap: () =>
-                    Navigator.of(context).pushNamed(AppRoutes.manualArxiv),
-              ),
+              if (widget.onExamplesSelected == null)
+                _ActionCard(
+                  icon: Icons.explore_rounded,
+                  title: 'Submit via arXiv ID / Link',
+                  subtitle: 'Submit a specific paper for analysis',
+                  onTap: () =>
+                      Navigator.of(context).pushNamed(AppRoutes.manualArxiv),
+                ),
               const SizedBox(height: 14),
               _ActionCard(
                 icon: Icons.category_rounded,

@@ -54,14 +54,23 @@ Future<ReaderRemoteLoadResult> loadRemoteReaderReport({
       message: 'Account session changed.',
     );
   }
-  await onArtifactLoaded?.call(result.value!);
-  return ReaderRemoteLoadResult(
-    state: ReaderRemoteLoadState.ready,
-    report: V2ReportPresentation.fromArtifact(
+  final ReaderReport report;
+  try {
+    report = V2ReportPresentation.fromArtifact(
       artifact: result.value!,
       assetBaseUri: assetBaseUri,
       assetLoader: assetLoader,
-    ),
+    );
+  } on FormatException {
+    return const ReaderRemoteLoadResult(
+      state: ReaderRemoteLoadState.failure,
+      message: 'The report content could not be read. Please try again.',
+    );
+  }
+  await onArtifactLoaded?.call(result.value!);
+  return ReaderRemoteLoadResult(
+    state: ReaderRemoteLoadState.ready,
+    report: report,
     message: 'Report loaded from Core API.',
   );
 }

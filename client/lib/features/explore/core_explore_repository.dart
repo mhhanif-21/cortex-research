@@ -3,6 +3,7 @@ import '../../core/api/core_api_client.dart';
 import '../../core/api/json_codec.dart';
 import '../../core/api/request_ids.dart';
 import 'explore_models.dart';
+import '../report_formats/report_format_reference.dart';
 
 typedef ExploreMetadataFactory =
     ApiRequestMetadata Function({String? idempotencyKey});
@@ -11,9 +12,12 @@ class CoreExploreRepository {
   CoreExploreRepository({
     required CoreApiClient client,
     required ExploreMetadataFactory metadataFactory,
+    this.exampleRoomId,
   }) : _client = client,
        _metadataFactory = metadataFactory;
 
+  final String? exampleRoomId;
+  int _searchSequence = 0;
   final CoreApiClient _client;
   final ExploreMetadataFactory _metadataFactory;
   final Map<String, String> _generationKeys = {};
@@ -92,10 +96,13 @@ class CoreExploreRepository {
     required String categoryKey,
     required int maxResults,
   }) async {
+    final sequence = ++_searchSequence;
     final meta = _metadataFactory();
     final result = await _client.send<Object?>(
       ApiCommand<Object?>(
-        path: '/v1/custom-search',
+        path: exampleRoomId == null
+            ? '/v1/custom-search'
+            : '/v1/format-studio/rooms/$exampleRoomId/example-search',
         metadata: meta,
         body: <String, Object?>{
           'category_key': categoryKey,
@@ -136,18 +143,22 @@ class CoreExploreRepository {
       totalExcluded: (data['total_excluded'] as int?) ?? 0,
       totalNoHtml: (data['total_no_html'] as int?) ?? 0,
     );
-    _holdingArea = searchResult;
-    _holdingSelection.clear();
+    if (sequence == _searchSequence) {
+      _holdingArea = searchResult;
+      _holdingSelection.clear();
+    }
     return searchResult;
   }
 
   Future<ExploreGenerateResult> generate({
     required String sessionId,
     required List<String> candidateIds,
-    required String pipelineVersion,
+    required String? pipelineVersion,
+    ResolvedFormatReference? formatReference,
   }) async {
     final ids = candidateIds.toList()..sort();
-    final requestKey = '$sessionId|$pipelineVersion|${ids.join(',')}';
+    final requestKey =
+        '$sessionId|${formatReference?.identity.key ?? pipelineVersion ?? 'default'}|${formatReference?.revision}|${ids.join(',')}';
     final key = _generationKeys.putIfAbsent(
       requestKey,
       () => newIdempotencyKey('custom-search'),
@@ -161,7 +172,10 @@ class CoreExploreRepository {
         metadata: meta,
         body: <String, Object?>{
           'selected_candidate_ids': ids,
-          'pipeline_version': pipelineVersion,
+          if (formatReference != null)
+            ...formatReference.toSubmissionFields()
+          else if (pipelineVersion != null)
+            'pipeline_version': pipelineVersion,
         },
       ),
     );

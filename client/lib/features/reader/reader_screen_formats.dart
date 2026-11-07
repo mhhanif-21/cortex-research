@@ -18,6 +18,7 @@ class ReaderFormatsSheet extends StatefulWidget {
     required this.metadataFactory,
     required this.tokens,
     required this.currentVersion,
+    this.currentFormatId,
     required this.onOpenReport,
     required this.onGenerateFormat,
     this.generateOnly = false,
@@ -29,6 +30,7 @@ class ReaderFormatsSheet extends StatefulWidget {
   final ReportRequestMetadataFactory metadataFactory;
   final ReaderThemeTokens tokens;
   final String currentVersion;
+  final String? currentFormatId;
   final ValueChanged<ReportFormatItem> onOpenReport;
   final ValueChanged<String> onGenerateFormat;
 
@@ -159,10 +161,14 @@ class _ReaderFormatsSheetState extends State<ReaderFormatsSheet> {
           ...formats.map(
             (format) => _formatRow(
               tokens: tokens,
-              key: ValueKey('reader-format-open-${format.pipelineVersion}'),
+              key: ValueKey(
+                'reader-format-open-${format.formatId ?? format.pipelineVersion}',
+              ),
               label: format.formatLabel,
               subtitle: 'Generated ${format.generatedAt.toLocal()}',
-              isCurrent: format.pipelineVersion == widget.currentVersion,
+              isCurrent: format.formatId != null
+                  ? format.formatId == widget.currentFormatId
+                  : format.pipelineVersion == widget.currentVersion,
               trailing: 'Open now',
               onTap: () {
                 Navigator.of(context).pop();

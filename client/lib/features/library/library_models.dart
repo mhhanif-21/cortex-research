@@ -64,12 +64,14 @@ class LibraryFilters {
     this.keyword = '',
     this.category,
     this.pipelineVersion,
+    this.formatId,
     this.sort = LibrarySortOrder.newest,
   });
 
   final String keyword;
   final String? category;
   final String? pipelineVersion;
+  final String? formatId;
   final LibrarySortOrder sort;
 
   bool get isActive =>
@@ -90,6 +92,7 @@ class LibraryFilters {
     keyword: keyword,
     category: category,
     pipelineVersion: pipelineVersion,
+    formatId: formatId,
     sort: sort,
   );
 
@@ -98,6 +101,7 @@ class LibraryFilters {
     keyword: keyword,
     category: category,
     pipelineVersion: pipelineVersion,
+    formatId: formatId,
     sort: sort,
   );
 }
@@ -118,10 +122,12 @@ class LibraryFormatOption {
   const LibraryFormatOption({
     required this.pipelineVersion,
     required this.label,
+    this.formatId,
   });
 
   final String pipelineVersion;
   final String label;
+  final String? formatId;
 }
 
 enum LibrarySyncState { loading, stale, synced, offline, failure, empty }

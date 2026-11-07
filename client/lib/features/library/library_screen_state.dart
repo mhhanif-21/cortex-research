@@ -312,6 +312,44 @@ class _LibraryScreenState extends State<LibraryScreen>
         ).pushNamed(AppRoutes.report(result.value!.items.single.reportId));
         return;
       }
+      if (generateOnly &&
+          widget.formatRepository != null &&
+          widget.onGenerateReferenceRequested != null) {
+        if (!result.isSuccess) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Formats could not be loaded. Try again.'),
+            ),
+          );
+          return;
+        }
+        final excluded = {
+          for (final item in result.value!.items)
+            FormatIdentity(
+              key: item.formatId ?? item.pipelineVersion,
+              isCustom: item.formatId != null,
+            ),
+        };
+        ReportFormatOption? chosen;
+        await showFormatCatalogDialog(
+          context,
+          title: 'Generate another format',
+          confirmLabel: 'Generate',
+          load: widget.formatRepository!.catalog,
+          excluded: excluded,
+          onCreate: widget.onCreateFormat,
+          onSave: (option) async {
+            chosen = option;
+          },
+        );
+        if (mounted && chosen != null) {
+          await widget.onGenerateReferenceRequested!(
+            report.paperId,
+            chosen!.reference,
+          );
+        }
+        return;
+      }
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,

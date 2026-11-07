@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cortex_research_client/core/theme/app_theme.dart';
 import 'package:cortex_research_client/core/ui/app_controls.dart';
+import 'package:cortex_research_client/features/onboarding/onboarding_welcome_models.dart';
 import 'package:cortex_research_client/features/onboarding/onboarding_welcome_screen.dart';
 import 'package:cortex_research_client/features/onboarding/welcome_progress_store.dart';
 import 'package:cortex_research_client/features/report_pipeline/report_pipeline_models.dart';
@@ -60,8 +61,8 @@ void main() {
 
     expect(repository.savedTopics, <String>['topic-0', 'topic-1']);
     expect(find.text('Step 2 of 3'), findsOneWidget);
-    for (final label in reportFormatLabels.values) {
-      expect(find.text(label), findsOneWidget);
+    for (final option in onboardingFormatOptions) {
+      expect(find.text(option.label), findsOneWidget);
     }
   });
 
@@ -134,8 +135,8 @@ void main() {
     await _advanceToFormat(tester);
 
     expect(find.text('Step 2 of 3'), findsOneWidget);
-    for (final label in reportFormatLabels.values) {
-      expect(find.text(label), findsOneWidget);
+    for (final option in onboardingFormatOptions) {
+      expect(find.text(option.label), findsOneWidget);
     }
 
     await tester.ensureVisible(

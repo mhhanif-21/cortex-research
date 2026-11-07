@@ -6,6 +6,7 @@ import '../../core/api/core_api_client.dart';
 import '../../core/api/json_codec.dart';
 import '../../core/api/request_ids.dart';
 import 'report_pipeline_models.dart';
+import '../report_formats/report_format_reference.dart';
 
 typedef ReportRequestMetadataFactory =
     ApiRequestMetadata Function({String? idempotencyKey});
@@ -72,6 +73,7 @@ class ReportLibraryQuery {
     this.pipelineVersion,
     this.sort = 'newest',
     this.groupByPaper = false,
+    this.formatId,
   });
 
   final String? keyword;
@@ -79,6 +81,7 @@ class ReportLibraryQuery {
   final String? pipelineVersion;
   final String sort;
   final bool groupByPaper;
+  final String? formatId;
 }
 
 class CoreReportPipelineApi
@@ -120,6 +123,26 @@ class CoreReportPipelineApi
         path: '/v1/reports/generate',
         metadata: metadata,
         body: body,
+      ),
+    );
+    return _decode(result, _submissionFromJson);
+  }
+
+  /// Mengajukan referensi katalog lengkap pada endpoint laporan bersama.
+  Future<ApiResult<ReportGenerationSubmission>> submitReference({
+    required String paperId,
+    required ResolvedFormatReference reference,
+    required ApiRequestMetadata metadata,
+  }) async {
+    if (!isUuidValue(paperId) ||
+        !_hasValidIdempotencyKey(metadata.idempotencyKey)) {
+      return _validationFailure();
+    }
+    final result = await _client.send<Object?>(
+      ApiCommand(
+        path: '/v1/reports/generate',
+        metadata: metadata,
+        body: {'paper_id': paperId, ...reference.toSubmissionFields()},
       ),
     );
     return _decode(result, _submissionFromJson);
@@ -191,8 +214,11 @@ class CoreReportPipelineApi
       return _validationFailure<ReportLibraryPage>();
     }
     if (query.pipelineVersion != null &&
-        !supportedPipelineVersions.contains(query.pipelineVersion)) {
+        !readablePipelineVersions.contains(query.pipelineVersion)) {
       return _validationFailure<ReportLibraryPage>();
+    }
+    if (query.formatId != null && !isUuidValue(query.formatId!)) {
+      return _validationFailure();
     }
     final queryParameters = <String, String>{'page_size': '$pageSize'};
     if (cursor != null && cursor.trim().isNotEmpty) {
@@ -201,6 +227,7 @@ class CoreReportPipelineApi
     _putText(queryParameters, 'keyword', query.keyword);
     _putText(queryParameters, 'category', query.category);
     _putText(queryParameters, 'pipeline_version', query.pipelineVersion);
+    _putText(queryParameters, 'format_id', query.formatId);
     queryParameters['sort'] = query.sort;
     if (query.groupByPaper) queryParameters['group_by_paper'] = 'true';
     final queryString = Uri(queryParameters: queryParameters).query;
@@ -274,20 +301,22 @@ ApiResult<T> _validationFailure<T>() =>
 
 ReportGenerationSubmission _submissionFromJson(Map<String, Object?> value) {
   final pipelineVersion = requireJsonString(value, 'pipeline_version');
-  if (!supportedPipelineVersions.contains(pipelineVersion)) {
+  if (!readablePipelineVersions.contains(pipelineVersion)) {
     throw const FormatException();
   }
   return ReportGenerationSubmission(
     jobId: requireJsonUuid(value, 'job_id'),
     paperId: requireJsonUuid(value, 'paper_id'),
     pipelineVersion: pipelineVersion,
+    formatId: requireJsonUuidOrNull(value, 'format_id'),
+    formatRevision: requireJsonIntOrNull(value, 'format_revision'),
     status: _status(value),
   );
 }
 
 ReportGenerationState _statusFromJson(Map<String, Object?> value) {
   final pipelineVersion = requireJsonString(value, 'pipeline_version');
-  if (!supportedPipelineVersions.contains(pipelineVersion)) {
+  if (!readablePipelineVersions.contains(pipelineVersion)) {
     throw const FormatException();
   }
   final reportId = requireJsonUuidOrNull(value, 'report_id');
@@ -313,6 +342,8 @@ ReportGenerationState _statusFromJson(Map<String, Object?> value) {
     jobId: requireJsonUuid(value, 'job_id'),
     paperId: requireJsonUuid(value, 'paper_id'),
     pipelineVersion: pipelineVersion,
+    formatId: requireJsonUuidOrNull(value, 'format_id'),
+    formatRevision: requireJsonIntOrNull(value, 'format_revision'),
     status: _status(value),
     reportId: reportId,
     failureCode: failureCode,
@@ -329,7 +360,7 @@ ReportGenerationState _statusFromJson(Map<String, Object?> value) {
 
 ReportArtifactRead _reportFromJson(Map<String, Object?> value) {
   final pipelineVersion = requireJsonString(value, 'pipeline_version');
-  if (!supportedPipelineVersions.contains(pipelineVersion)) {
+  if (!readablePipelineVersions.contains(pipelineVersion)) {
     throw const FormatException();
   }
   final hash = requireJsonNullableString(value, 'rendered_html_hash');
@@ -337,9 +368,14 @@ ReportArtifactRead _reportFromJson(Map<String, Object?> value) {
     throw const FormatException();
   }
   return ReportArtifactRead(
+    document: value['document'] == null
+        ? null
+        : requireJsonObject(value['document']),
     reportId: requireJsonUuid(value, 'report_id'),
     paperId: requireJsonUuid(value, 'paper_id'),
     pipelineVersion: pipelineVersion,
+    formatId: requireJsonUuidOrNull(value, 'format_id'),
+    formatRevision: requireJsonIntOrNull(value, 'format_revision'),
     formatLabel:
         requireJsonNullableString(value, 'format_label') ??
         reportFormatLabels[pipelineVersion],
@@ -366,12 +402,14 @@ ReportFormats _reportFormatsFromJson(Map<String, Object?> value) {
       .map((raw) {
         final item = requireJsonObject(raw);
         final pipelineVersion = requireJsonString(item, 'pipeline_version');
-        if (!supportedPipelineVersions.contains(pipelineVersion)) {
+        if (!readablePipelineVersions.contains(pipelineVersion)) {
           throw const FormatException();
         }
         return ReportFormatItem(
           reportId: requireJsonUuid(item, 'report_id'),
           pipelineVersion: pipelineVersion,
+          formatId: requireJsonUuidOrNull(item, 'format_id'),
+          formatRevision: requireJsonIntOrNull(item, 'format_revision'),
           formatLabel: requireJsonString(item, 'format_label'),
           generatedAt: requireJsonDateTimeUtc(item, 'generated_at'),
         );
@@ -398,11 +436,12 @@ ReportFacets _reportFacetsFromJson(Map<String, Object?> value) {
       .map((raw) {
         final item = requireJsonObject(raw);
         final version = requireJsonString(item, 'pipeline_version');
-        if (!supportedPipelineVersions.contains(version)) {
+        if (!readablePipelineVersions.contains(version)) {
           throw const FormatException();
         }
         return ReportFacetFormat(
           pipelineVersion: version,
+          formatId: requireJsonUuidOrNull(item, 'format_id'),
           formatLabel: requireJsonString(item, 'format_label'),
         );
       })

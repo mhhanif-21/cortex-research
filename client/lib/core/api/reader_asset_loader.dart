@@ -15,6 +15,7 @@ class ReaderAssetLoader {
     required this.baseUri,
     required this.session,
     this.storageUri,
+    this.studioRoomId,
     http.Client? client,
     this.maxBytes = 8 * 1024 * 1024,
     this.timeout = const Duration(seconds: 30),
@@ -22,6 +23,7 @@ class ReaderAssetLoader {
        _generation = session.accountGeneration;
   final Uri baseUri;
   final Uri? storageUri;
+  final String? studioRoomId;
   final SupabaseAuthSessionManager session;
   final http.Client _client;
   final int _generation;
@@ -37,7 +39,9 @@ class ReaderAssetLoader {
       !uri.hasQuery &&
       !uri.hasFragment &&
       RegExp(
-        '^/v1/reports/$uuidPattern/assets/$uuidPattern\$',
+        studioRoomId == null
+            ? '^/v1/reports/$uuidPattern/assets/$uuidPattern\$'
+            : '^/v1/format-studio/rooms/${RegExp.escape(studioRoomId!)}/assets/$uuidPattern\$',
       ).hasMatch(uri.path);
 
   /// Membatasi tujuan signed URL ke endpoint object Storage proyek yang sama.

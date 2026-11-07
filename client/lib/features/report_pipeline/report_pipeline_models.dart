@@ -15,7 +15,13 @@ const supportedPipelineVersions = <String>{
   criticalReviewV1,
 };
 
+const readablePipelineVersions = <String>{
+  ...supportedPipelineVersions,
+  'custom_format_v1',
+};
+
 const reportFormatLabels = <String, String>{
+  'custom_format_v1': 'Custom format',
   htmlSinglePaperV2: 'Source Readthrough',
   proseSummaryV1: 'Prose Summary',
   aspectMatrixV1: 'Aspect Matrix',
@@ -30,12 +36,16 @@ class ReportGenerationSubmission {
     required this.jobId,
     required this.paperId,
     required this.pipelineVersion,
+    this.formatId,
+    this.formatRevision,
     required this.status,
   });
 
   final String jobId;
   final String paperId;
   final String pipelineVersion;
+  final String? formatId;
+  final int? formatRevision;
   final ReportGenerationStatus status;
 }
 
@@ -44,6 +54,8 @@ class ReportGenerationState {
     required this.jobId,
     required this.paperId,
     required this.pipelineVersion,
+    this.formatId,
+    this.formatRevision,
     required this.status,
     this.updatedAt,
     this.reportId,
@@ -60,6 +72,8 @@ class ReportGenerationState {
   final String jobId;
   final String paperId;
   final String pipelineVersion;
+  final String? formatId;
+  final int? formatRevision;
   final ReportGenerationStatus status;
 
   /// Waktu pembaruan dari Core; null selama state hanya proyeksi klien.
@@ -84,8 +98,11 @@ class ReportArtifactRead {
     required this.reportId,
     required this.paperId,
     required this.pipelineVersion,
+    this.formatId,
+    this.formatRevision,
     required this.markdownContent,
     this.formatLabel,
+    this.document,
     this.htmlContent,
     this.renderedHtmlHash,
     this.signal = const <String, Object?>{},
@@ -96,8 +113,11 @@ class ReportArtifactRead {
   final String reportId;
   final String paperId;
   final String pipelineVersion;
+  final String? formatId;
+  final int? formatRevision;
   final String markdownContent;
   final String? formatLabel;
+  final Map<String, Object?>? document;
   final String? htmlContent;
   final String? renderedHtmlHash;
   final Map<String, Object?> signal;
@@ -109,12 +129,16 @@ class ReportFormatItem {
   const ReportFormatItem({
     required this.reportId,
     required this.pipelineVersion,
+    this.formatId,
+    this.formatRevision,
     required this.formatLabel,
     required this.generatedAt,
   });
 
   final String reportId;
   final String pipelineVersion;
+  final String? formatId;
+  final int? formatRevision;
   final String formatLabel;
   final DateTime generatedAt;
 }
@@ -178,9 +202,11 @@ class ReportFacets {
 class ReportFacetFormat {
   const ReportFacetFormat({
     required this.pipelineVersion,
+    this.formatId,
     required this.formatLabel,
   });
 
   final String pipelineVersion;
+  final String? formatId;
   final String formatLabel;
 }

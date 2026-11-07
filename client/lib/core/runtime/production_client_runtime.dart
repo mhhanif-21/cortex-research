@@ -34,6 +34,7 @@ import '../../features/settings/core_settings_repository.dart';
 import '../../features/settings/core_settings_workflow_repository.dart';
 import '../../features/today/core_today_repository.dart';
 import '../../features/explore/core_explore_repository.dart';
+import '../../features/format_studio/studio_repository.dart';
 
 /// Menyusun ulang repositori stateful saat batas akun berubah.
 class ProductionClientRuntime extends ChangeNotifier {
@@ -86,6 +87,7 @@ class ProductionClientRuntime extends ChangeNotifier {
   final ClientRuntimeConfig config;
   final SupabaseAuthSessionManager auth;
   final CoreApiClient _client;
+  late CoreApiClient _accountClient;
   final ReaderCacheStore _cacheStore;
   String? _accountId;
   ReaderAssetLoader? _assetLoader;
@@ -102,6 +104,7 @@ class ProductionClientRuntime extends ChangeNotifier {
   late NotificationRepository notificationRepository;
   late ReaderPreferencesRepository readerPreferencesRepository;
   late CoreExploreRepository exploreRepository;
+  late StudioRepository studioRepository;
 
   bool get isSignedIn => auth.isSignedIn;
 
@@ -138,12 +141,17 @@ class ProductionClientRuntime extends ChangeNotifier {
       session: auth,
       accountGeneration: generation,
     );
+    _accountClient = client;
     final invalidator = ReportCacheInvalidator(
       store: _cacheStore,
       accountId: _accountId,
       isActive: () => generation == auth.accountGeneration,
     );
     reportPipelineApi = CoreReportPipelineApi(client: client);
+    studioRepository = StudioRepository(
+      client: client,
+      metadataFactory: metadata,
+    );
     todayRepository = CoreTodayRepository(
       client: client,
       metadataFactory: metadata,
@@ -192,6 +200,33 @@ class ProductionClientRuntime extends ChangeNotifier {
     exploreRepository = CoreExploreRepository(
       client: client,
       metadataFactory: metadata,
+    );
+  }
+
+  /// Membuat sesi Explore khusus room tanpa mengubah holding area riset.
+  CoreExploreRepository exampleExploreRepository(String roomId) {
+    if (!isUuidValue(roomId)) {
+      throw const FormatException('Invalid Studio room');
+    }
+    return CoreExploreRepository(
+      client: _accountClient,
+      metadataFactory: metadata,
+      exampleRoomId: roomId,
+    );
+  }
+
+  /// Membatasi pemuatan aset preview pada satu room dan generasi akun aktif.
+  ReaderAssetLoader? studioAssetLoader(String roomId) {
+    if (!isUuidValue(roomId)) {
+      throw const FormatException('Invalid Studio room');
+    }
+    final baseUri = config.coreApiUri;
+    if (baseUri == null) return null;
+    return ReaderAssetLoader(
+      baseUri: baseUri,
+      session: auth,
+      storageUri: config.supabaseUri,
+      studioRoomId: roomId,
     );
   }
 

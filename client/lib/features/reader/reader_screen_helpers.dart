@@ -67,7 +67,9 @@ extension _ReaderScreenHelpers on _ReaderScreenState {
   Uri? _assetUri(ReaderReport report, String? assetPath) {
     if (assetPath == null ||
         !RegExp(
-          '^/v1/reports/${RegExp.escape(report.id)}/assets/$uuidPattern\$',
+          report.previewRoomId == null
+              ? '^/v1/reports/${RegExp.escape(report.id)}/assets/$uuidPattern\$'
+              : '^/v1/format-studio/rooms/${RegExp.escape(report.previewRoomId!)}/assets/$uuidPattern\$',
         ).hasMatch(assetPath) ||
         assetPath.contains('..') ||
         assetPath.contains('\\')) {

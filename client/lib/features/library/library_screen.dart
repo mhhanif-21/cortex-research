@@ -19,6 +19,9 @@ import '../report_pipeline/report_pipeline_api.dart';
 import 'library_models.dart';
 import 'library_view_model.dart';
 import 'report_format_picker.dart';
+import '../format_studio/studio_repository.dart';
+import '../report_formats/report_format_reference.dart';
+import '../report_formats/format_catalog_dialog.dart';
 
 part 'library_screen_state.dart';
 part 'library_screen_filter_mixin.dart';
@@ -34,9 +37,16 @@ class LibraryScreen extends StatefulWidget {
     this.reportFormatsApi,
     this.reportMetadataFactory,
     this.onGenerateFormatRequested,
+    this.formatRepository,
+    this.onGenerateReferenceRequested,
+    this.onCreateFormat,
   });
 
   final LibraryViewModel viewModel;
+  final StudioRepository? formatRepository;
+  final Future<void> Function(String, ResolvedFormatReference)?
+  onGenerateReferenceRequested;
+  final Future<void> Function()? onCreateFormat;
   final VoidCallback? onExploreRequested;
   final VoidCallback? onNotificationsRequested;
   final ReportFormatsApi? reportFormatsApi;

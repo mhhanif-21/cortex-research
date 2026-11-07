@@ -12,10 +12,12 @@ class SettingsReportsSection extends StatelessWidget {
     super.key,
     required this.defaultFormatLabel,
     required this.onChooseFormat,
+    this.onMyFormats,
   });
 
   final String defaultFormatLabel;
   final VoidCallback? onChooseFormat;
+  final VoidCallback? onMyFormats;
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +28,13 @@ class SettingsReportsSection extends StatelessWidget {
         SettingsSurface(
           child: Column(
             children: [
+              if (onMyFormats != null)
+                SettingsRow(
+                  title: 'My formats',
+                  icon: Icons.dashboard_customize_outlined,
+                  value: 'Create and manage',
+                  onTap: onMyFormats,
+                ),
               SettingsRow(
                 key: const ValueKey('settings-default-format'),
                 title: 'Default format',

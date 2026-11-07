@@ -15,6 +15,8 @@ class CoreTodayWorkflowScreen extends StatefulWidget {
     this.onExploreRequested,
     this.onNotificationsRequested,
     this.confirmBeforeGenerate = false,
+    this.formatRepository,
+    this.onCreateFormat,
   });
 
   final CoreWorkflowRepository repository;
@@ -24,6 +26,8 @@ class CoreTodayWorkflowScreen extends StatefulWidget {
   final VoidCallback? onExploreRequested;
   final VoidCallback? onNotificationsRequested;
   final bool confirmBeforeGenerate;
+  final StudioRepository? formatRepository;
+  final Future<void> Function()? onCreateFormat;
 
   @override
   State<CoreTodayWorkflowScreen> createState() =>
@@ -41,6 +45,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen>
   bool _initializedArgs = false;
   final Set<String> _selectedPaperIds = <String>{};
   bool _generating = false;
+  ReportFormatOption? _selectedFormat;
   bool _selectionMode = false;
   String _actionMessage = '';
   Timer? _selectionDeadline;
@@ -164,6 +169,7 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen>
     final result = await widget.repository.generateDailyReports(
       localDate: snapshot.localDate,
       paperIds: _selectedPaperIds.toList(growable: false),
+      formatReference: _selectedFormat?.reference,
     );
     if (!mounted) return;
     if (result.isReady) {
@@ -208,6 +214,20 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen>
     body: _loading ? const _TodaySkeletonBody() : _buildLoadedBody(context),
   );
 
+  /// Memilih format eksplisit tanpa mengubah default akun atau pilihan paper.
+  Future<void> _chooseDailyFormat() async {
+    if (_generating || widget.formatRepository == null) return;
+    await showFormatCatalogDialog(
+      context,
+      load: widget.formatRepository!.catalog,
+      current: _selectedFormat?.reference.identity,
+      onCreate: widget.onCreateFormat,
+      onSave: (option) async {
+        if (mounted) setState(() => _selectedFormat = option);
+      },
+    );
+  }
+
   Widget _buildLoadedBody(BuildContext context) {
     final showSelectionBar =
         (_selectionMode && _result.value?.canSelect == true) ||
@@ -234,6 +254,28 @@ class _CoreTodayWorkflowScreenState extends State<CoreTodayWorkflowScreen>
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               children: <Widget>[
+                if (_selectionMode && widget.formatRepository != null)
+                  Card(
+                    child: Column(
+                      children: [
+                        ListTile(
+                          title: const Text('Report format'),
+                          subtitle: Text(
+                            _selectedFormat?.name ?? 'Account default',
+                          ),
+                          trailing: const Icon(Icons.expand_more),
+                          onTap: _generating ? null : _chooseDailyFormat,
+                        ),
+                        if (_selectedFormat != null)
+                          TextButton(
+                            onPressed: _generating
+                                ? null
+                                : () => setState(() => _selectedFormat = null),
+                            child: const Text('Use account default'),
+                          ),
+                      ],
+                    ),
+                  ),
                 if (!_selectionMode) ...[
                   TodayDashboardPanel(
                     result: _summary,

@@ -45,6 +45,19 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
     if (path.startsWith('/reports/')) {
       final reportId = path.substring('/reports/'.length);
       return ReaderScreen(
+        externalLinkOpener: _readerLinks(context),
+        formatRepository: widget.productionRuntime?.studioRepository,
+        onGenerateReferenceRequested: widget.productionRuntime == null
+            ? null
+            : (paperId, reference) => _generateReference(
+                context,
+                widget.productionRuntime!,
+                paperId,
+                reference,
+              ),
+        onCreateFormat: () async {
+          await Navigator.of(context).pushNamed(AppRoutes.createFormat);
+        },
         viewModel: ReaderViewModel(
           repository: _readerRepository(),
           reportId: reportId,
@@ -59,6 +72,16 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
     final runtime = widget.productionRuntime;
     if (runtime == null) {
       return _configurationUnavailable();
+    }
+    if (path == AppRoutes.formats) return _buildFormatManager(context, runtime);
+    if (path == AppRoutes.createFormat) {
+      return _buildStudioRoom(context, runtime, null);
+    }
+    if (path.startsWith('/format-studio/rooms/')) {
+      final parts = Uri.parse(path).pathSegments;
+      return parts.length == 5
+          ? _buildStudioPreview(context, runtime, parts[2], parts[4], arguments)
+          : _buildStudioRoom(context, runtime, parts[2]);
     }
     if (decision.path == AppRoutes.welcome) {
       final accountId = runtime.auth.userId;
@@ -179,6 +202,10 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
           routeValue.length - '/select'.length,
         );
         return DailyListSelectionScreen(
+          formatRepository: runtime.studioRepository,
+          onCreateFormat: () async {
+            await Navigator.of(context).pushNamed(AppRoutes.createFormat);
+          },
           repository: runtime.workflowRepository,
           onTriageRequested: (paperId) =>
               Navigator.of(context).pushNamed(AppRoutes.triage(paperId)),
@@ -203,6 +230,10 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
     }
     if (path == AppRoutes.manualArxiv) {
       return ManualArxivScreen(
+        formatRepository: runtime.studioRepository,
+        onCreateFormat: () async {
+          await Navigator.of(context).pushNamed(AppRoutes.createFormat);
+        },
         repository: runtime.workflowRepository,
         settingsRepository: runtime.settingsWorkflowRepository,
       );
@@ -228,7 +259,15 @@ extension _RouteSurfaceBuilder on _CortexResearchAppState {
     if (path == AppRoutes.explore) {
       return ExploreScreen(
         openCategoriesDirectly: true,
-        viewModel: ExploreViewModel(repository: runtime.exploreRepository),
+        ownsViewModel: true,
+        formatRepository: runtime.studioRepository,
+        onCreateFormat: () async {
+          await Navigator.of(context).pushNamed(AppRoutes.createFormat);
+        },
+        viewModel: ExploreViewModel(
+          repository: runtime.exploreRepository,
+          useAccountDefault: true,
+        ),
       );
     }
     return Scaffold(

@@ -38,6 +38,16 @@ import 'features/onboarding/profile_recovery_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/onboarding/onboarding_welcome_screen.dart';
 import 'features/onboarding/welcome_progress_store.dart';
+import 'features/format_studio/format_manager_screen.dart';
+import 'features/format_studio/format_detail_screen.dart';
+import 'features/format_studio/studio_room_screen.dart';
+import 'features/format_studio/studio_preview_screen.dart';
+import 'features/format_studio/studio_review_screen.dart';
+import 'features/explore/explore_models.dart';
+import 'features/core_workflows/core_workflow_repository.dart';
+import 'core/ui/app_overlays.dart';
+import 'core/api/request_ids.dart';
+import 'features/report_formats/report_format_reference.dart';
 import 'features/explore/explore_screen.dart';
 import 'features/explore/explore_view_model.dart';
 import 'features/pending/pending_screen.dart';
@@ -45,6 +55,7 @@ import 'features/pending/pending_view_model.dart';
 import 'features/reader/reader_models.dart';
 import 'features/reader/reader_preferences.dart';
 import 'features/reader/reader_screen.dart';
+import 'features/reader/reader_external_links.dart';
 import 'features/reader/reader_view_model.dart';
 import 'features/reader/v2_report_reader_repository.dart';
 import 'features/report_pipeline/report_generation_screen.dart';
@@ -63,6 +74,7 @@ import 'core/widgets/primary_navigation_shell.dart';
 import 'core/widgets/status_view.dart';
 
 part 'app_route_surface.dart';
+part 'app_format_studio.dart';
 part 'app_session_binding.dart';
 part 'app_appearance_binding.dart';
 
@@ -407,6 +419,12 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         onNotificationsRequested: () => unawaited(_openNotifications(context)),
       ),
       LibraryScreen(
+        formatRepository: runtime.studioRepository,
+        onGenerateReferenceRequested: (paperId, reference) =>
+            _generateReference(context, runtime, paperId, reference),
+        onCreateFormat: () async {
+          await Navigator.of(context).pushNamed(AppRoutes.createFormat);
+        },
         viewModel: LibraryViewModel(repository: runtime.libraryRepository),
         reportFormatsApi: _reportFormatsApi,
         reportMetadataFactory: _reportRequestMetadataFactory,
@@ -416,6 +434,11 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
         onNotificationsRequested: () => unawaited(_openNotifications(context)),
       ),
       CoreSettingsWorkflowScreen(
+        onMyFormats: () => Navigator.of(context).pushNamed(AppRoutes.formats),
+        formatRepository: runtime.studioRepository,
+        onCreateFormat: () async {
+          await Navigator.of(context).pushNamed(AppRoutes.createFormat);
+        },
         repository: runtime.settingsWorkflowRepository,
         loadAccountEmail: runtime.auth.loadAccountEmail,
         onHelp: () => Navigator.of(context).pushNamed(AppRoutes.help),
@@ -431,6 +454,9 @@ class _CortexResearchAppState extends State<CortexResearchApp> {
   }
 
   ReportGenerationState? _initialJob(String paperId, Object? arguments) {
+    if (arguments is ReportGenerationState && arguments.paperId == paperId) {
+      return arguments;
+    }
     final jobId = arguments is String && arguments.trim().isNotEmpty
         ? arguments.trim()
         : null;

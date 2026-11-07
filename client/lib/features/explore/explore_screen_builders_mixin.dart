@@ -165,29 +165,51 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              _SectionLabel('Report format'),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                key: const ValueKey('explore-format-dropdown'),
-                isExpanded: true,
-                decoration: const InputDecoration(),
-                initialValue: widget.viewModel.selectedPipelineVersion,
-                dropdownColor: colors.surfaceContainer,
-                style: Theme.of(context).textTheme.bodyMedium,
-                items: supportedPipelineVersions
-                    .map(
-                      (version) => DropdownMenuItem<String>(
-                        value: version,
-                        child: Text(reportFormatLabels[version] ?? version),
-                      ),
-                    )
-                    .toList(growable: false),
-                onChanged: (value) {
-                  if (value != null) {
-                    widget.viewModel.selectPipelineVersion(value);
-                  }
-                },
-              ),
+              if (widget.onExamplesSelected == null) ...[
+                _SectionLabel('Report format'),
+                const SizedBox(height: 6),
+                if (widget.formatRepository != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      widget.viewModel.selectedFormat?.name ??
+                          'Account default',
+                    ),
+                    trailing: const Icon(Icons.expand_more),
+                    onTap: () => showFormatCatalogDialog(
+                      context,
+                      load: widget.formatRepository!.catalog,
+                      current:
+                          widget.viewModel.selectedFormat?.reference.identity,
+                      onCreate: widget.onCreateFormat,
+                      onSave: (option) async {
+                        widget.viewModel.selectReportFormat(option);
+                      },
+                    ),
+                  ),
+                if (widget.formatRepository == null)
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('explore-format-dropdown'),
+                    isExpanded: true,
+                    decoration: const InputDecoration(),
+                    initialValue: widget.viewModel.selectedPipelineVersion,
+                    dropdownColor: colors.surfaceContainer,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                    items: supportedPipelineVersions
+                        .map(
+                          (version) => DropdownMenuItem<String>(
+                            value: version,
+                            child: Text(reportFormatLabels[version] ?? version),
+                          ),
+                        )
+                        .toList(growable: false),
+                    onChanged: (value) {
+                      if (value != null) {
+                        widget.viewModel.selectPipelineVersion(value);
+                      }
+                    },
+                  ),
+              ],
               const SizedBox(height: 10),
               Row(
                 children: <Widget>[
@@ -199,7 +221,21 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                   Expanded(
                     child: FilledButton(
                       onPressed: selectedCount > 0
-                          ? widget.viewModel.generateSelected
+                          ? () {
+                              final select = widget.onExamplesSelected;
+                              if (select != null) {
+                                select(
+                                  result.candidates
+                                      .where(
+                                        (paper) => widget.viewModel.selectedIds
+                                            .contains(paper.candidateId),
+                                      )
+                                      .toList(),
+                                );
+                              } else {
+                                widget.viewModel.generateSelected();
+                              }
+                            }
                           : null,
                       style: FilledButton.styleFrom(
                         backgroundColor: colors.primary,
@@ -207,7 +243,11 @@ mixin _ExploreStateBuilders on State<ExploreScreen> {
                         disabledBackgroundColor: colors.surfaceContainer,
                         disabledForegroundColor: colors.onSurfaceVariant,
                       ),
-                      child: Text('Create Report ($selectedCount papers)'),
+                      child: Text(
+                        widget.onExamplesSelected == null
+                            ? 'Create Report ($selectedCount papers)'
+                            : 'Add examples ($selectedCount)',
+                      ),
                     ),
                   ),
                 ],

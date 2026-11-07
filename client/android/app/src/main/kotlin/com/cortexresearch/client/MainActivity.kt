@@ -20,6 +20,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         StartupAppearance(this).configure(flutterEngine)
+        ReaderExternalLinks(this).configure(flutterEngine)
         linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "com.cortexresearch.client/auth_links").also { channel ->
             channel.setMethodCallHandler { call, result ->

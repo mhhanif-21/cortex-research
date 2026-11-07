@@ -18,6 +18,9 @@ import '../../core/api/reader_asset_loader.dart';
 import 'reader_preferences.dart';
 import 'reader_screen_formats.dart';
 import 'reader_view_model.dart';
+import '../format_studio/studio_repository.dart';
+import '../report_formats/report_format_reference.dart';
+import '../report_formats/format_catalog_dialog.dart';
 import 'safe_markdown.dart';
 import 'reader_inline_content.dart';
 
@@ -53,11 +56,20 @@ class ReaderScreen extends StatefulWidget {
     required this.viewModel,
     this.externalLinkOpener = const NoopExternalLinkOpener(),
     this.reportFormatsApi,
+    this.previewMode = false,
+    this.formatRepository,
+    this.onGenerateReferenceRequested,
+    this.onCreateFormat,
     this.reportMetadataFactory,
     this.onGenerateFormatRequested,
   });
 
   final ReaderViewModel viewModel;
+  final bool previewMode;
+  final StudioRepository? formatRepository;
+  final Future<void> Function(String, ResolvedFormatReference)?
+  onGenerateReferenceRequested;
+  final Future<void> Function()? onCreateFormat;
   final ExternalLinkOpener externalLinkOpener;
   final ReportFormatsApi? reportFormatsApi;
   final ReportRequestMetadataFactory? reportMetadataFactory;
@@ -119,6 +131,45 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (api == null || metadataFactory == null || report.paperId.isEmpty) {
       return;
     }
+    if (generateOnly &&
+        widget.formatRepository != null &&
+        widget.onGenerateReferenceRequested != null) {
+      final formats = await api.listFormatsForPaper(
+        paperId: report.paperId,
+        metadata: metadataFactory(),
+      );
+      if (!mounted) return;
+      if (!formats.isSuccess) {
+        _showToast('Formats could not be loaded.');
+        return;
+      }
+      final excluded = {
+        for (final item in formats.value!.items)
+          FormatIdentity(
+            key: item.formatId ?? item.pipelineVersion,
+            isCustom: item.formatId != null,
+          ),
+      };
+      ReportFormatOption? chosen;
+      await showFormatCatalogDialog(
+        context,
+        title: 'Generate another format',
+        confirmLabel: 'Generate',
+        load: widget.formatRepository!.catalog,
+        excluded: excluded,
+        onCreate: widget.onCreateFormat,
+        onSave: (option) async {
+          chosen = option;
+        },
+      );
+      if (mounted && chosen != null) {
+        await widget.onGenerateReferenceRequested!(
+          report.paperId,
+          chosen!.reference,
+        );
+      }
+      return;
+    }
     final tokens = ReaderThemeTokens.forTheme(
       ReaderPreferences.normalizeTheme(viewModel.state.theme),
     );
@@ -136,6 +187,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         metadataFactory: metadataFactory,
         tokens: tokens,
         currentVersion: report.pipelineVersion,
+        currentFormatId: report.formatId,
         onOpenReport: (format) => Navigator.of(
           this.context,
         ).pushNamed(AppRoutes.report(format.reportId)),
@@ -363,9 +415,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     SliverToBoxAdapter(
                       child: _buildSourceActions(context, report, tokens),
                     ),
-                  SliverToBoxAdapter(
-                    child: _buildRatingSection(context, report, tokens),
-                  ),
+                  if (!widget.previewMode)
+                    SliverToBoxAdapter(
+                      child: _buildRatingSection(context, report, tokens),
+                    ),
                   const SliverToBoxAdapter(child: SizedBox(height: 120)),
                 ],
               ),

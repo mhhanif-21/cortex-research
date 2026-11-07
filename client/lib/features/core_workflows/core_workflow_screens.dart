@@ -25,10 +25,14 @@ import '../today/today_dashboard_panel.dart';
 import '../notifications/notification_deeplink.dart';
 import '../notifications/notification_models.dart';
 import '../report_pipeline/report_pipeline_models.dart';
+import '../format_studio/studio_repository.dart';
+import '../report_formats/report_format_reference.dart';
+import '../report_formats/format_catalog_dialog.dart';
 import '../settings/core_settings_workflow_repository.dart';
 import 'core_workflow_repository.dart';
 
 part 'core_workflow_screens_manual_arxiv.dart';
+part 'manual_arxiv_format_selection.dart';
 part 'core_workflow_screens_manual_arxiv_sheets.dart';
 part 'add_paper_state.dart';
 part 'add_paper_widgets.dart';

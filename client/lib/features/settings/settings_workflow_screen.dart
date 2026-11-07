@@ -16,6 +16,9 @@ import 'settings_research_section.dart';
 import 'settings_workflow_models.dart';
 import 'category_selection_screen.dart';
 import 'default_format_dialog.dart';
+import '../format_studio/studio_repository.dart';
+import '../report_formats/format_catalog_dialog.dart';
+import '../report_formats/report_format_reference.dart';
 import '../report_pipeline/report_pipeline_models.dart';
 
 class CoreSettingsWorkflowScreen extends StatefulWidget {
@@ -30,6 +33,9 @@ class CoreSettingsWorkflowScreen extends StatefulWidget {
     this.loadAccountEmail,
     this.onHelp,
     this.onAbout,
+    this.onMyFormats,
+    this.formatRepository,
+    this.onCreateFormat,
   });
 
   final CoreSettingsWorkflowRepository repository;
@@ -41,6 +47,9 @@ class CoreSettingsWorkflowScreen extends StatefulWidget {
   final Future<String?> Function()? loadAccountEmail;
   final VoidCallback? onHelp;
   final VoidCallback? onAbout;
+  final VoidCallback? onMyFormats;
+  final StudioRepository? formatRepository;
+  final Future<void> Function()? onCreateFormat;
 
   @override
   State<CoreSettingsWorkflowScreen> createState() =>
@@ -54,6 +63,7 @@ class _CoreSettingsWorkflowScreenState
   TimeOfDay? _dailyTime;
   final Set<String> _selectedKeys = <String>{};
   String? _email;
+  String? _customDefaultName;
   bool _loading = true;
   bool _saving = false;
 
@@ -86,6 +96,7 @@ class _CoreSettingsWorkflowScreenState
           ..addAll(_activeSubcategoryKeys(data));
         _loading = false;
       });
+      _resolveDefaultName(data);
     } on SettingsWorkflowFailure catch (failure) {
       if (mounted) {
         setState(() {
@@ -211,23 +222,69 @@ class _CoreSettingsWorkflowScreenState
     }
   }
 
-  /// Menyimpan format melalui endpoint existing tanpa menyentuh jadwal atau kategori.
+  /// Menampilkan nama default custom dari katalog tanpa memblokir Settings.
+  Future<void> _resolveDefaultName(SettingsWorkflowData data) async {
+    final id = data.settings.defaultCustomFormatId;
+    final catalog = widget.formatRepository;
+    if (id == null || catalog == null) return;
+    final result = await catalog.catalog();
+    if (!mounted || _data?.settings.defaultCustomFormatId != id) return;
+    for (final option in result.value ?? const <ReportFormatOption>[]) {
+      if (option.reference.identity.key == id) {
+        setState(() => _customDefaultName = option.name);
+      }
+    }
+  }
+
+  /// Menyimpan format tanpa mengubah jadwal atau kategori akun.
   Future<void> _chooseDefaultFormat() async {
     final data = _data;
     if (data == null || _saving) return;
-    final saved = await showDefaultFormatDialog(
-      context,
-      current: data.settings.defaultPipelineVersion,
-      onSave: (version) => widget.repository.saveDefaultFormat(
-        settings: data.settings,
-        pipelineVersion: version,
-      ),
-    );
+    final catalog = widget.formatRepository;
+    bool? saved;
+    if (catalog != null) {
+      final custom = data.settings.defaultCustomFormatId;
+      saved = await showFormatCatalogDialog(
+        context,
+        title: 'Default report format',
+        confirmLabel: 'Save',
+        current: FormatIdentity(
+          key: custom ?? data.settings.defaultPipelineVersion,
+          isCustom: custom != null,
+        ),
+        load: catalog.catalog,
+        onCreate: widget.onCreateFormat,
+        onSave: (option) => widget.repository.saveCustomDefault(
+          settings: data.settings,
+          formatId: option.reference.identity.isCustom
+              ? option.reference.identity.key
+              : null,
+          builtinVersion: option.reference.identity.isCustom
+              ? data.settings.defaultPipelineVersion
+              : option.reference.identity.key,
+        ),
+      );
+    } else {
+      saved = await showDefaultFormatDialog(
+        context,
+        current: data.settings.defaultPipelineVersion,
+        onSave: (version) => widget.repository.saveDefaultFormat(
+          settings: data.settings,
+          pipelineVersion: version,
+        ),
+      );
+    }
     if (!mounted || saved != true) return;
     _showSaved();
     try {
       final fresh = await widget.repository.load();
-      if (mounted) setState(() => _data = fresh);
+      if (mounted) {
+        setState(() {
+          _data = fresh;
+          _customDefaultName = null;
+        });
+        _resolveDefaultName(fresh);
+      }
     } on SettingsWorkflowFailure catch (failure) {
       if (mounted) setState(() => _failure = failure);
     }
@@ -320,10 +377,14 @@ class _CoreSettingsWorkflowScreenState
             ),
             SettingsGroup(
               child: SettingsReportsSection(
-                defaultFormatLabel:
-                    reportFormatLabels[data.settings.defaultPipelineVersion] ??
-                    data.settings.defaultPipelineVersion,
+                defaultFormatLabel: data.settings.defaultCustomFormatId != null
+                    ? _customDefaultName ?? 'Custom format'
+                    : reportFormatLabels[data
+                              .settings
+                              .defaultPipelineVersion] ??
+                          data.settings.defaultPipelineVersion,
                 onChooseFormat: _saving ? null : _chooseDefaultFormat,
+                onMyFormats: widget.onMyFormats,
               ),
             ),
             SettingsGroup(child: _appearanceSection(context)),

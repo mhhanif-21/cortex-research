@@ -11,7 +11,7 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
     final formats = viewModel.formats;
 
     String? category = current.category;
-    String? pipelineVersion = current.pipelineVersion;
+    String? pipelineVersion = current.formatId ?? current.pipelineVersion;
     var sort = current.sort;
 
     final applied = await showAppSheet<LibraryFilters>(
@@ -43,14 +43,32 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
               key: const ValueKey('library-apply-filters'),
               label: 'Apply filters',
               expand: true,
-              onPressed: () => Navigator.of(sheetContext).pop(
-                LibraryFilters(
-                  keyword: current.keyword,
-                  category: category,
-                  pipelineVersion: pipelineVersion,
-                  sort: sort,
-                ),
-              ),
+              onPressed: () {
+                LibraryFormatOption? selected;
+                for (final option in formats) {
+                  if ((option.formatId ?? option.pipelineVersion) ==
+                      pipelineVersion) {
+                    selected = option;
+                  }
+                }
+                final retain =
+                    pipelineVersion != null &&
+                    pipelineVersion ==
+                        (current.formatId ?? current.pipelineVersion);
+                Navigator.of(sheetContext).pop(
+                  LibraryFilters(
+                    keyword: current.keyword,
+                    category: category,
+                    pipelineVersion:
+                        selected?.pipelineVersion ??
+                        (retain ? current.pipelineVersion : null),
+                    formatId:
+                        selected?.formatId ??
+                        (retain ? current.formatId : null),
+                    sort: sort,
+                  ),
+                );
+              },
             ),
             TextButton(
               onPressed: () => Navigator.of(sheetContext).pop(),
@@ -109,7 +127,8 @@ mixin _LibraryFilterStateMixin on State<LibraryScreen> {
   ) => _choices<String?>(
     [
       (null, 'All formats'),
-      for (final value in values) (value.pipelineVersion, value.label),
+      for (final value in values)
+        (value.formatId ?? value.pipelineVersion, value.label),
     ],
     selected,
     onChanged,

@@ -214,7 +214,18 @@ void main() {
         find.byKey(const ValueKey('today-daily-offers-summary')),
         findsOneWidget,
       );
-      expect(find.text('1 papers'), findsOneWidget);
+      final summary = find.byKey(const ValueKey('today-daily-offers-summary'));
+      expect(
+        find.descendant(of: summary, matching: find.text('1')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: summary,
+          matching: find.text('paper offered today'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     } finally {
       semantics.dispose();

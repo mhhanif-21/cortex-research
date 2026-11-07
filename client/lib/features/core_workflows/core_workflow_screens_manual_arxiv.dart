@@ -10,9 +10,15 @@ class ManualArxivScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.settingsRepository,
+    this.onExampleSelected,
+    this.formatRepository,
+    this.onCreateFormat,
   });
 
   final CoreWorkflowRepository repository;
+  final StudioRepository? formatRepository;
+  final Future<void> Function()? onCreateFormat;
+  final ValueChanged<ManualArxivPreview>? onExampleSelected;
 
   /// Sumber format default dari pengaturan server; opsional agar kompatibel.
   final CoreSettingsWorkflowRepository? settingsRepository;
@@ -27,13 +33,15 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
   ManualArxivPreview? _preview;
   AddPaperSubmission? _submission;
   String _pipelineVersion = htmlSinglePaperV2;
+  ReportFormatOption? _selectedFormat;
+  String _defaultFormatName = 'Default format';
   String _message = '';
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _loadDefaultFormat();
+    if (widget.onExampleSelected == null) _loadDefaultFormat();
   }
 
   @override
@@ -49,6 +57,19 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
     try {
       final data = await repository.load();
       if (!mounted || _stage != AddPaperStage.idle) return;
+      final catalog = widget.formatRepository;
+      if (catalog != null) {
+        final formats = await catalog.catalog();
+        if (!mounted) return;
+        final key =
+            data.settings.defaultCustomFormatId ??
+            data.settings.defaultPipelineVersion;
+        for (final format in formats.value ?? const <ReportFormatOption>[]) {
+          if (format.reference.identity.key == key) {
+            setState(() => _defaultFormatName = format.name);
+          }
+        }
+      }
       final version = data.settings.defaultPipelineVersion;
       if (supportedPipelineVersions.contains(version)) {
         setState(() => _pipelineVersion = version);
@@ -78,7 +99,10 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
     });
     final result = await widget.repository.previewManualArxiv(
       input: input,
-      pipelineVersion: _pipelineVersion,
+      pipelineVersion: widget.formatRepository == null
+          ? _pipelineVersion
+          : null,
+      formatReference: _selectedFormat?.reference,
     );
     if (!mounted) return;
     final preview = result.value;
@@ -104,6 +128,11 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
 
   /// Menentukan tahap visual dari status duplikat dan ketersediaan HTML nyata.
   AddPaperStage _stageForPreview(ManualArxivPreview preview) {
+    if (widget.onExampleSelected != null) {
+      return preview.hasHtmlSource
+          ? AddPaperStage.found
+          : AddPaperStage.noSource;
+    }
     switch (preview.existingStatus) {
       case 'ready':
         return AddPaperStage.duplicateReady;
@@ -124,6 +153,9 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
     _check();
   }
 
+  /// Mengikat perubahan draft format dari bagian library yang sama.
+  void _updateFormat(VoidCallback action) => setState(action);
+
   /// Memilih format pipeline laporan yang akan dikirim saat submit.
   void _selectFormat(String version) {
     if (_busy || version == _pipelineVersion) return;
@@ -139,15 +171,27 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
       final confirmed = await showAppConfirmDialog(
         context,
         title: 'Paper has been withdrawn',
-        message:
-            'This paper was withdrawn by its author on arXiv. Generate the report anyway?',
+        message: widget.onExampleSelected != null
+            ? 'This paper was withdrawn by its author on arXiv. Use it as an example anyway?'
+            : 'This paper was withdrawn by its author on arXiv. Generate the report anyway?',
         confirmLabel: 'Continue',
       );
       if (!mounted || !confirmed) return;
+      if (_selectExample(preview)) return;
       await _submit(confirmed: true);
       return;
     }
+    if (_selectExample(preview)) return;
     await _submit(confirmed: false);
+  }
+
+  /// Mengembalikan revisi hasil preview tanpa membuat laporan atau mengubah status paper.
+  bool _selectExample(ManualArxivPreview preview) {
+    final select = widget.onExampleSelected;
+    if (select == null) return false;
+    setState(() => _busy = true);
+    select(preview);
+    return true;
   }
 
   /// Mengirim pengajuan manual dan memetakan hasil nyata ke state layar.
@@ -161,7 +205,10 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
     final result = await widget.repository.submitManualArxiv(
       input: _input.text,
       withdrawnConfirmation: confirmed,
-      pipelineVersion: _pipelineVersion,
+      pipelineVersion: widget.formatRepository == null
+          ? _pipelineVersion
+          : null,
+      formatReference: _selectedFormat?.reference,
     );
     if (!mounted) return;
     if (result.state == CoreWorkflowState.conflict && !confirmed) {
@@ -390,11 +437,14 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
       const SizedBox(height: 16),
       _AbstractSection(preview: preview),
       const SizedBox(height: 20),
-      _FormatPicker(
-        selected: _pipelineVersion,
-        enabled: !_busy,
-        onSelected: _selectFormat,
-      ),
+      if (widget.onExampleSelected == null && widget.formatRepository != null)
+        _dynamicFormatPicker(),
+      if (widget.onExampleSelected == null && widget.formatRepository == null)
+        _FormatPicker(
+          selected: _pipelineVersion,
+          enabled: !_busy,
+          onSelected: _selectFormat,
+        ),
     ];
   }
 
@@ -432,9 +482,13 @@ class _ManualArxivScreenState extends State<ManualArxivScreen> {
   Widget _bottomBar() {
     if (_stage == AddPaperStage.found || _stage == AddPaperStage.submitting) {
       return _ActionBar(
-        hint: "You can leave this screen. We'll notify you when it's ready.",
+        hint: widget.onExampleSelected == null
+            ? "You can leave this screen. We'll notify you when it's ready."
+            : "Use this paper as an example without creating a report.",
         buttonKey: const ValueKey('manual-arxiv-generate'),
-        label: 'Generate report',
+        label: widget.onExampleSelected == null
+            ? 'Generate report'
+            : 'Use example',
         loading: _stage == AddPaperStage.submitting,
         onPressed: _busy ? null : _generate,
       );

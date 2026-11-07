@@ -35,6 +35,14 @@ class ServerSettings {
   final Map<String, Object?> personalizationConfig;
   final int version;
 
+  /// Membaca identitas custom tanpa mengganti versi pipeline builtin dengan UUID.
+  String? get defaultCustomFormatId {
+    final value = generationConfig['default_format'];
+    return value is Map && value['kind'] == 'custom'
+        ? value['format_id'] as String?
+        : null;
+  }
+
   int get minReports => generationConfig['min_reports'] as int;
   int get maxReports => generationConfig['max_reports'] as int;
   bool get trainingHelp => personalizationConfig['training_help'] as bool;

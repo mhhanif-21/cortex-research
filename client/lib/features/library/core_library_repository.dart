@@ -40,6 +40,7 @@ class CoreLibraryRepository implements LibraryRepository {
             (format) => LibraryFormatOption(
               pipelineVersion: format.pipelineVersion,
               label: format.formatLabel,
+              formatId: format.formatId,
             ),
           )
           .toList(growable: false),
@@ -122,6 +123,7 @@ class CoreLibraryRepository implements LibraryRepository {
       keyword: keyword.isEmpty ? null : keyword,
       category: filters.category,
       pipelineVersion: filters.pipelineVersion,
+      formatId: filters.formatId,
       sort: switch (filters.sort) {
         LibrarySortOrder.newest => 'newest',
         LibrarySortOrder.oldest => 'oldest',

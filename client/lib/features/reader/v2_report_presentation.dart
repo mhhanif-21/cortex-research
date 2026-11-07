@@ -6,6 +6,7 @@ import '../../core/api/reader_asset_loader.dart';
 import '../../core/api/request_ids.dart';
 import '../report_pipeline/report_pipeline_models.dart';
 import 'reader_models.dart';
+import '../report_formats/report_document_adapter.dart';
 
 class V2ReportPresentation {
   const V2ReportPresentation._();
@@ -15,6 +16,20 @@ class V2ReportPresentation {
     Uri? assetBaseUri,
     ReaderAssetLoader? assetLoader,
   }) {
+    if (artifact.document != null) {
+      return reportDocumentToReader(
+        artifact.document!,
+        resourceId: artifact.reportId,
+        paperId: artifact.paperId,
+        formatId: artifact.formatId,
+        formatRevision: artifact.formatRevision,
+        rating: artifact.rating,
+        pipelineVersion: artifact.pipelineVersion,
+        formatName: artifact.formatLabel ?? 'Custom format',
+        assetBaseUri: assetBaseUri,
+        assetLoader: assetLoader,
+      );
+    }
     final title = _titleFromMarkdown(artifact.markdownContent);
     final figures = _figuresFromHtml(
       artifact.htmlContent ?? '',
@@ -23,6 +38,8 @@ class V2ReportPresentation {
     return ReaderReport(
       id: artifact.reportId,
       paperId: artifact.paperId,
+      formatId: artifact.formatId,
+      formatRevision: artifact.formatRevision,
       title: title,
       // Penulis belum ada di kontrak report; jangan memakai label format.
       authors: '',

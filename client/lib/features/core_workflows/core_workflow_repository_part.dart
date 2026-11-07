@@ -92,6 +92,7 @@ class CoreWorkflowRepository {
   Future<CoreWorkflowResult<DailyGenerationOutcome>> generateDailyReports({
     required String localDate,
     required List<String> paperIds,
+    ResolvedFormatReference? formatReference,
   }) async {
     if (paperIds.isEmpty || paperIds.length > 10) {
       return CoreWorkflowResult<DailyGenerationOutcome>.failure(
@@ -107,7 +108,10 @@ class CoreWorkflowRepository {
         metadata: _metadataFactory(
           idempotencyKey: newIdempotencyKey('daily-generate'),
         ),
-        body: <String, Object?>{'paper_ids': paperIds},
+        body: <String, Object?>{
+          'paper_ids': paperIds,
+          if (formatReference != null) ...formatReference.toSubmissionFields(),
+        },
       ),
     );
     if (!result.isSuccess) {
@@ -248,7 +252,8 @@ class CoreWorkflowRepository {
 
   Future<CoreWorkflowResult<ManualArxivPreview>> previewManualArxiv({
     required String input,
-    required String pipelineVersion,
+    required String? pipelineVersion,
+    ResolvedFormatReference? formatReference,
   }) async {
     final normalized = input.trim();
     if (!_isArxivReference(normalized)) {
@@ -266,7 +271,10 @@ class CoreWorkflowRepository {
         metadata: _metadataFactory(),
         body: <String, Object?>{
           'arxiv_input': normalized,
-          'pipeline_version': pipelineVersion,
+          if (formatReference != null)
+            ...formatReference.toSubmissionFields()
+          else if (pipelineVersion != null)
+            'pipeline_version': pipelineVersion,
         },
       ),
     );
@@ -311,7 +319,8 @@ class CoreWorkflowRepository {
   Future<CoreWorkflowResult<ManualArxivOutcome>> submitManualArxiv({
     required String input,
     required bool withdrawnConfirmation,
-    required String pipelineVersion,
+    required String? pipelineVersion,
+    ResolvedFormatReference? formatReference,
   }) async {
     final normalized = input.trim();
     if (!_isArxivReference(normalized)) {
@@ -332,7 +341,10 @@ class CoreWorkflowRepository {
         body: <String, Object?>{
           'arxiv_input': normalized,
           'withdrawn_confirmation': withdrawnConfirmation,
-          'pipeline_version': pipelineVersion,
+          if (formatReference != null)
+            ...formatReference.toSubmissionFields()
+          else if (pipelineVersion != null)
+            'pipeline_version': pipelineVersion,
         },
       ),
     );

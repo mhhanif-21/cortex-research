@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import '../report_pipeline/report_pipeline_models.dart';
+import '../../core/api/json_codec.dart';
 
 /// Menyimpan salinan artifact report yang cukup untuk dibangun ulang offline.
 class CachedReaderReport {
@@ -13,6 +14,9 @@ class CachedReaderReport {
     required this.pipelineVersion,
     required this.markdownContent,
     this.formatLabel,
+    this.formatId,
+    this.formatRevision,
+    this.document,
     this.htmlContent,
     this.renderedHtmlHash,
     this.signal = const <String, Object?>{},
@@ -31,6 +35,13 @@ class CachedReaderReport {
     pipelineVersion: artifact.pipelineVersion,
     markdownContent: _withoutSignedLinks(artifact.markdownContent),
     formatLabel: artifact.formatLabel,
+    formatId: artifact.formatId,
+    formatRevision: artifact.formatRevision,
+    document: artifact.document == null
+        ? null
+        : requireJsonObject(
+            jsonDecode(_withoutSignedLinks(jsonEncode(artifact.document))),
+          ),
     htmlContent: artifact.htmlContent == null
         ? null
         : _withoutSignedLinks(artifact.htmlContent!),
@@ -55,6 +66,9 @@ class CachedReaderReport {
   final String pipelineVersion;
   final String markdownContent;
   final String? formatLabel;
+  final String? formatId;
+  final int? formatRevision;
+  final Map<String, Object?>? document;
   final String? htmlContent;
   final String? renderedHtmlHash;
   final Map<String, Object?> signal;
@@ -69,6 +83,9 @@ class CachedReaderReport {
     pipelineVersion: pipelineVersion,
     markdownContent: markdownContent,
     formatLabel: formatLabel,
+    formatId: formatId,
+    formatRevision: formatRevision,
+    document: document,
     htmlContent: htmlContent,
     renderedHtmlHash: renderedHtmlHash,
     signal: signal,
@@ -83,6 +100,9 @@ class CachedReaderReport {
     'pipeline_version': pipelineVersion,
     'markdown_content': markdownContent,
     'format_label': formatLabel,
+    'format_id': formatId,
+    'format_revision': formatRevision,
+    'document': document,
     'html_content': htmlContent,
     'rendered_html_hash': renderedHtmlHash,
     'signal': signal,
@@ -120,6 +140,15 @@ class CachedReaderReport {
       paperId: paperId,
       pipelineVersion: pipelineVersion,
       markdownContent: markdown,
+      formatId: decoded['format_id'] is String
+          ? decoded['format_id'] as String
+          : null,
+      formatRevision: decoded['format_revision'] is int
+          ? decoded['format_revision'] as int
+          : null,
+      document: decoded['document'] is Map
+          ? Map<String, Object?>.from(decoded['document'] as Map)
+          : null,
       formatLabel: decoded['format_label'] is String
           ? decoded['format_label'] as String
           : null,

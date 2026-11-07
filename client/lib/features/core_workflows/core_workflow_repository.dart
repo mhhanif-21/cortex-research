@@ -5,6 +5,7 @@ import '../../core/api/api_models.dart';
 import '../../core/api/core_api_client.dart';
 import '../../core/api/json_codec.dart';
 import '../../core/api/request_ids.dart';
+import '../report_formats/report_format_reference.dart';
 import '../../core/utils/account_calendar.dart';
 import '../notifications/notification_models.dart';
 import '../today/dashboard_models.dart';

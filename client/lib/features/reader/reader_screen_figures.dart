@@ -70,7 +70,7 @@ extension _ReaderScreenFigures on _ReaderScreenState {
       sourceTable: figure.tableRows.isEmpty
           ? null
           : _buildSourceTable(context, figure.tableRows, state, tokens),
-      openInPaper: report.pdfUri.isEmpty
+      openInPaper: widget.previewMode || report.pdfUri.isEmpty
           ? null
           : () => widget.externalLinkOpener.open(report.pdfUri),
       onOpenViewer: (uri) => _showFullScreenImage(
@@ -80,7 +80,7 @@ extension _ReaderScreenFigures on _ReaderScreenState {
         figure.caption,
         index: index,
         total: total,
-        openInPaper: report.pdfUri.isEmpty
+        openInPaper: widget.previewMode || report.pdfUri.isEmpty
             ? null
             : () => widget.externalLinkOpener.open(report.pdfUri),
       ),

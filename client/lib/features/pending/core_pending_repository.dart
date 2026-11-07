@@ -172,7 +172,9 @@ class CorePendingRepository
               failureCode: requireJsonStringOrNull(paper, 'failure_code'),
             ),
             pipelineVersion: requireJsonStringOrNull(paper, 'pipeline_version'),
-            formatLabel: reports.reportFormatLabels[paper['pipeline_version']],
+            formatLabel:
+                requireJsonStringOrNull(paper, 'format_label') ??
+                reports.reportFormatLabels[paper['pipeline_version']],
           );
         })
         .toList(growable: false);

@@ -101,6 +101,30 @@ class CoreSettingsWorkflowRepository {
     );
   }
 
+  /// Menyimpan identitas default custom tanpa mengunci revisi pekerjaan mendatang.
+  Future<void> saveCustomDefault({
+    required ServerSettings settings,
+    required String? formatId,
+    required String builtinVersion,
+  }) => _sendVoid(
+    ApiCommand<Object?>(
+      method: 'PATCH',
+      path: '/v1/settings',
+      metadata: _metadataFactory(),
+      body: {
+        'generation_config': {
+          ...settings.generationConfig,
+          'default_pipeline_version': builtinVersion,
+          'default_format': formatId == null
+              ? null
+              : {'kind': 'custom', 'format_id': formatId},
+        },
+        'base_version': settings.version,
+      },
+    ),
+    'Default format could not be saved.',
+  );
+
   Future<void> saveSettings({
     required ServerSettings settings,
     required String fetchTime,
