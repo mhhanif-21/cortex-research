@@ -229,6 +229,8 @@ async def configure_core_runtime_from_environment(
     )
     asset_gateway = None
     try:
+        from core_service.infrastructure.runtime_bindings import set_runtime_binding
+        set_runtime_binding("database_pool", pool)
         if "papers" in capabilities:
             set_paper_read_repo(AsyncpgPaperRepository(pool))
             set_dashboard_repo(AsyncpgDashboardRepository(pool))
@@ -238,6 +240,7 @@ async def configure_core_runtime_from_environment(
             set_triage_service(PersistentTriageService(triage_repository, uuid4))
         if "library" in capabilities:
             asset_gateway = SupabasePrivateAssetGateway.from_environment(client=http_client) if mode == "production" else None
+            set_runtime_binding("private_asset_gateway", asset_gateway)
             set_report_pipeline_repo(AsyncpgReportPipelineRepository(pool, asset_gateway=asset_gateway))
             set_notification_repo(AsyncpgNotificationRepository(pool))
         if "settings" in capabilities:
@@ -291,6 +294,9 @@ async def configure_core_runtime_from_environment(
 def reset_core_runtime() -> None:
     """Restore dependency-injection defaults after a managed app lifespan."""
 
+    from core_service.infrastructure.runtime_bindings import set_runtime_binding
+    set_runtime_binding("database_pool", None)
+    set_runtime_binding("private_asset_gateway", None)
     set_auth_deps(None, None)
     set_paper_read_repo(None)
     set_dashboard_repo(None)

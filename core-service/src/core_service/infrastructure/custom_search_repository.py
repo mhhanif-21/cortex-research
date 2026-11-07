@@ -25,7 +25,7 @@ from core_service.infrastructure.custom_search_decision_support import (
 )
 from core_service.infrastructure.paper_decision_persistence import persist_proxy_decision
 from core_service.domain.job_queue_enqueue import enqueue_job
-from core_service.domain.report_format_settings import resolve_pipeline_version
+from persistence.report_format_selection import resolve_report_format, enqueue_selected_report
 
 
 class AsyncpgCustomSearchRepository:
@@ -59,9 +59,10 @@ class AsyncpgCustomSearchRepository:
         tenant, user = UUID(tenant_id), UUID(user_id)
         async with self._pool.acquire() as conn:
             seen = await conn.fetch("""
-                SELECT DISTINCT arxiv_id FROM custom_search_candidates
-                WHERE tenant_id = $1 AND user_id = $2
-                  AND arxiv_id = ANY($3)
+                SELECT DISTINCT c.arxiv_id FROM custom_search_candidates c
+                JOIN custom_search_sessions s ON s.id=c.session_id
+                WHERE c.tenant_id = $1 AND c.user_id = $2
+                  AND c.arxiv_id = ANY($3) AND s.purpose='research'
             """, tenant, user, arxiv_ids)
             active = await conn.fetch("""
                 SELECT DISTINCT arxiv_id FROM papers
@@ -99,6 +100,7 @@ class AsyncpgCustomSearchRepository:
         category_name: str,
         max_results: int,
         candidates: list[dict],
+        studio_room_id: UUID | None = None,
     ) -> None:
         """Persist one active session and its ranked candidate rows in a single transaction."""
         tenant, user = UUID(tenant_id), UUID(user_id)
@@ -107,9 +109,10 @@ class AsyncpgCustomSearchRepository:
                 await conn.execute("""
                     INSERT INTO custom_search_sessions (
                         id, tenant_id, user_id, category_key, category_name,
-                        max_results, status
-                    ) VALUES ($1, $2, $3, $4, $5, $6, 'active')
-                """, session_id, tenant, user, category_key, category_name, max_results)
+                        max_results, status, purpose, studio_room_id
+                    ) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8)
+                """, session_id, tenant, user, category_key, category_name, max_results,
+                    "studio_example" if studio_room_id else "research", studio_room_id)
 
                 if candidates:
                     # Kandidat ganda antar kategori tidak boleh menggagalkan sesi.
@@ -178,6 +181,7 @@ class AsyncpgCustomSearchRepository:
         pipeline_version: str | None,
         correlation_id: UUID,
         idempotency_key: str,
+        format_id: UUID | None = None, format_revision: int | None = None,
     ) -> tuple[int, int, list[dict]]:
         """Mengantre seluruh kandidat terpilih dan mendebit kuota atomik tanpa publikasi batch parsial."""
         tenant, user = UUID(tenant_id), UUID(user_id)
@@ -196,7 +200,7 @@ class AsyncpgCustomSearchRepository:
                 session = await conn.fetchrow("""
                     SELECT status, finalized_at, created_at < now() - $4::interval AS expired
                     FROM custom_search_sessions
-                    WHERE id = $1 AND tenant_id = $2 AND user_id = $3
+                    WHERE id = $1 AND tenant_id = $2 AND user_id = $3 AND purpose='research'
                     FOR UPDATE
                 """, session_id, tenant, user, self._session_ttl)
                 if not session:
@@ -204,6 +208,7 @@ class AsyncpgCustomSearchRepository:
                 if session["status"] == "completed":
                     replay = await load_completed_replay(
                         conn, tenant, user, session_id, selected_candidate_ids, idempotency_key,
+                        requested_pipeline=pipeline_version, requested_format=format_id, requested_revision=format_revision,
                     )
                     if replay is not None:
                         return replay
@@ -218,9 +223,12 @@ class AsyncpgCustomSearchRepository:
                 if session["status"] != "active":
                     raise CustomSearchError("Sesi pencarian sudah tidak aktif.")
 
-                pipeline_version = await resolve_pipeline_version(
-                    conn, tenant, user, pipeline_version
+                from persistence.report_admission import lock_report_account
+                await lock_report_account(conn, tenant, user)
+                selection = await resolve_report_format(
+                    conn, tenant, user, pipeline_version, format_id=format_id, revision=format_revision
                 )
+                pipeline_version = selection.pipeline_version
 
                 candidates = await conn.fetch("""
                     SELECT * FROM custom_search_candidates
@@ -272,8 +280,8 @@ class AsyncpgCustomSearchRepository:
                         job_key = f"report:{pipeline_version}:{paper_id}"
                         ik = f"{idempotency_key}_{paper_id}"
                         next_attempt_at = now + timedelta(minutes=generated_count * 3)
-                        persisted_job = await enqueue_job(
-                            conn, tenant_id=tenant, user_id=user,
+                        persisted_job = await enqueue_selected_report(
+                            conn, selection=selection, paper_id=paper_id, tenant_id=tenant, user_id=user,
                             job_type="report_generation_v2", business_key=job_key,
                             idempotency_key=ik, next_attempt_at=next_attempt_at,
                             correlation_id=correlation_id, job_id=job_id, conflict="touch",
@@ -320,6 +328,9 @@ class AsyncpgCustomSearchRepository:
                 await persist_session_finalization(
                     conn, tenant, user, session_id, selected_candidate_ids,
                     idempotency_key, correlation_id,
+                    format_reference={"pipeline_version": selection.pipeline_version,
+                        "format_id": str(selection.format_id) if selection.format_id else None,
+                        "format_revision": selection.revision},
                 )
 
         return generated_count, skipped_count, generated_papers

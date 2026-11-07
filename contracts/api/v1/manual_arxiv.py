@@ -6,12 +6,12 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from contracts.arxiv import parse_arxiv_reference
 
 from .base import ApiContractModel, CONTRACT_VERSION
-from .report_pipeline import PipelineVersion
+from .report_pipeline import BuiltinPipelineVersion, validate_format_choice
 
 
 def _validate_manual_reference(value: str) -> str:
@@ -43,7 +43,11 @@ class ManualArxivRequest(ApiContractModel):
     contract_version: Literal["core.v1"] = CONTRACT_VERSION
     arxiv_input: str = Field(min_length=5, max_length=256)
     withdrawn_confirmation: bool = False
-    pipeline_version: PipelineVersion | None = None
+    pipeline_version: BuiltinPipelineVersion | None = None
+    format_id: UUID | None = None
+    format_revision: int | None = Field(default=None, ge=1)
+    valid_format_reference = model_validator(mode="after")(validate_format_choice)
+
 
     @field_validator("arxiv_input")
     @classmethod
@@ -57,7 +61,11 @@ class ManualArxivPreviewRequest(ApiContractModel):
 
     contract_version: Literal["core.v1"] = CONTRACT_VERSION
     arxiv_input: str = Field(min_length=5, max_length=256)
-    pipeline_version: PipelineVersion | None = None
+    pipeline_version: BuiltinPipelineVersion | None = None
+    format_id: UUID | None = None
+    format_revision: int | None = Field(default=None, ge=1)
+    valid_format_reference = model_validator(mode="after")(validate_format_choice)
+
 
     @field_validator("arxiv_input")
     @classmethod

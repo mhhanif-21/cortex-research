@@ -1,5 +1,6 @@
 """Router generate batch daftar harian dengan semantik exclusion Keputusan 1."""
 
+from persistence.format_studio import StudioNotFoundError, StudioConflictError
 from datetime import date
 from uuid import UUID, uuid4
 
@@ -47,9 +48,14 @@ async def generate_daily_list_reports(
             local_date=local_date,
             paper_ids=paper_ids,
             pipeline_version=request.pipeline_version,
+            **({"format_id": request.format_id, "format_revision": request.format_revision} if request.format_id else {}),
             idempotency_key=idempotency_key,
             correlation_id=context.correlation_id,
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except DailyListNotFoundError as exc:
         raise ApplicationError(code=ErrorCode.NOT_FOUND, message=str(exc), status_code=404) from exc
     except DailyListUnknownPaperError as exc:

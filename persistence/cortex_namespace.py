@@ -1,7 +1,7 @@
 """Inventaris objek milik Cortex untuk migrasi dan verifikasi isolasi database."""
 
 SCHEMA = "cortex"
-HEAD = "c11arxivgroups01"
+HEAD = "c13studiosamples01"
 TABLES = (
     "profiles", "memberships", "invitations", "user_settings", "categories",
     "research_goals", "topic_slots", "topic_plans", "topic_plan_items",
@@ -26,4 +26,4 @@ FUNCTIONS = (
 )
 ROLES = ("cortex_api", "cortex_worker")
 PRE_ADMISSION_TABLES = TABLES
-TABLES = TABLES + ("report_admissions",)
+TABLES = TABLES + ("report_admissions", "format_studio_rooms", "format_studio_commands", "report_formats", "report_format_revisions")

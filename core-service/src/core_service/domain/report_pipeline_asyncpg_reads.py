@@ -16,9 +16,8 @@ from contracts.api.v1.report_pipeline import (
 )
 from contracts.arxiv_catalog import ARXIV_TAXONOMY
 from contracts.report_formats import (
-    SUPPORTED_PIPELINE_VERSIONS,
+    READABLE_PIPELINE_VERSIONS,
     format_label,
-    is_supported_pipeline_version,
 )
 from core_service.domain.report_library_reads import ReportLibraryReadMixin
 from core_service.domain.report_pipeline_base import (
@@ -51,24 +50,29 @@ class ReportAsyncpgReadMixin(ReportLibraryReadMixin):
                 SELECT j.job_id, j.job_type, j.business_key, j.status, j.error_reason, j.next_attempt_at,
                        j.updated_at, j.attempt_count, r.id AS report_id,
                        COALESCE(r.paper_id, p.id) AS paper_id, r.pipeline_version,
+                       COALESCE(r.format_id,(c.payload->>'format_id')::uuid) AS format_id,
+                       COALESCE(r.format_revision,(c.payload->>'revision')::integer) AS format_revision,
                        p.title AS paper_title, p.authors AS paper_authors,
                        (SELECT count(*) FROM job_attempts a
                         WHERE a.job_id = j.job_id
                           AND a.started_at >= $4
                           AND a.started_at < $5) AS attempts_today
                 FROM job_queue j
+                LEFT JOIN format_studio_commands c ON c.id=j.job_id AND c.kind='report'
+                  AND c.tenant_id=j.tenant_id AND c.user_id=j.user_id
                 JOIN papers p ON p.id::text = split_part(j.business_key, ':', 3)
                   AND p.tenant_id = j.tenant_id AND p.user_id = j.user_id
                 LEFT JOIN reports r ON r.job_id = j.job_id AND r.deleted_at IS NULL
                   AND r.tenant_id = j.tenant_id AND r.user_id = j.user_id
-                  AND r.paper_id = p.id AND r.pipeline_version = split_part(j.business_key, ':', 2)
+                  AND r.paper_id = p.id AND r.pipeline_version = CASE WHEN j.job_type='custom_format_report'
+                    THEN 'custom_format_v1' ELSE split_part(j.business_key, ':', 2) END
                 WHERE j.job_id = $1 AND j.tenant_id = $2 AND j.user_id = $3
                 """,
                 report_id, tenant_uuid, user_uuid, day_start, day_end,
             )
         if row is None or (
             row["pipeline_version"] is not None
-            and not is_supported_pipeline_version(str(row["pipeline_version"]))
+            and str(row["pipeline_version"]) not in READABLE_PIPELINE_VERSIONS
         ):
             raise ReportPipelineNotFoundError("report generation job not found")
         paper_id, pipeline_version = report_job_identity(row)
@@ -83,6 +87,7 @@ class ReportAsyncpgReadMixin(ReportLibraryReadMixin):
             job_id=row["job_id"],
             paper_id=paper_id,
             pipeline_version=pipeline_version,
+            format_id=row["format_id"], format_revision=row["format_revision"],
             status=public_status,
             report_id=row["report_id"],
             failure_code=public_failure_code(row["error_reason"]),
@@ -104,7 +109,9 @@ class ReportAsyncpgReadMixin(ReportLibraryReadMixin):
             row = await conn.fetchrow(
                 """
                 SELECT r.id, r.paper_id, r.pipeline_version, r.content_markdown, r.generated_at,
-                       a.rendered_html, a.rendered_html_hash, a.signal_json,
+                       r.format_id,r.format_revision,
+                       (SELECT f.specification->>'name' FROM report_format_revisions f WHERE f.format_id=r.format_id AND f.revision=r.format_revision AND f.tenant_id=$2 AND f.user_id=$3) AS custom_format_name,
+                       a.rendered_html, a.rendered_html_hash, a.signal_json, a.format_payload,
                        (SELECT rt.score FROM ratings rt
                         WHERE rt.report_id = r.id AND rt.tenant_id = $2 AND rt.user_id = $3) AS rating
                 FROM reports r JOIN report_pipeline_artifacts a ON a.report_id = r.id
@@ -113,15 +120,20 @@ class ReportAsyncpgReadMixin(ReportLibraryReadMixin):
                 """,
                 report_id, UUID(tenant_id), UUID(user_id),
             )
-        if row is None or not is_supported_pipeline_version(str(row["pipeline_version"])):
+        if row is None or str(row["pipeline_version"]) not in READABLE_PIPELINE_VERSIONS:
             raise ReportPipelineNotFoundError("report not found")
         signal = row["signal_json"]
         if isinstance(signal, str):
             signal = json.loads(signal)
+        payload = row.get("format_payload")
+        if isinstance(payload, str):
+            payload = json.loads(payload)
         return ReportArtifactRead(
+            document=(payload or {}).get("document"),
             report_id=row["id"], paper_id=row["paper_id"],
             pipeline_version=row["pipeline_version"],
-            format_label=format_label(str(row["pipeline_version"])),
+            format_label=row["custom_format_name"] or format_label(str(row["pipeline_version"])),
+            format_id=row["format_id"], format_revision=row["format_revision"],
             markdown_content=row["content_markdown"],
             html_content=row["rendered_html"], rendered_html_hash=row["rendered_html_hash"],
             signal=signal if isinstance(signal, dict) else {}, rating=row["rating"],
@@ -141,7 +153,8 @@ class ReportAsyncpgReadMixin(ReportLibraryReadMixin):
                 raise ReportPipelineNotFoundError("paper not found")
             rows = await conn.fetch(
                 """
-                SELECT r.id AS report_id, r.pipeline_version, r.generated_at
+                SELECT r.id AS report_id, r.pipeline_version, r.generated_at,r.format_id,r.format_revision,
+                       (SELECT f.specification->>'name' FROM report_format_revisions f WHERE f.format_id=r.format_id AND f.revision=r.format_revision AND f.tenant_id=$2 AND f.user_id=$3) AS custom_format_name
                 FROM reports r
                 JOIN papers p ON p.id = r.paper_id
                   AND p.tenant_id = r.tenant_id AND p.user_id = r.user_id
@@ -151,14 +164,15 @@ class ReportAsyncpgReadMixin(ReportLibraryReadMixin):
                   AND r.pipeline_version = ANY($4::text[])
                 ORDER BY r.generated_at DESC, r.id
                 """,
-                paper_id, UUID(tenant_id), UUID(user_id), list(SUPPORTED_PIPELINE_VERSIONS),
+                paper_id, UUID(tenant_id), UUID(user_id), list(READABLE_PIPELINE_VERSIONS),
             )
         return ReportFormats(
             items=[
                 ReportFormatItem(
                     report_id=row["report_id"],
                     pipeline_version=row["pipeline_version"],
-                    format_label=format_label(str(row["pipeline_version"])),
+                    format_label=row["custom_format_name"] or format_label(str(row["pipeline_version"])),
+                    format_id=row["format_id"], format_revision=row["format_revision"],
                     generated_at=row["generated_at"],
                 )
                 for row in rows
@@ -171,21 +185,22 @@ class ReportAsyncpgReadMixin(ReportLibraryReadMixin):
         async with self._pool.acquire() as conn:
             versions = await conn.fetch(
                 """
-                SELECT DISTINCT pipeline_version
-                FROM reports
-                WHERE tenant_id = $1 AND user_id = $2 AND deleted_at IS NULL
-                  AND status = 'report_ready'
-                  AND pipeline_version = ANY($3::text[])
-                ORDER BY pipeline_version
+                SELECT DISTINCT r.pipeline_version,r.format_id,f.name AS custom_format_name
+                FROM reports r LEFT JOIN report_formats f ON f.id=r.format_id AND f.tenant_id=r.tenant_id AND f.user_id=r.user_id
+                WHERE r.tenant_id = $1 AND r.user_id = $2 AND r.deleted_at IS NULL
+                  AND r.status = 'report_ready'
+                  AND r.pipeline_version = ANY($3::text[])
+                ORDER BY r.pipeline_version,r.format_id
                 """,
-                tenant_uuid, user_uuid, list(SUPPORTED_PIPELINE_VERSIONS),
+                tenant_uuid, user_uuid, list(READABLE_PIPELINE_VERSIONS),
             )
         return ReportFacets(
             categories=[group.name for group in ARXIV_TAXONOMY],
             formats=[
                 ReportFacetFormat(
                     pipeline_version=str(row["pipeline_version"]),
-                    format_label=format_label(str(row["pipeline_version"])),
+                    format_label=row["custom_format_name"] or format_label(str(row["pipeline_version"])),
+                    format_id=row["format_id"],
                 )
                 for row in versions
             ],

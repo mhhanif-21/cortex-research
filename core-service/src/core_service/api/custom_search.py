@@ -1,4 +1,5 @@
 """Custom paper search router — on-demand arXiv discovery by category."""
+from persistence.format_studio import StudioNotFoundError, StudioConflictError
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header
@@ -60,6 +61,10 @@ async def perform_custom_search(
             category_key=request.category_key,
             max_results=request.max_results,
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except InvalidCategoryError as exc:
         raise ApplicationError(code=ErrorCode.BAD_REQUEST, message=str(exc), status_code=400) from exc
     except CustomSearchError as exc:
@@ -84,9 +89,14 @@ async def generate_from_custom_search(
             session_id=session_id,
             selected_candidate_ids=request.selected_candidate_ids,
             pipeline_version=request.pipeline_version,
+            **({"format_id": request.format_id, "format_revision": request.format_revision} if request.format_id else {}),
             correlation_id=context.correlation_id,
             idempotency_key=idempotency_key,
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except CustomSearchQuotaError as exc:
         raise ApplicationError(code=ErrorCode.QUOTA_EXHAUSTED, message=str(exc), status_code=429) from exc
     except CustomSearchError as exc:

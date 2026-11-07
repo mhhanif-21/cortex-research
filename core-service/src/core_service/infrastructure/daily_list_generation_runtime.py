@@ -16,7 +16,7 @@ from core_service.domain.daily_list_generation import (
     DailyListUnknownPaperError,
 )
 from core_service.domain.job_queue_enqueue import enqueue_job
-from core_service.domain.report_format_settings import resolve_pipeline_version
+from persistence.report_format_selection import resolve_report_format, enqueue_selected_report
 from core_service.infrastructure.daily_list_decision_support import (
     exclude_unselected,
     persist_user_decisions,
@@ -55,6 +55,7 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
         pipeline_version: Optional[str],
         idempotency_key: str,
         correlation_id: UUID,
+        format_id: UUID | None = None, format_revision: int | None = None,
     ) -> DailyListGenerateResponse:
         """Memvalidasi pilihan pengguna, menjadwalkan laporan, dan mengecualikan sisanya."""
 
@@ -102,6 +103,7 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                 selected = set(paper_ids)
                 replay = await self._load_exact_replay(
                     conn, tenant, user, list_id, idempotency_key, paper_ids, by_paper,
+                    requested_pipeline=pipeline_version, requested_format=format_id, requested_revision=format_revision,
                 )
                 if replay is not None:
                     return replay
@@ -113,12 +115,13 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                     raise DailyListGenerationConflictError("Daily list selection has expired")
                 if daily_list["finalized_at"] is not None:
                     raise DailyListGenerationConflictError("Daily list selection is already finalized")
-                pipeline_version = await resolve_pipeline_version(conn, tenant, user, pipeline_version)
+                selection = await resolve_report_format(conn, tenant, user, pipeline_version, format_id=format_id, revision=format_revision)
+                pipeline_version = selection.pipeline_version
                 generated: list[DailyListGeneratedPaper] = []
                 for index, paper_id in enumerate(paper_ids):
                     row = by_paper[paper_id]
                     title = str(row["title"] or "")
-                    business_key = f"report:{pipeline_version}:{paper_id}"
+                    business_key = selection.business_key(paper_id)
                     per_paper_key = f"{idempotency_key}:{paper_id}"
                     existing = await conn.fetchrow(
                         """
@@ -126,7 +129,7 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                         WHERE user_id=$1 AND job_type=$2 AND business_key=$3 AND idempotency_key=$4
                         """,
                         user,
-                        REPORT_JOB_TYPE,
+                        selection.job_type,
                         business_key,
                         per_paper_key,
                     )
@@ -143,7 +146,7 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                         ORDER BY created_at DESC LIMIT 1
                         """,
                         user,
-                        REPORT_JOB_TYPE,
+                        selection.job_type,
                         business_key,
                     )
                     if active is not None:
@@ -183,8 +186,8 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                     )
                     job_id = uuid4()
                     next_attempt_at = now + timedelta(minutes=index * 3)
-                    persisted_job = await enqueue_job(
-                        conn,
+                    persisted_job = await enqueue_selected_report(
+                        conn, selection=selection, paper_id=paper_id,
                         tenant_id=tenant,
                         user_id=user,
                         job_type=REPORT_JOB_TYPE,
@@ -235,6 +238,8 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
                         "daily_list_id": str(list_id),
                         "idempotency_key": idempotency_key,
                         "pipeline_version": pipeline_version,
+                        "format_id": str(selection.format_id) if selection.format_id else None,
+                        "format_revision": selection.revision,
                         "selected_paper_ids": sorted(str(paper_id) for paper_id in selected),
                         "generated_count": len(generated),
                         "skipped_count": skipped,
@@ -249,11 +254,12 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
     async def _load_exact_replay(
         self, conn: Any, tenant: UUID, user: UUID, list_id: UUID,
         idempotency_key: str, paper_ids: list[UUID], by_paper: dict[UUID, Any],
+        *, requested_pipeline=None, requested_format=None, requested_revision=None,
     ) -> DailyListGenerateResponse | None:
         """Mengembalikan hasil sukses yang sama tanpa membuat job atau debit ulang."""
         rows = await conn.fetch(
             """SELECT metadata->>'selected_paper_ids' AS selected_paper_ids,
-                      metadata->>'pipeline_version' AS pipeline_version,
+                      metadata->>'pipeline_version' AS pipeline_version, metadata->>'format_id' AS format_id, metadata->>'format_revision' AS format_revision,
                       metadata->>'skipped_count' AS skipped_count
                FROM audit_log WHERE tenant_id=$1 AND user_id=$2
                  AND event_type='daily_list_manual_finalized' AND entity_type='daily_list'
@@ -263,16 +269,24 @@ class AsyncpgDailyListGenerationRepository(DailyListGenerationRepository):
         replay_ids = {UUID(str(value)) for value in json.loads(rows[0]["selected_paper_ids"])} if rows else set()
         if not rows or replay_ids != set(paper_ids):
             return None
+        recorded = rows[0]
+        if requested_pipeline is not None and (recorded["pipeline_version"] != requested_pipeline or recorded["format_id"]):
+            return None
+        if requested_format is not None and (recorded["format_id"] != str(requested_format) or
+                recorded["format_revision"] != str(requested_revision)):
+            return None
         pipeline_version = str(rows[0]["pipeline_version"] or "")
         if not pipeline_version:
             return None
+        custom_id = rows[0]["format_id"]
         generated = []
         for paper_id in paper_ids:
             row = by_paper[paper_id]
             job = await conn.fetchrow(
                 """SELECT job_id FROM job_queue WHERE user_id=$1 AND job_type=$2
                    AND business_key=$3 AND idempotency_key=$4""",
-                user, REPORT_JOB_TYPE, f"report:{pipeline_version}:{paper_id}", f"{idempotency_key}:{paper_id}",
+                user, "custom_format_report" if custom_id else REPORT_JOB_TYPE,
+                f"custom:{custom_id}:{paper_id}" if custom_id else f"report:{pipeline_version}:{paper_id}", f"{idempotency_key}:{paper_id}",
             )
             if job is None:
                 return None

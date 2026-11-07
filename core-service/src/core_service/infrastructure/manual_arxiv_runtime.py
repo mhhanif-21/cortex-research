@@ -24,7 +24,7 @@ from contracts.arxiv import (
     parse_arxiv_reference,
 )
 from core_service.domain.job_queue_enqueue import enqueue_job
-from core_service.domain.report_format_settings import resolve_pipeline_version
+from persistence.report_format_selection import resolve_report_format, enqueue_selected_report
 from core_service.infrastructure import translator as translator_module
 from core_service.infrastructure.manual_arxiv_versions import _live_version_history
 from core_service.infrastructure.paper_decision_persistence import persist_proxy_decision
@@ -53,67 +53,10 @@ class _PresentationTranslation:
     status: str
 
 
-def _normalize_public_status(status: str) -> str:
-    """Memetakan status internal job queue menjadi status publik yang stabil."""
-
-    if status == "running":
-        return "running"
-    if status == "succeeded":
-        return "succeeded"
-    if status in {"failed", "cancelled"}:
-        return "failed"
-    return "queued"
-
-
-def _expected_abstract_hash(abstract_en: str) -> str:
-    """Menghitung hash sumber abstrak Inggris untuk validasi cache terjemahan."""
-
-    return sha256_text(abstract_en)
-
-
-def _cached_translation_valid(existing: Any, abstract_en: str, translator_version: str) -> bool:
-    """Memvalidasi cache terjemahan berdasarkan hash sumber dan versi translator."""
-
-    stored_hash = existing.get("abstract_hash")
-    if stored_hash and stored_hash != _expected_abstract_hash(abstract_en):
-        return False
-    return existing.get("cached_translator_version") == translator_version
-
-
-def _existing_state(existing: Any) -> tuple[str, UUID | None, UUID | None, UUID | None, str | None]:
-    """Menentukan status pratinjau paper yang sudah ada beserta pesannya."""
-
-    if not existing:
-        return "none", None, None, None, None
-    paper_id = existing.get("paper_id")
-    report_id = existing.get("report_id")
-    job_id = existing.get("job_id")
-    if existing.get("excluded"):
-        return "excluded", None, paper_id, None, "Paper ini ada dalam daftar pengecualian permanen Anda."
-    if report_id:
-        return "ready", report_id, paper_id, job_id, "Laporan untuk paper ini sudah selesai dibuat dan siap dibaca."
-    if job_id or existing.get("paper_status") == "processing":
-        return "processing", None, paper_id, job_id, "Paper ini sedang dalam proses pengerjaan oleh worker."
-    if existing.get("paper_status") == "deferred":
-        return "deferred", None, paper_id, None, "Paper ini sudah tersimpan dalam daftar tertunda Anda."
-    return "none", None, paper_id, None, None
-
-
-_EXISTING_SELECT = """
-    SELECT p.id AS paper_id, p.status::text AS paper_status,
-           p.abstract_id, p.translation_status, p.abstract_hash,
-           EXISTS(SELECT 1 FROM exclusions e WHERE e.tenant_id=$1 AND e.user_id=$2 AND e.paper_id=p.id) AS excluded,
-           (SELECT r.id FROM reports r WHERE r.paper_id=p.id AND r.status='report_ready' AND r.deleted_at IS NULL AND r.pipeline_version=$5 LIMIT 1) AS report_id,
-           (SELECT j.job_id FROM job_queue j WHERE j.tenant_id=$1 AND j.user_id=$2 AND j.job_type='report_generation_v2'
-              AND j.business_key=CONCAT('report:',$5,':',p.id) AND j.status IN ('queued','running','retryable') ORDER BY j.created_at DESC LIMIT 1) AS job_id,
-           (SELECT a.metadata->>'translator_version' FROM audit_log a WHERE a.tenant_id=$1 AND a.user_id=$2
-              AND a.entity_type='paper' AND a.entity_id=p.id::text AND a.event_type='translation_cached'
-              AND a.metadata->>'source_hash'=p.abstract_hash ORDER BY a.created_at DESC LIMIT 1) AS cached_translator_version
-    FROM papers p
-    WHERE p.tenant_id=$1 AND p.user_id=$2 AND p.arxiv_id=$3 AND p.source_revision=$4
-    {lock}
-    LIMIT 1
-"""
+from .manual_arxiv_projection import (
+    _normalize_public_status, _expected_abstract_hash, _cached_translation_valid,
+    _existing_state, _EXISTING_SELECT,
+)
 
 
 class AsyncpgManualArxivRepository:
@@ -125,12 +68,12 @@ class AsyncpgManualArxivRepository:
             raise ValueError("MANUAL_REPORT_DAILY_QUOTA must be 1..100")
         self._pool, self._daily_limit = pool, daily_limit
 
-    async def submit(self, *, tenant_id: str, user_id: str, metadata: ArxivMetadata, idempotency_key: str, pipeline_version: str | None, correlation_id: UUID) -> ManualArxivResult:
+    async def submit(self, *, tenant_id: str, user_id: str, metadata: ArxivMetadata, idempotency_key: str, pipeline_version: str | None, correlation_id: UUID, format_id: UUID | None = None, format_revision: int | None = None) -> ManualArxivResult:
         """Mengajukan paper manual tanpa I/O jaringan di dalam transaksi berlock."""
 
         tenant, user = UUID(tenant_id), UUID(user_id)
         translator_version = translator_module.current_translator_version()
-        precheck = await self.find_existing(tenant_id=tenant_id, user_id=user_id, identifier=metadata.identifier, revision=metadata.revision, pipeline_version=pipeline_version)
+        precheck = await self.find_existing(tenant_id=tenant_id, user_id=user_id, identifier=metadata.identifier, revision=metadata.revision, pipeline_version=pipeline_version, format_id=format_id, format_revision=format_revision)
         if precheck and precheck.get("excluded"):
             raise ManualArxivExcludedError("Paper ini ada dalam daftar pengecualian permanen Anda.")
         translation = await self._prepare_translation(metadata.abstract_en, precheck, translator_version)
@@ -138,20 +81,23 @@ class AsyncpgManualArxivRepository:
         async with self._pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", str(tenant), str(user))
-                pipeline_version = await resolve_pipeline_version(conn, tenant, user, pipeline_version)
-                existing = await conn.fetchrow(_EXISTING_SELECT.format(lock="FOR UPDATE"), tenant, user, metadata.identifier, metadata.revision, pipeline_version)
+                from persistence.report_admission import lock_report_account
+                await lock_report_account(conn, tenant, user)
+                selection = await resolve_report_format(conn, tenant, user, pipeline_version, format_id=format_id, revision=format_revision)
+                pipeline_version = selection.pipeline_version
+                existing = await conn.fetchrow(_EXISTING_SELECT.format(lock="FOR UPDATE"), tenant, user, metadata.identifier, metadata.revision, pipeline_version, selection.format_id)
                 if existing and existing["excluded"]:
                     raise ManualArxivExcludedError("Paper ini ada dalam daftar pengecualian permanen Anda.")
                 if existing and existing["report_id"]:
                     return ManualArxivResult(outcome="redirect", paper_id=existing["paper_id"], report_id=existing["report_id"], resolved_revision=metadata.revision, status="report_ready")
                 if existing:
                     replay = await conn.fetchrow(
-                        "SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='report_generation_v2' AND business_key=$3 AND idempotency_key=$4",
-                        tenant, user, f"report:{pipeline_version}:{existing['paper_id']}", idempotency_key,
+                        "SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type=$5 AND business_key=$3 AND idempotency_key=$4",
+                        tenant, user, selection.business_key(existing["paper_id"]), idempotency_key, selection.job_type,
                     )
                     if replay is not None:
                         return ManualArxivResult(outcome="queued", paper_id=existing["paper_id"], job_id=replay["job_id"], resolved_revision=metadata.revision, status=_normalize_public_status(str(replay["status"])))
-                    active = await conn.fetchrow("SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type='report_generation_v2' AND business_key=$3 AND status IN ('queued','running','retryable') ORDER BY created_at DESC LIMIT 1", tenant, user, f"report:{pipeline_version}:{existing['paper_id']}")
+                    active = await conn.fetchrow("SELECT job_id,status FROM job_queue WHERE tenant_id=$1 AND user_id=$2 AND job_type=$4 AND business_key=$3 AND status IN ('queued','running','retryable') ORDER BY created_at DESC LIMIT 1", tenant, user, selection.business_key(existing["paper_id"]), selection.job_type)
                     if active is not None:
                         return ManualArxivResult(outcome="queued", paper_id=existing["paper_id"], job_id=active["job_id"], resolved_revision=metadata.revision, status=_normalize_public_status(str(active["status"])))
                 if metadata.withdrawn:
@@ -192,8 +138,8 @@ class AsyncpgManualArxivRepository:
                 if deferred:
                     return ManualArxivResult(outcome="deferred", paper_id=paper_id, resolved_revision=metadata.revision, status="deferred")
                 key = f"report:{pipeline_version}:{paper_id}"
-                row = await enqueue_job(
-                    conn,
+                row = await enqueue_selected_report(
+                    conn, selection=selection, paper_id=paper_id,
                     tenant_id=tenant,
                     user_id=user,
                     job_type="report_generation_v2",
@@ -242,13 +188,14 @@ class AsyncpgManualArxivRepository:
             conflict="nothing",
         )
 
-    async def find_existing(self, *, tenant_id: str, user_id: str, identifier: str, revision: str, pipeline_version: str | None = None) -> dict[str, Any] | None:
+    async def find_existing(self, *, tenant_id: str, user_id: str, identifier: str, revision: str, pipeline_version: str | None = None, format_id: UUID | None = None, format_revision: int | None = None) -> dict[str, Any] | None:
         """Membaca keadaan paper yang sudah ada pada scope pengguna tanpa lock."""
 
         tenant, user = UUID(tenant_id), UUID(user_id)
         async with self._pool.acquire() as conn:
-            pipeline_version = await resolve_pipeline_version(conn, tenant, user, pipeline_version)
-            row = await conn.fetchrow(_EXISTING_SELECT.format(lock=""), tenant, user, identifier, revision, pipeline_version)
+            selection = await resolve_report_format(conn, tenant, user, pipeline_version, format_id=format_id, revision=format_revision)
+            pipeline_version = selection.pipeline_version
+            row = await conn.fetchrow(_EXISTING_SELECT.format(lock=""), tenant, user, identifier, revision, pipeline_version, selection.format_id)
             return dict(row) if row else None
 
 
@@ -259,7 +206,7 @@ class ManualArxivService:
         """Mengikat repository, adapter untuk operasi ManualArxivService."""
         self._repository, self._adapter = repository, adapter
 
-    async def preview(self, *, tenant_id: str, user_id: str, arxiv_input: str, pipeline_version: str | None = None) -> ManualArxivPreviewResponse:
+    async def preview(self, *, tenant_id: str, user_id: str, arxiv_input: str, pipeline_version: str | None = None, format_id: UUID | None = None, format_revision: int | None = None) -> ManualArxivPreviewResponse:
         """Menampilkan metadata, terjemahan, daftar versi, dan status duplikat."""
 
         ref = parse_arxiv_reference(arxiv_input)
@@ -269,7 +216,7 @@ class ManualArxivService:
         if hasattr(self._adapter, "check_html_availability"):
             has_html, source_mode = await self._adapter.check_html_availability(metadata.identifier, metadata.revision)
 
-        existing = await self._repository.find_existing(tenant_id=tenant_id, user_id=user_id, identifier=metadata.identifier, revision=metadata.revision, pipeline_version=pipeline_version)
+        existing = await self._repository.find_existing(tenant_id=tenant_id, user_id=user_id, identifier=metadata.identifier, revision=metadata.revision, pipeline_version=pipeline_version, format_id=format_id, format_revision=format_revision)
         existing_status, report_id, paper_id, job_id, message = _existing_state(existing)
         abstract_id, translation_status = await self._presentation_translation(metadata, existing)
         version_options = await self._version_options(metadata, ref)
@@ -326,7 +273,7 @@ class ManualArxivService:
             revisions.append(reference.revision)
         return [ManualArxivVersionOption(revision=revision, is_resolved=revision == metadata.revision) for revision in revisions]
 
-    async def submit(self, *, tenant_id: str, user_id: str, arxiv_input: str, idempotency_key: str, withdrawn_confirmation: bool, pipeline_version: str | None = None, correlation_id: UUID) -> ManualArxivResult:
+    async def submit(self, *, tenant_id: str, user_id: str, arxiv_input: str, idempotency_key: str, withdrawn_confirmation: bool, pipeline_version: str | None = None, correlation_id: UUID, format_id: UUID | None = None, format_revision: int | None = None) -> ManualArxivResult:
         """Mengajukan paper manual setelah validasi HTML, withdrawn, dan exclusion."""
 
         ref = parse_arxiv_reference(arxiv_input)
@@ -339,4 +286,4 @@ class ManualArxivService:
             raise WithdrawnConfirmationRequired("withdrawn paper requires explicit confirmation")
         if metadata.withdrawn:
             metadata = ArxivMetadata(**{**metadata.__dict__, "withdrawn": False})
-        return await self._repository.submit(tenant_id=tenant_id, user_id=user_id, metadata=metadata, idempotency_key=idempotency_key, pipeline_version=pipeline_version, correlation_id=correlation_id)
+        return await self._repository.submit(tenant_id=tenant_id, user_id=user_id, metadata=metadata, idempotency_key=idempotency_key, pipeline_version=pipeline_version, correlation_id=correlation_id, format_id=format_id, format_revision=format_revision)

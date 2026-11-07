@@ -56,6 +56,8 @@ def public_failure_code(value: object) -> str | None:
     if not value:
         return None
     allowed = {
+        "SOURCE_CONTEXT_LIMIT",
+        "REPORT_VISUAL_UNAVAILABLE",
         "FULL_TEXT_HTML_UNAVAILABLE",
         "SOURCE_NORMALIZATION_FAILED",
         "SOURCE_REJECTED",

@@ -186,7 +186,7 @@ class AsyncpgV2ReportNotificationAdapter:
 
     async def notify_report_failed(self, job: Job) -> Notification | None:
         """Mengirim notifikasi kegagalan laporan v2 bila jenis job sesuai."""
-        if job.type != "report_generation_v2":
+        if job.type not in {"report_generation_v2", "custom_format_report"}:
             return None
         return await self._service.notify_report_failed(job)
 

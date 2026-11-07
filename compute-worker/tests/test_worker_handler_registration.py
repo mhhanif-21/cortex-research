@@ -21,6 +21,8 @@ PRODUCTION_JOB_TYPES = {
     "personalization_model_training",
     "arxiv_daily_count",
     "report_generation_v2",
+    "format_studio",
+    "custom_format_report",
 }
 LOCAL_JOB_TYPES = PRODUCTION_JOB_TYPES | {"report_generation"}
 

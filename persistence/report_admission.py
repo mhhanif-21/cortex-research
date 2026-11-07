@@ -10,7 +10,7 @@ from uuid import UUID
 from contracts.daily_scheduling import resolve_user_timezone
 
 
-REPORT_JOB_TYPES = frozenset({"report_generation_v2", "report_generation", "generate_report"})
+REPORT_JOB_TYPES = frozenset({"report_generation_v2", "report_generation", "generate_report", "custom_format_report"})
 
 
 class ReportQuotaExceeded(ValueError):

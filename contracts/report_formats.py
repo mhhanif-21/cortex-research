@@ -10,6 +10,7 @@ PIPELINE_VERSION_PROSE_SUMMARY = "prose_summary_v1"
 PIPELINE_VERSION_ASPECT_MATRIX = "aspect_matrix_v1"
 PIPELINE_VERSION_NUMBER_FACTS = "number_facts_v1"
 PIPELINE_VERSION_CRITICAL_REVIEW = "critical_review_v1"
+CUSTOM_FORMAT_PIPELINE = "custom_format_v1"
 
 SOURCE_READTHROUGH: Final[str] = PIPELINE_VERSION_SOURCE_READTHROUGH
 
@@ -22,6 +23,7 @@ SUPPORTED_PIPELINE_VERSIONS: Final[tuple[str, ...]] = (
 )
 
 ADDITIONAL_PIPELINE_VERSIONS: Final[tuple[str, ...]] = SUPPORTED_PIPELINE_VERSIONS[1:]
+READABLE_PIPELINE_VERSIONS: Final[tuple[str, ...]] = SUPPORTED_PIPELINE_VERSIONS + (CUSTOM_FORMAT_PIPELINE,)
 
 REPORT_FORMAT_LABELS: Final[dict[str, str]] = {
     PIPELINE_VERSION_SOURCE_READTHROUGH: "Source Readthrough",
@@ -49,6 +51,8 @@ def is_supported_pipeline_version(pipeline_version: str) -> bool:
 def format_label(pipeline_version: str) -> str:
     """Mengembalikan label bahasa Inggris untuk satu versi pipeline report."""
 
+    if pipeline_version == CUSTOM_FORMAT_PIPELINE:
+        return "Custom Format"
     try:
         return REPORT_FORMAT_LABELS[pipeline_version]
     except KeyError as exc:
@@ -58,6 +62,13 @@ def format_label(pipeline_version: str) -> str:
 def pipeline_version_from_business_key(value: str | None) -> str:
     """Mengekstrak versi pipeline report dari business key job queue."""
 
+    if value and value.startswith("custom:"):
+        parts = value.split(":")
+        if len(parts) != 3:
+            raise ValueError("custom report key must contain format and paper IDs")
+        UUID(parts[1])
+        UUID(parts[2])
+        return CUSTOM_FORMAT_PIPELINE
     if not value or not value.startswith("report:"):
         raise ValueError("report job tidak memiliki business key versi pipeline")
     parts = value.split(":")

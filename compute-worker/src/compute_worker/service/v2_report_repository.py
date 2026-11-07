@@ -65,13 +65,8 @@ class AsyncpgV2ArtifactWriterRepository:
 
     async def uncommitted_assets(self, assets: tuple) -> tuple:
         """Melindungi aset committed ketika pembatalan terjadi di sekitar commit transaksi."""
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT object_key FROM report_private_assets WHERE object_key=ANY($1::text[])",
-                [asset.object_key for asset in assets],
-            )
-        committed = {row["object_key"] for row in rows}
-        return tuple(asset for asset in assets if asset.object_key not in committed)
+        from compute_worker.service.report_assets import uncommitted_assets
+        return await uncommitted_assets(self._pool, assets)
 
     async def persist_success(
         self, publication: V2ReportPublication, job: Job, worker_id: str, now: datetime
@@ -169,19 +164,14 @@ class AsyncpgV2ArtifactWriterRepository:
             publication.result.rendered_html.content_hash,
             now,
         )
-        for asset in publication.private_assets():
-            await conn.execute(
-                """
-                INSERT INTO report_private_assets
-                    (id, report_id, tenant_id, user_id, visual_id, object_key,
-                     source_hash, content_hash, content_type, content_length, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-                ON CONFLICT (report_id, visual_id) DO NOTHING
-                """,
-                asset.asset_id, report_id, asset.tenant_id, asset.user_id, asset.visual_id,
-                asset.object_key, asset.source_hash, asset.content_hash, asset.content_type,
-                len(asset.payload), now,
-            )
+        from contracts.report_document_markdown import document_from_markdown
+        canonical = document_from_markdown(publication.result.report.markdown_content,
+            title=publication.paper.title, format_key=PIPELINE_VERSION_HTML_SINGLE_PAPER_V2,
+            source_identifier=publication.paper.paper_identifier, source_hash=publication.paper.source_hash)
+        await conn.execute("UPDATE report_pipeline_artifacts SET format_payload=$1::jsonb WHERE report_id=$2",
+                           json.dumps({"document": canonical.model_dump(mode="json")}), report_id)
+        from compute_worker.service.report_assets import insert_report_assets
+        await insert_report_assets(conn, publication.private_assets(), report_id, now)
         signal_json = payload["signal"]
         await conn.execute(
             """

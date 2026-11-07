@@ -1,10 +1,11 @@
 """Endpoint pustaka laporan, unduhan aset, dan operasi terkait."""
 
+from persistence.format_studio import StudioNotFoundError, StudioConflictError
 from fastapi import APIRouter, Depends, Header, Path, Query
 from fastapi.responses import RedirectResponse
 from typing import Optional
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid5, NAMESPACE_URL
 from contracts.api.v1.report_pipeline import (
     PipelineVersion,
     RatingRequest,
@@ -46,6 +47,7 @@ async def list_reports(
     pipeline_version: Optional[PipelineVersion] = None,
     sort: ReportSort = "newest",
     group_by_paper: bool = False,
+    format_id: UUID | None = None,
     ctx: RequestContext = Depends(get_request_context),
     scope: TenantScope = Depends(require_active_tenant),
 ):
@@ -54,6 +56,8 @@ async def list_reports(
     tenant_id = scope.tenant_id
     try:
         grouping = {"group_by_paper": True} if group_by_paper else {}
+        if format_id is not None:
+            grouping["format_id"] = format_id
         return await get_report_pipeline_repo().list_reports(
             tenant_id=tenant_id,
             user_id=ctx.principal.user_id,
@@ -71,6 +75,10 @@ async def list_reports(
             sort=sort,
             **grouping,
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except InvalidReportCursorError as exc:
         raise ApplicationError(status_code=422, code=ErrorCode.VALIDATION_ERROR, message=str(exc)) from exc
 
@@ -104,6 +112,28 @@ async def generate_report(
             message="X-Idempotency-Key must not be blank",
         )
     try:
+        if request.pipeline_version is None and request.format_id is None:
+            from core_service.api.format_studio import scoped_repository
+            from persistence.report_format_selection import resolve_report_format
+            from core_service.infrastructure.runtime_bindings import get_runtime_binding, legacy_runtime_bindings
+            pool = get_runtime_binding("database_pool", legacy_runtime_bindings().get("database_pool"))
+            if pool is not None:
+                repository = scoped_repository(ctx, scope)
+                async with repository.pool.acquire() as conn:
+                    async with conn.transaction():
+                        selection = await resolve_report_format(conn, repository.tenant, repository.user)
+                if selection.format_id:
+                    request = request.model_copy(update={"format_id": selection.format_id, "format_revision": selection.revision})
+        if request.format_id is not None:
+            from contracts.api.v1.format_studio import CustomReportRequest
+            from core_service.api.format_studio import scoped_repository
+            from core_service.api.custom_report_submission import submit_custom_report
+            body = CustomReportRequest(
+                request_id=uuid5(NAMESPACE_URL, f"custom-report:{scope.tenant_id}:{ctx.principal.user_id}:{idempotency_key}"),
+                paper_id=request.paper_id, format_id=request.format_id, revision=request.format_revision,
+            )
+            return await submit_custom_report(scoped_repository(ctx, scope), body, ctx.correlation_id,
+                                              idempotency_key=idempotency_key)
         return await get_report_pipeline_repo().submit(
             tenant_id=tenant_id,
             user_id=ctx.principal.user_id,
@@ -112,6 +142,10 @@ async def generate_report(
             idempotency_key=idempotency_key,
             correlation_id=ctx.correlation_id,
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except ReportPipelineNotFoundError as exc:
         raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(exc))
     except ReportPipelineConflictError as exc:
@@ -131,6 +165,10 @@ async def get_report_generation_status(
         return await get_report_pipeline_repo().get_status(
             tenant_id=tenant_id, user_id=ctx.principal.user_id, report_id=job_id
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except ReportPipelineNotFoundError as exc:
         raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(exc))
 
@@ -151,6 +189,10 @@ async def retry_report_generation(
             job_id=job_id,
             correlation_id=ctx.correlation_id,
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except ReportPipelineNotFoundError as exc:
         raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(exc)) from exc
     except ReportPipelineConflictError as exc:
@@ -171,6 +213,10 @@ async def get_report(
         return await get_report_pipeline_repo().get_report(
             tenant_id=tenant_id, user_id=ctx.principal.user_id, report_id=report_id
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except ReportPipelineNotFoundError as exc:
         raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(exc))
 
@@ -190,6 +236,10 @@ async def get_report_asset(
             tenant_id=tenant_id, user_id=ctx.principal.user_id,
             report_id=report_id, asset_id=asset_id,
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except ReportPipelineNotFoundError as exc:
         # Deliberately indistinguishable for missing and cross-tenant assets.
         raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message="report asset not found") from exc
@@ -206,6 +256,10 @@ async def delete_report(
         tenant_id = scope.tenant_id
         user_id = ctx.principal.user_id
         await get_report_pipeline_repo().delete_report(tenant_id=tenant_id, user_id=user_id, report_id=report_id)
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except ReportPipelineNotFoundError as e:
         raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(e))
 
@@ -222,6 +276,10 @@ async def rate_report(
     tenant_id = scope.tenant_id
     try:
         saved = await get_report_pipeline_repo().rate_report(tenant_id=tenant_id, user_id=ctx.principal.user_id, report_id=report_id, score=request.score)
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except ReportPipelineNotFoundError as exc:
         raise ApplicationError(status_code=404, code=ErrorCode.NOT_FOUND, message=str(exc)) from exc
     return {"report_id": str(report_id), "score": saved}

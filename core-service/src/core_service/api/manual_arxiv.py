@@ -1,5 +1,6 @@
 """Router pembuatan laporan manual arXiv yang memakai satu dependency scope tenant aktif."""
 
+from persistence.format_studio import StudioNotFoundError, StudioConflictError
 from fastapi import APIRouter, Depends, Header
 from contracts.api.v1.manual_arxiv import (
     ManualArxivPreviewRequest,
@@ -50,7 +51,12 @@ async def preview_manual_arxiv(
             user_id=ctx.principal.user_id,
             arxiv_input=command.arxiv_input,
             pipeline_version=command.pipeline_version,
+            **({"format_id": command.format_id, "format_revision": command.format_revision} if command.format_id else {}),
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except ArxivNotFoundError as exc:
         raise ApplicationError(code=ErrorCode.NOT_FOUND, message=str(exc), status_code=404) from exc
     except ManualArxivError as exc:
@@ -74,8 +80,13 @@ async def submit_manual_arxiv(
             idempotency_key=x_idempotency_key.strip(),
             withdrawn_confirmation=command.withdrawn_confirmation,
             pipeline_version=command.pipeline_version,
+            **({"format_id": command.format_id, "format_revision": command.format_revision} if command.format_id else {}),
             correlation_id=ctx.correlation_id,
         )
+    except StudioNotFoundError as error:
+        raise ApplicationError(code=ErrorCode.NOT_FOUND, message="Paper or format not found", status_code=404) from error
+    except StudioConflictError as error:
+        raise ApplicationError(code=ErrorCode.CONFLICT, message=str(error), status_code=409) from error
     except WithdrawnConfirmationRequired as exc:
         raise ApplicationError(code=ErrorCode.WITHDRAWN_CONFIRMATION_REQUIRED, message=str(exc), status_code=409) from exc
     except ArxivNotFoundError as exc:

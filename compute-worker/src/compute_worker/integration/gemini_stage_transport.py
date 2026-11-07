@@ -27,6 +27,7 @@ from compute_worker.service.report_formats.schema_registry import (
 )
 from compute_worker.domain.daily_discovery import DailyRankingOutput
 from compute_worker.domain.inactivity_generation import InactivitySelectionOutput
+from contracts.format_studio import STUDIO_OUTPUT_MODELS
 
 
 GEMINI_HOST = "generativelanguage.googleapis.com"
@@ -34,6 +35,7 @@ DEFAULT_GEMINI_TIMEOUT_SECONDS = 60.0
 _MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._:-]+$")
 
 _V2_OUTPUT_MODELS: dict[str, type[Any]] = {
+    **STUDIO_OUTPUT_MODELS,
     "daily-ranking@1.0": DailyRankingOutput,
     "inactivity-final-selection@1.0": InactivitySelectionOutput,
     "research-content-plan@2.0": ContentPlanOutput,
@@ -80,6 +82,8 @@ def _gemini_schema(node: Mapping[str, Any], definitions: Mapping[str, Any]) -> d
         "boolean": "BOOLEAN",
     }
     converted: dict[str, Any] = {"type": type_map.get(str(raw_type), "STRING")}
+    if isinstance(node.get("description"), str):
+        converted["description"] = node["description"]
 
     enum = node.get("enum")
     if isinstance(enum, list):
@@ -127,6 +131,7 @@ class GeminiStageHttpTransport:
         """Mengikat api_key, client_factory untuk operasi GeminiStageHttpTransport."""
         self._api_key = api_key.strip()
         self._client_factory = client_factory or httpx.AsyncClient
+        self.last_error_details: dict[str, object] = {}
 
     async def __call__(
         self,
@@ -149,6 +154,11 @@ class GeminiStageHttpTransport:
             "responseMimeType": "application/json",
             "temperature": 0.0,
         }
+        if schema_id in STUDIO_OUTPUT_MODELS:
+            # Studio memakai pengaturan Gemini 3 untuk penalaran dan menghindari pengulangan deterministik.
+            generation_config.update(temperature=1.0, thinkingConfig={
+                "thinkingLevel": "high" if schema_id.startswith("format-studio-section-review@") else "medium",
+            })
         response_schema = response_schema_for_v2(schema_id)
         if response_schema is not None:
             generation_config["responseSchema"] = response_schema
@@ -180,6 +190,7 @@ class GeminiStageHttpTransport:
             raise TimeoutError("Gemini stage request timed out") from exc
 
         body, finish_reason = _extract_response_text(response)
+        self.last_error_details = safe_provider_limits(response)
         return GeminiStageResponse(
             status_code=response.status_code,
             body=body,
@@ -196,6 +207,26 @@ def _untrusted_user_text(untrusted_input: Mapping[str, object]) -> str:
     return json.dumps(
         dict(untrusted_input), ensure_ascii=False, sort_keys=True, separators=(",", ":")
     )
+
+
+def safe_provider_limits(response: httpx.Response) -> dict[str, object]:
+    """Mengambil hanya identitas quota dan jeda retry tanpa menyimpan pesan atau identitas proyek."""
+    if response.status_code != 429:
+        return {}
+    result: dict[str, object] = {"status_code": 429, "quota_ids": []}
+    try:
+        details = response.json().get("error", {}).get("details", [])
+        for detail in details:
+            delay = detail.get("retryDelay")
+            if isinstance(delay, str) and re.fullmatch(r"\d+(?:\.\d+)?s", delay):
+                result["retry_after_seconds"] = min(86400.0, float(delay[:-1]))
+            for violation in detail.get("violations", []):
+                identifier = violation.get("quotaId")
+                if isinstance(identifier, str) and re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", identifier):
+                    result["quota_ids"].append(identifier)
+    except (AttributeError, TypeError, ValueError):
+        return {"status_code": 429, "quota_ids": []}
+    return result
 
 
 def configured_gemini_stage_transport() -> GeminiStageHttpTransport:

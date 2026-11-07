@@ -85,6 +85,7 @@ class AsyncpgPaperRepository(PaperWriteMixin, AsyncPaperReadRepository):
             report_id=str(row["report_id"]) if "report_id" in row and row["report_id"] is not None else None,
             next_attempt_at=row["next_attempt_at"] if "next_attempt_at" in row else None,
             pipeline_version=row["pipeline_version"] if "pipeline_version" in row else None,
+            format_label=row.get("format_label"),
             job_status=row["job_status"] if "job_status" in row else None,
             failure_code=public_failure_code(row["error_reason"]) if "error_reason" in row else None,
         )

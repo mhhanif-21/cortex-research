@@ -103,6 +103,7 @@ class ReportPipelineRepository(ABC):
         pipeline_version: str | None = None,
         sort: ReportSort = "newest",
         group_by_paper: bool = False,
+        format_id: UUID | None = None,
     ) -> ReportPage:
         """Mendaftar laporan pengguna dengan filter dan paginasi."""
         pass

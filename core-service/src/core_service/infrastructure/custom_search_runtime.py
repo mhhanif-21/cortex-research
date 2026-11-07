@@ -51,12 +51,14 @@ class CustomSearchService:
 
     async def search(
         self, *, tenant_id: str, user_id: str, category_key: str, max_results: int,
+        studio_room_id: UUID | None = None,
     ) -> CustomSearchResponse:
         """Menemukan kandidat untuk satu atau beberapa kategori dan menyimpan sesi."""
 
         groups, _ = await load_arxiv_catalog()
         categories = resolve_search_categories(category_key, groups)
-        await self._repository.expire_stale_sessions(tenant_id, user_id)
+        if studio_room_id is None:
+            await self._repository.expire_stale_sessions(tenant_id, user_id)
 
         # Gabungkan hasil lintas kategori secara stabil lalu deduplikasi arxiv_id.
         metadata_list: list[Any] = []
@@ -69,7 +71,8 @@ class CustomSearchService:
                     metadata_list.append(metadata)
 
         arxiv_ids = [m.identifier for m in metadata_list]
-        excluded_ids = await self._repository.filter_candidates(tenant_id, user_id, arxiv_ids)
+        excluded_ids = (await self._repository.filter_candidates(tenant_id, user_id, arxiv_ids)
+                        if studio_room_id is None else set())
 
         total_found = len(metadata_list)
         total_excluded = 0
@@ -129,6 +132,7 @@ class CustomSearchService:
             session_id=session_id, category_key=joined_key,
             category_name=joined_name, max_results=max_results,
             candidates=candidate_dicts,
+            **({"studio_room_id": studio_room_id} if studio_room_id is not None else {}),
         )
 
         contract_candidates = [
@@ -171,6 +175,7 @@ class CustomSearchService:
         pipeline_version: str | None,
         correlation_id: UUID,
         idempotency_key: str,
+        format_id: UUID | None = None, format_revision: int | None = None,
     ) -> CustomSearchGenerateResponse:
         """Membuat job laporan untuk kandidat terpilih dari satu sesi pencarian."""
 
@@ -179,6 +184,7 @@ class CustomSearchService:
             session_id=session_id, selected_candidate_ids=selected_candidate_ids,
             pipeline_version=pipeline_version,
             correlation_id=correlation_id, idempotency_key=idempotency_key,
+            **({"format_id": format_id, "format_revision": format_revision} if format_id else {}),
         )
         return CustomSearchGenerateResponse(
             generated_count=gen,

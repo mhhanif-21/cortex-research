@@ -18,7 +18,7 @@ from contracts.api.v1.papers import TriageRequest, TriageResult
 from contracts.redaction import redact_sensitive_fields
 from core_service.domain.identifier import parse_uuid
 from core_service.domain.job_queue_enqueue import enqueue_job
-from core_service.domain.report_format_settings import resolve_pipeline_version
+from persistence.report_format_selection import resolve_report_format, enqueue_selected_report
 
 
 def _configured_manual_daily_quota() -> int | None:
@@ -182,11 +182,12 @@ class AsyncpgTriageRepository:
                     uuid4(), tenant, user, str(paper), score, source, now,
                 )
                 if action == "accept":
-                    pipeline_version = await resolve_pipeline_version(conn, tenant, user, None)
+                    selection = await resolve_report_format(conn, tenant, user)
+                    pipeline_version = selection.pipeline_version
                     business_key = f"report:{pipeline_version}:{paper}"
                     accept_idempotency = f"triage-accept:{paper}"
-                    await enqueue_job(
-                        conn,
+                    await enqueue_selected_report(
+                        conn, selection=selection, paper_id=paper,
                         tenant_id=tenant,
                         user_id=user,
                         job_type="report_generation_v2",

@@ -23,6 +23,7 @@ class Paper(BaseModel):
     report_id: Optional[str] = None
     next_attempt_at: Optional[datetime] = None
     pipeline_version: Optional[str] = None
+    format_label: Optional[str] = None
     job_status: Optional[str] = None
     failure_code: Optional[str] = None
     decision: Literal["undecided", "selected", "rejected", "skipped"] = "undecided"

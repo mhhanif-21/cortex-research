@@ -81,11 +81,13 @@ def _include_production_routes(router: APIRouter, capabilities: frozenset[str]) 
 
         router.include_router(custom_search.router)
     if "library" in capabilities:
-        from core_service.api import notifications, report_formats, reports
+        from core_service.api import notifications, report_formats, reports, format_studio, custom_report_formats
 
         router.include_router(reports.router)
         router.include_router(notifications.router)
         router.include_router(report_formats.router)
+        router.include_router(format_studio.router)
+        router.include_router(custom_report_formats.router)
 
 
 def _include_local_routes(router: APIRouter) -> None:
@@ -107,6 +109,7 @@ def _include_local_routes(router: APIRouter) -> None:
     )
 
     from core_service.api import dashboard, paper_reads
+    from core_service.api import format_studio, custom_report_formats
 
     for route in (
         settings.router,
@@ -123,5 +126,7 @@ def _include_local_routes(router: APIRouter) -> None:
         custom_search.router,
         manual_arxiv.router,
         notifications.router,
+        format_studio.router,
+        custom_report_formats.router,
     ):
         router.include_router(route)

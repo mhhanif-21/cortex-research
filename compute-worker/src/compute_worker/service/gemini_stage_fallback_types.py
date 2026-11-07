@@ -32,8 +32,8 @@ DEFAULT_STAGE_TIMEOUT_SECONDS = 60.0
 DEFAULT_PROVIDER_REQUEST_CAP = 30
 DEFAULT_MAX_INPUT_CHARACTERS = 240_000
 
-_PLAN_STAGES = frozenset({"1a_content_plan", "1b_structure_plan"})
-_WRITE_REPAIR_STAGES = frozenset({"3_write", "4b_repair"})
+_PLAN_STAGES = frozenset({"1a_content_plan", "1b_structure_plan", "studio_plan"})
+_WRITE_REPAIR_STAGES = frozenset({"3_write", "4b_repair", "studio_write"})
 _FORMAT_WRITE_STAGES = frozenset(
     {
         "format_outline",
@@ -172,6 +172,9 @@ class ProviderRequestBudget:
 def timeout_for_stage(stage: PipelineStage) -> float:
     """Return the owner-locked timeout or the temporary explicit default."""
 
+    studio_timeouts = {"studio_chat": 30.0, "studio_plan": 45.0, "studio_write": 60.0, "studio_evaluate": 45.0}
+    if stage in studio_timeouts:
+        return studio_timeouts[stage]
     if stage in _PLAN_STAGES:
         return PLAN_TIMEOUT_SECONDS
     if stage in _WRITE_REPAIR_STAGES or stage in _FORMAT_WRITE_STAGES:

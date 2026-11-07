@@ -8,7 +8,7 @@ from datetime import datetime
 from uuid import UUID
 
 from contracts.api.v1.report_pipeline import ReportListItem, ReportPage, ReportSort
-from contracts.report_formats import SUPPORTED_PIPELINE_VERSIONS
+from contracts.report_formats import READABLE_PIPELINE_VERSIONS, format_label
 from contracts.arxiv_library_categories import library_category_terms
 from core_service.domain.json_lists import string_list
 from core_service.domain.report_cursor import decode_report_cursor, encode_report_cursor
@@ -27,6 +27,7 @@ class ReportLibraryReadMixin:
         pipeline_version: str | None = None,
         sort: ReportSort = "newest",
         group_by_paper: bool = False,
+        format_id: UUID | None = None,
     ) -> ReportPage:
         """Mendaftar laporan pengguna dengan filter dan paginasi."""
         context = hashlib.sha256(json.dumps({
@@ -37,6 +38,7 @@ class ReportLibraryReadMixin:
             "generated_to": generated_to.isoformat() if generated_to else None,
             "pipeline_version": pipeline_version,
             "group_by_paper": group_by_paper,
+            "format_id": str(format_id) if format_id else None,
         }, sort_keys=True).encode()).hexdigest()
         cursor_value = decode_report_cursor(cursor, sort=sort, context=context)
         tenant_uuid = UUID(tenant_id)
@@ -44,7 +46,9 @@ class ReportLibraryReadMixin:
         report_status = status or "report_ready"
 
         query = """
-            SELECT r.id, r.paper_id, r.status, r.pipeline_version, LEFT(r.content_markdown, 1024) AS summary_source,
+            SELECT r.id, r.paper_id, r.status, r.pipeline_version,r.format_id,r.format_revision,
+                   (SELECT f.specification->>'name' FROM report_format_revisions f WHERE f.format_id=r.format_id AND f.revision=r.format_revision AND f.tenant_id=$1 AND f.user_id=$2) AS custom_format_name,
+                   LEFT(r.content_markdown, 1024) AS summary_source,
                    r.generated_at, r.version,
                    p.title, COALESCE(p.authors, '[]'::jsonb) AS authors,
                    COALESCE((
@@ -79,8 +83,11 @@ class ReportLibraryReadMixin:
               AND r.content_markdown IS NOT NULL
         """
         args: list[object] = [
-            tenant_uuid, user_uuid, report_status, list(SUPPORTED_PIPELINE_VERSIONS)
+            tenant_uuid, user_uuid, report_status, list(READABLE_PIPELINE_VERSIONS)
         ]
+        if format_id is not None:
+            query += f" AND r.format_id=${len(args)+1}\n"
+            args.append(format_id)
         if keyword:
             # Kata kunci menjangkau judul paper maupun isi laporan yang sudah tersimpan.
             query += f" AND (p.title ILIKE ${len(args)+1} OR r.content_markdown ILIKE ${len(args)+1})\n"
@@ -163,6 +170,8 @@ class ReportLibraryReadMixin:
                 paper_id=row["paper_id"],
                 status=str(row["status"]),
                 pipeline_version=str(row["pipeline_version"]),
+                format_id=row["format_id"], format_revision=row["format_revision"],
+                format_label=row["custom_format_name"] or format_label(str(row["pipeline_version"])),
                 summary=report_summary(row["summary_source"]),
                 signal_refs=list(row["signal_refs"] or []),
                 title=str(row["title"]),

@@ -31,7 +31,7 @@ seed:
 
 .PHONY: test-contracts
 test-contracts: python-test-image
-	docker run --rm -v "$$(pwd):/workspace" -w /workspace -e PYTHONPATH=/workspace $(PYTHON_TEST_IMAGE) python -m pytest tests/contracts/
+	docker run --rm -v "$$(pwd):/workspace" -w /workspace -e PYTHONPATH=/workspace/core-service/src:/workspace/compute-worker/src:/workspace $(PYTHON_TEST_IMAGE) python -m pytest $(if $(TEST_TARGET),$(TEST_TARGET),tests/contracts/)
 
 .PHONY: test-db
 test-db: python-test-image
@@ -215,3 +215,7 @@ docker-status:
 	@echo "=== Docker Disk Usage Summary ==="
 	docker system df
 
+
+.PHONY: format-studio-pilot
+format-studio-pilot: python-test-image
+	docker run --rm --user "$$(id -u):$$(id -g)" --env-file .env -v "$$(pwd):/workspace" -w /workspace -e PYTHONPATH=/workspace/compute-worker/src:/workspace/core-service/src:/workspace $(PYTHON_TEST_IMAGE) python scripts/tools/format_studio_pilot.py --request "$(REQUEST)"

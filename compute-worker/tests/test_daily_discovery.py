@@ -245,7 +245,7 @@ def test_production_daily_router_has_only_durable_adapters(monkeypatch):
         "inactivity_autonomous_generation", "inactivity_summary", "daily_fetch", "rank_candidates",
         "daily_reminder", "translation_batch", "report_generation_v2",
         "triage.proxy_interest_score", "personalization_model_training",
-        "arxiv_daily_count",
+        "arxiv_daily_count", "format_studio", "custom_format_report",
     }
     assert isinstance(router._handlers["daily_fetch"], DailyDiscoveryJobHandler)
     assert isinstance(router._handlers["inactivity_autonomous_generation"], InactivityGenerationJobHandler)

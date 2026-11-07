@@ -7,6 +7,10 @@ from typing import Literal
 
 
 PipelineStage = Literal[
+    "studio_chat",
+    "studio_plan",
+    "studio_write",
+    "studio_evaluate",
     "daily_ranking",
     "inactivity_final_selection",
     "1a_content_plan",

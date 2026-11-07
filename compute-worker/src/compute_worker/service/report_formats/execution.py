@@ -69,6 +69,8 @@ class FormatReportExecutionService:
             graph_version=artifacts.graph_version,
             source_hash=paper.source_hash,
             artifacts=artifacts,
+            source_identifier=paper.paper_identifier,
+            paper_title=paper.title,
         )
         return await self._artifact_writer.persist_success(
             publication, job, self._worker_id, datetime.now(timezone.utc)

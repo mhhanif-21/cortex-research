@@ -13,7 +13,7 @@ from compute_worker.service.inactivity_generation_handler import InactivityGener
 from compute_worker.service.personalization_scoring_service import ProxyInterestScoreJobHandler
 from compute_worker.service.personalization_training_handler import PersonalizationTrainingJobHandler
 from compute_worker.service.translation_handler import TranslationJobHandler
-from compute_worker.service.v2_report_handler import V2ReportFailureNotifier, V2ReportJobHandler
+from compute_worker.service.v2_report_handler import V2ReportJobHandler
 
 PoolProvider = Callable[[], Awaitable[object]]
 
@@ -64,11 +64,30 @@ def build_job_router(
         PersonalizationTrainingJobHandler(pool_provider),
     )
     router.register("arxiv_daily_count", ArxivDailyCountJobHandler(pool_provider))
+    from compute_worker.service.format_studio.handler import FormatStudioJobHandler
+    router.register("format_studio", FormatStudioJobHandler(pool_provider))
+    from compute_worker.service.format_studio.report_handler import CustomFormatReportJobHandler
+    custom_handler = CustomFormatReportJobHandler(pool_provider)
+    router.register("custom_format_report", custom_handler)
 
     v2_handler = V2ReportJobHandler(
         pool_provider,
         worker_id=(worker_id or os.getenv("WORKER_ID", "").strip() or "worker-runtime"),
     )
     router.register("report_generation_v2", v2_handler)
-    router.report_notifier = V2ReportFailureNotifier(v2_handler)
+    router.report_notifier = ReportFailureDispatcher({"report_generation_v2": v2_handler, "custom_format_report": custom_handler})
     return router
+
+
+class ReportFailureDispatcher:
+    """Mengarahkan notifikasi terminal ke handler laporan sesuai tipe job yang terdaftar."""
+
+    def __init__(self, handlers):
+        """Mengikat handler tanpa memperluas notifikasi ke job nonlaporan."""
+        self.handlers = handlers
+
+    async def notify_report_failed(self, job):
+        """Mengirim notifikasi dengan aturan idempotency inbox yang sudah digunakan."""
+        handler = self.handlers.get(job.type)
+        if handler:
+            await handler.notify_report_failed(job)

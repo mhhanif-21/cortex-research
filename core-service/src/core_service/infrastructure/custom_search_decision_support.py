@@ -56,6 +56,7 @@ async def persist_session_finalization(
     selected_candidate_ids: list[UUID],
     idempotency_key: str,
     correlation_id: UUID,
+    format_reference: dict | None = None,
 ) -> None:
     """Mencatat identitas permintaan final agar replay sesi dapat diverifikasi."""
     await conn.execute(
@@ -65,7 +66,8 @@ async def persist_session_finalization(
                     'custom_search_generate',$5::jsonb,$6)""",
         uuid4(), tenant, user, str(session_id),
         json.dumps({"idempotency_key": idempotency_key,
-                    "selected_candidate_ids": sorted(str(value) for value in selected_candidate_ids)}),
+                    "selected_candidate_ids": sorted(str(value) for value in selected_candidate_ids),
+                    "format_reference": format_reference}),
         correlation_id,
     )
 
@@ -77,16 +79,25 @@ async def load_completed_replay(
     session_id: UUID,
     selected_candidate_ids: list[UUID],
     idempotency_key: str,
+    *, requested_pipeline=None, requested_format=None, requested_revision=None,
 ) -> tuple[int, int, list[dict]] | None:
     """Memulihkan respons sukses hanya untuk pilihan kandidat yang sama persis."""
     finalization = await conn.fetchrow(
-        """SELECT metadata->>'selected_candidate_ids' AS selected_candidate_ids
+        """SELECT metadata->>'selected_candidate_ids' AS selected_candidate_ids, metadata->'format_reference' AS format_reference
            FROM audit_log WHERE tenant_id=$1 AND user_id=$2
              AND event_type='custom_search_finalized' AND entity_type='custom_search_session'
              AND entity_id=$3 AND metadata->>'idempotency_key'=$4""",
         tenant, user, str(session_id), idempotency_key,
     )
     if finalization is None:
+        return None
+    reference = finalization["format_reference"] or {}
+    if isinstance(reference, str):
+        reference = json.loads(reference)
+    if requested_pipeline is not None and reference and reference.get("pipeline_version") != requested_pipeline:
+        return None
+    if requested_format is not None and (reference.get("format_id") != str(requested_format) or
+            reference.get("format_revision") != requested_revision):
         return None
     recorded = {UUID(str(value)) for value in json.loads(finalization["selected_candidate_ids"])}
     if recorded != set(selected_candidate_ids):
@@ -113,9 +124,12 @@ async def load_completed_replay(
             return None
         job = await conn.fetchrow(
             """SELECT job_id FROM job_queue WHERE tenant_id=$1 AND user_id=$2
-               AND job_type='report_generation_v2' AND business_key LIKE $3
+               AND job_type=$5 AND business_key LIKE $3
                AND idempotency_key=$4 ORDER BY created_at DESC LIMIT 1""",
-            tenant, user, f"report:%:{paper['id']}", f"{idempotency_key}_{paper['id']}",
+            tenant, user,
+            f"custom:{reference['format_id']}:{paper['id']}" if reference.get('format_id') else f"report:%:{paper['id']}",
+            f"{idempotency_key}_{paper['id']}",
+            "custom_format_report" if reference.get('format_id') else "report_generation_v2",
         )
         if job is None:
             return None

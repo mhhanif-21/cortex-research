@@ -7,6 +7,8 @@ from uuid import uuid4
 
 import psycopg2
 
+from persistence.cortex_namespace import HEAD
+
 
 def migrate(*arguments):
     """Menjalankan migrasi proyek terhadap database test yang sama secara berurutan."""
@@ -38,7 +40,7 @@ def test_upgrade_backfills_active_jobs_without_reinterpreting_provider_ledger(ru
             cursor.execute("SELECT sum(units) FROM quota_usage_log WHERE user_id=%s", (str(user),))
             assert cursor.fetchone()[0] == 99
             cursor.execute("SELECT version_num FROM cortex.alembic_version")
-            assert cursor.fetchall() == [("c11arxivgroups01",)]
+            assert cursor.fetchall() == [(HEAD,)]
     finally:
         connection.close()
         migrate("upgrade", "head")

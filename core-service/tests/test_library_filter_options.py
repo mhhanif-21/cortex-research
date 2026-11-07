@@ -37,7 +37,7 @@ def test_facets_include_categories_after_first_page_and_are_user_scoped(client_a
     body = response.json()
     assert body["categories"] == [group.name for group in ARXIV_TAXONOMY]
     assert body["formats"] == [
-        {"pipeline_version": "html_single_paper_v2", "format_label": "Source Readthrough"}
+        {"pipeline_version": "html_single_paper_v2", "format_label": "Source Readthrough", "format_id": None}
     ]
 
 

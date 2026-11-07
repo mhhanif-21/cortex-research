@@ -10,7 +10,7 @@ from persistence.report_admission import REPORT_JOB_TYPES
 
 async def mark_report_paper_processing(conn, row, now: datetime) -> None:
     """Menaikkan status paper ke processing ketika job report diklaim."""
-    if str(row["job_type"]) != "report_generation_v2":
+    if str(row["job_type"]) not in {"report_generation_v2", "custom_format_report"}:
         return
     paper_id = report_paper_id(row["business_key"])
     if paper_id is None:

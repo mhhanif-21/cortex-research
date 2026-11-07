@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import time
 from typing import Any
+from uuid import UUID
 
 from contracts.api.v1 import UserSettings, UserSettingsPatch
 from contracts.report_formats import (
@@ -73,6 +74,13 @@ def _validated_generation_config(value: Any) -> dict[str, Any] | None:
         not isinstance(version, str) or version not in SUPPORTED_PIPELINE_VERSIONS
     ):
         raise ValueError("generation_config.default_pipeline_version is not supported")
+    selected = config.get("default_format")
+    if selected is not None:
+        if not isinstance(selected, dict) or set(selected) != {"kind", "format_id"} or selected.get("kind") != "custom":
+            raise ValueError("generation_config.default_format is invalid")
+        if not isinstance(selected["format_id"], str):
+            raise ValueError("generation_config.default_format.format_id must be a UUID")
+        selected["format_id"] = str(UUID(selected["format_id"]))
     minimum = config.get("min_reports", MIN_REPORTS)
     maximum = config.get("max_reports", MAX_REPORTS)
     if (
@@ -208,6 +216,17 @@ class AsyncpgSettingsRepository(SettingsRepository):
                         "default_pipeline_version", DEFAULT_PIPELINE_VERSION
                     )
                     patch_generation.setdefault("default_pipeline_version", current_version)
+                    if "default_format" not in patch_generation:
+                        patch_generation["default_format"] = (current.generation_config or {}).get("default_format")
+                    selected = patch_generation.get("default_format")
+                    if selected:
+                        from persistence.report_admission import lock_report_account
+                        from persistence.report_format_selection import resolve_report_format
+                        await lock_report_account(conn, tenant_uuid, user_uuid)
+                        try:
+                            await resolve_report_format(conn, tenant_uuid, user_uuid, format_id=UUID(selected["format_id"]))
+                        except LookupError as error:
+                            raise ValueError("The selected default format is unavailable") from error
                     next_generation = patch_generation
 
                 next_settings = UserSettings(
