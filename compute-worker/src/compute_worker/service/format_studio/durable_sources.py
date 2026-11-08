@@ -27,6 +27,10 @@ class DurableStudioSources:
         """Memakai penyusun konteks yang sama dengan pilot nyata."""
         return StudioSources.context(self.local, source)
 
+    def chat_summary(self, source: dict) -> dict:
+        """Memakai ringkasan metadata yang sama dengan sumber lokal."""
+        return StudioSources.chat_summary(self.local, source)
+
     async def attach(self, reference: str) -> dict:
         """Mematerialisasi gambar sekali dan menyimpan manifest berbasis hash ke state room."""
         parsed = parse_arxiv_reference(reference)

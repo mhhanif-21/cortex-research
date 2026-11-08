@@ -176,3 +176,67 @@ def test_numeric_tokens_preserve_full_values_with_units_and_normalize_safe_decim
     assert "25" not in numeric_tokens("1.25TB")
     assert canonicalize_numeric_prose("Data 4,5 juta; skor 1,25. Bukan 25.", {"4.5", "1.25"}) == "Data 4.5 juta; skor 1.25. Bukan 25."
     assert canonicalize_numeric_prose("Nilai 1,234", {"1.234"}) == "Nilai 1,234"
+
+
+def test_build_section_batches_partitions_adaptively():
+    """Pembagian batch adaptif mengelompokkan sampai 3 bagian dan memisahkan bagian besar."""
+    from compute_worker.service.format_studio.writing import build_section_batches
+
+    two_sec_spec = FormatSpecification.model_validate({
+        "name": "Two Sections", "language": "Indonesian", "instructions": "Explain",
+        "sections": [
+            {"id": "s1", "title": "S1", "instructions": "Intro", "min_words": 100, "max_words": 200,
+             "required_topics": [], "depends_on": [], "coverage_from": [], "figures": "never", "tables": "never"},
+            {"id": "s2", "title": "S2", "instructions": "Body", "min_words": 150, "max_words": 250,
+             "required_topics": [], "depends_on": [], "coverage_from": [], "figures": "never", "tables": "never"},
+        ],
+        "length_rules": [],
+    })
+    batches = build_section_batches(["s1", "s2"], two_sec_spec)
+    assert batches == [["s1", "s2"]]
+
+    four_sec_spec = FormatSpecification.model_validate({
+        "name": "Four Sections", "language": "Indonesian", "instructions": "Explain",
+        "sections": [
+            {"id": f"s{i}", "title": f"S{i}", "instructions": "Text", "min_words": 50, "max_words": 150,
+             "required_topics": [], "depends_on": [], "coverage_from": [], "figures": "never", "tables": "never"}
+            for i in range(1, 5)
+        ],
+        "length_rules": [],
+    })
+    batches_4 = build_section_batches([f"s{i}" for i in range(1, 5)], four_sec_spec)
+    assert batches_4 == [["s1", "s2", "s3"], ["s4"]]
+
+    large_sec_spec = FormatSpecification.model_validate({
+        "name": "Large Section", "language": "Indonesian", "instructions": "Explain",
+        "sections": [
+            {"id": "small", "title": "Small", "instructions": "Short", "min_words": 50, "max_words": 150,
+             "required_topics": [], "depends_on": [], "coverage_from": [], "figures": "never", "tables": "never"},
+            {"id": "large", "title": "Large", "instructions": "Long", "min_words": 300, "max_words": 550,
+             "required_topics": [], "depends_on": [], "coverage_from": [], "figures": "never", "tables": "never"},
+        ],
+        "length_rules": [],
+    })
+    batches_large = build_section_batches(["small", "large"], large_sec_spec)
+    assert batches_large == [["small"], ["large"]]
+
+
+@pytest.mark.asyncio
+async def test_adaptive_batch_write_pipeline_execution(tmp_path):
+    """Pipeline penulisan batch menghasilkan ReportDocument lengkap dan validasi deterministik."""
+    from uuid import uuid4
+    from compute_worker.service.format_studio.pipeline import StudioPipeline
+    from compute_worker.service.format_studio.storage import StudioStore
+    from support_format_studio import FixtureSources, FixtureProvider
+
+    store = StudioStore(tmp_path)
+    room = store.create(str(uuid4()))
+    room.update(specification=deepcopy(SPEC), spec_version=1)
+    provider = FixtureProvider()
+    pipeline = StudioPipeline(store, FixtureSources(), provider)
+    run = await pipeline.generate(room, SOURCE["id"])
+    assert run["status"] == "ready"
+    assert "document" in run
+    assert run["document"]["format_key"] == room["id"]
+    assert len(run["outputs"]) == 1
+    assert run["outputs"][0]["section_id"] == "idea"

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 
 from contracts.arxiv import parse_arxiv_reference, ArxivLiveMetadataAdapter
 from compute_worker.integration.arxiv_html_acquirer import ArxivFullTextHtmlAcquirer
@@ -10,9 +11,41 @@ from compute_worker.service.html_paper_normalizer import HtmlPaperNormalizer
 from compute_worker.service.format_studio.storage import StudioStore
 from compute_worker.service.format_studio.quality import evidence_catalog
 
+CONTEXT_BUDGET = 120_000
+# Bagian periferal dibuang paling awal, lampiran hanya jika anggaran masih terlampaui.
+PERIPHERAL_HEADING = re.compile(
+    r"^\s*(?:\d+(?:\.\d+)*\.?\s+)?(?:references?|bibliography|acknowledg(?:e)?ments?|author contributions?|funding)\s*$", re.I)
+APPENDIX_HEADING = re.compile(r"^\s*(?:appendix|appendices|supplementary)\b", re.I)
+
 
 class SourceContextLimitError(ValueError):
     """Sumber terlalu panjang untuk batas konteks yang didukung tanpa pemotongan diam-diam."""
+
+
+def fit_sections(sections: list[dict], budget: int) -> tuple[list[dict], list[dict]]:
+    """Membuang bagian periferal lalu lampiran dari belakang sampai muat; bagian inti tidak pernah dipotong."""
+    total = sum(len(section["text"]) for section in sections)
+    omitted: set[str] = set()
+    for pattern in (PERIPHERAL_HEADING, APPENDIX_HEADING):
+        for section in reversed(sections):
+            if total <= budget:
+                break
+            if pattern.match(section["heading"]) and section["id"] not in omitted:
+                omitted.add(section["id"])
+                total -= len(section["text"])
+    if total > budget:
+        raise SourceContextLimitError("Source exceeds the supported context budget")
+    return ([section for section in sections if section["id"] not in omitted],
+            [section for section in sections if section["id"] in omitted])
+
+
+def summarize_source(source: dict) -> dict:
+    """Menghitung metadata ringan sumber: judul, heading bagian serta jumlah gambar dan tabel yang tersedia."""
+    available = [visual for visual in source["visuals"] if visual["available"]]
+    return {"id": source["id"], "title": source["title"],
+            "section_headings": [section["heading"] for section in source["sections"]],
+            "available_figures": sum(1 for visual in available if visual["kind"] == "figure"),
+            "available_tables": sum(1 for visual in available if visual["kind"] == "table")}
 
 
 class StudioSources:
@@ -66,16 +99,20 @@ class StudioSources:
         canonical = reference.identifier + (reference.revision or "")
         return json.loads(self.store.artifacts.read(f"private://sources/{canonical}.json"))
 
-    def context(self, source: dict, *, budget=120_000) -> dict:
-        """Memadatkan sumber per bagian tanpa menghilangkan bagian di akhir paper."""
-        sections = source["sections"]
-        total = sum(len(section["text"]) for section in sections)
-        if total > budget:
-            raise SourceContextLimitError("Source exceeds the supported context budget")
+    def context(self, source: dict, *, budget=CONTEXT_BUDGET) -> dict:
+        """Memadatkan sumber dengan membuang bagian periferal lebih dulu, tanpa memotong isi bagian inti."""
+        kept, omitted = fit_sections(source["sections"], budget)
+        trimmed = dict(source, sections=kept)
         return {"id": source["id"], "title": source["title"],
-                "outline": [{"id": section["id"], "heading": section["heading"]} for section in sections],
-                "evidence_catalog": list(evidence_catalog(source).values()),
+                "outline": [{"id": section["id"], "heading": section["heading"]} for section in kept],
+                "evidence_catalog": list(evidence_catalog(trimmed).values()),
                 "visuals": [visual for visual in source["visuals"] if visual["available"]],
                 "unavailable_visuals": [{"id": visual["id"], "kind": visual["kind"], "caption": visual["caption"]}
                                         for visual in source["visuals"] if not visual["available"]],
-                "source_complete": True}
+                "source_complete": not omitted,
+                "omitted_sections": [{"id": section["id"], "heading": section["heading"]} for section in omitted]}
+
+    def chat_summary(self, source: dict) -> dict:
+        """Meringkas metadata sumber untuk memori chat tanpa menyertakan teks mentah paper."""
+        return summarize_source(source)
+

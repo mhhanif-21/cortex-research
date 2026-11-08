@@ -172,7 +172,7 @@ class ProviderRequestBudget:
 def timeout_for_stage(stage: PipelineStage) -> float:
     """Return the owner-locked timeout or the temporary explicit default."""
 
-    studio_timeouts = {"studio_chat": 30.0, "studio_plan": 45.0, "studio_write": 60.0, "studio_evaluate": 45.0}
+    studio_timeouts = {"studio_chat": 45.0, "studio_plan": 45.0, "studio_write": 120.0, "studio_evaluate": 45.0}
     if stage in studio_timeouts:
         return studio_timeouts[stage]
     if stage in _PLAN_STAGES:

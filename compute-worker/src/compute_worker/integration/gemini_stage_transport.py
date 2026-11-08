@@ -46,6 +46,16 @@ _V2_OUTPUT_MODELS: dict[str, type[Any]] = {
 }
 
 
+def _studio_thinking_level(schema_id: str) -> str:
+    """Memilih kedalaman penalaran Studio: ringan untuk chat, tinggi untuk audit, menengah untuk tahap lain."""
+
+    if schema_id.startswith("format-studio-dialogue@"):
+        return "low"
+    if schema_id.startswith("format-studio-section-review@"):
+        return "high"
+    return "medium"
+
+
 def _safe_endpoint(model: str) -> str:
     """Build only the official HTTPS Gemini endpoint for one model."""
 
@@ -155,10 +165,8 @@ class GeminiStageHttpTransport:
             "temperature": 0.0,
         }
         if schema_id in STUDIO_OUTPUT_MODELS:
-            # Studio memakai pengaturan Gemini 3 untuk penalaran dan menghindari pengulangan deterministik.
-            generation_config.update(temperature=1.0, thinkingConfig={
-                "thinkingLevel": "high" if schema_id.startswith("format-studio-section-review@") else "medium",
-            })
+            # Gemini 3 dioptimalkan pada temperature 1.0; kedalaman penalaran diatur lewat thinkingLevel per peran.
+            generation_config.update(temperature=1.0, thinkingConfig={"thinkingLevel": _studio_thinking_level(schema_id)})
         response_schema = response_schema_for_v2(schema_id)
         if response_schema is not None:
             generation_config["responseSchema"] = response_schema

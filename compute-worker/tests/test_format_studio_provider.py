@@ -1,9 +1,27 @@
-"""Memastikan pilot pengembangan hanya memakai model Flash-Lite yang diminta pengguna."""
+"""Memastikan rute model per agent, fallback bertingkat dan parameter generasi Studio."""
 
+import json
 import pytest
-from contracts.format_studio import StudioReview
-from compute_worker.service.format_studio.provider import StudioProvider
+from contracts.format_studio import DialogueDecision, StudioBatchWriteOutput, StudioReview
+from compute_worker.service.format_studio.provider import (
+    CHAT_MODELS, HEAVY_MODELS, StudioProvider, production_provider,
+)
 from compute_worker.service.gemini_stage_fallback import GeminiStageResponse, GeminiProviderExhaustedError
+
+BODIES = {"format-studio-review@1.0": {"findings": [], "assessment": "Grounded"},
+          "format-studio-dialogue@1.0": {"intent": "discuss", "reply": "Halo", "example_feedback": []}}
+
+
+def recording_transport(models, statuses):
+    """Merekam urutan model dan membalas sesuai status per model tanpa jaringan nyata."""
+    async def transport(model, payload, timeout):
+        """Mengembalikan kegagalan terklasifikasi atau keluaran valid sesuai schema tahap."""
+        models.append(model)
+        if statuses.get(model, 200) != 200:
+            return GeminiStageResponse(status_code=statuses[model])
+        body = BODIES[payload["trusted_prompt"]["output_schema_id"]]
+        return GeminiStageResponse(status_code=200, body=json.dumps(body), finish_reason="STOP")
+    return transport
 
 
 @pytest.mark.asyncio
@@ -36,6 +54,8 @@ def test_quota_diagnostics_exclude_project_dimensions_and_provider_message():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("schema_id,temperature,thinking", [
     ("format-studio-section-review@3.0", 1.0, {"thinkingLevel": "high"}),
+    ("format-studio-dialogue@1.0", 1.0, {"thinkingLevel": "low"}),
+    ("format-studio-batch-write@1.0", 1.0, {"thinkingLevel": "medium"}),
     ("research-content-plan@2.0", 0.0, None),
 ])
 async def test_studio_generation_settings_do_not_change_existing_report_transport(schema_id, temperature, thinking):
@@ -63,3 +83,70 @@ async def test_studio_generation_settings_do_not_change_existing_report_transpor
     config = captured[0]["generationConfig"]
     assert config["temperature"] == temperature
     assert config.get("thinkingConfig") == thinking
+
+
+@pytest.mark.asyncio
+async def test_chat_stage_is_pinned_to_flash_lite_even_when_heavy_route_is_configured():
+    """Agent chat hanya memanggil Flash-Lite dan tidak naik ke model berat saat Lite terkena limit."""
+    models = []
+    provider = StudioProvider(transport=recording_transport(models, {model: 429 for model in HEAVY_MODELS}),
+                              api_key="fixture-provider-credential", models=HEAVY_MODELS)
+    with pytest.raises(GeminiProviderExhaustedError):
+        await provider.invoke("studio_chat", "Chat", {}, DialogueDecision, "format-studio-dialogue@1.0")
+    assert models == ["gemini-3.5-flash-lite"] and CHAT_MODELS == ("gemini-3.5-flash-lite",)
+
+
+@pytest.mark.asyncio
+async def test_heavy_stage_uses_models_in_order_38_36_then_flash_lite():
+    """Tahap berat memulai dari 3.8, lalu 3.6 dan terakhir 3.5 Flash-Lite ketika setiap model gagal."""
+    models = []
+    provider = StudioProvider(transport=recording_transport(models, {model: 429 for model in HEAVY_MODELS}),
+                              api_key="fixture-provider-credential", models=HEAVY_MODELS)
+    with pytest.raises(GeminiProviderExhaustedError):
+        await provider.invoke("studio_write", "Write", {}, StudioBatchWriteOutput, "format-studio-batch-write@1.0")
+    assert models == ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+
+
+@pytest.mark.asyncio
+async def test_heavy_fallback_cools_down_failed_model_without_affecting_chat_route():
+    """Model berat yang terkena limit dilewati pada panggilan berikutnya, sedangkan chat tetap memakai Lite."""
+    models = []
+    provider = StudioProvider(transport=recording_transport(models, {"gemini-3.8-flash": 429}),
+                              api_key="fixture-provider-credential", models=HEAVY_MODELS)
+    await provider.invoke("studio_evaluate", "Evaluate", {}, StudioReview, "format-studio-review@1.0")
+    await provider.invoke("studio_evaluate", "Evaluate", {}, StudioReview, "format-studio-review@1.0")
+    await provider.invoke("studio_chat", "Chat", {}, DialogueDecision, "format-studio-dialogue@1.0")
+    assert models == ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+
+
+def test_invalid_or_empty_routes_are_rejected():
+    """Menolak rute kosong dan tujuan model di luar daftar Studio yang didukung."""
+    for changes in ({"models": ()}, {"chat_models": ()}, {"chat_models": ("gemini-9-ultra",)}, {"models": ("other",)}):
+        with pytest.raises(ValueError, match="supported distinct"):
+            StudioProvider(transport=lambda *args: None, api_key="fixture-provider-credential", **changes)
+
+
+def test_production_provider_uses_lite_for_chat_and_ordered_heavy_route(monkeypatch):
+    """Rute produksi bawaan: chat hanya Flash-Lite dan tahap berat berurutan 3.8, 3.6, 3.5 Flash-Lite."""
+    monkeypatch.delenv("FORMAT_STUDIO_MODELS", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture-provider-credential")
+    provider = production_provider()
+    assert provider.chat_models == ("gemini-3.5-flash-lite",)
+    assert provider.models == ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
+
+
+def test_studio_stage_timeouts_give_chat_and_batch_write_distinct_budgets():
+    """Chat memakai batas singkat sedangkan penulisan batch diberi ruang untuk keluaran panjang."""
+    from compute_worker.service.gemini_stage_fallback import timeout_for_stage
+    assert timeout_for_stage("studio_chat") == 45.0
+    assert timeout_for_stage("studio_write") == 120.0
+
+
+def test_dialogue_response_schema_makes_notes_optional_and_word_range_required():
+    """Skema respons chat menampilkan user_notes opsional, instructions dan batas kata wajib."""
+    from compute_worker.integration.gemini_stage_transport import response_schema_for_v2
+    section = response_schema_for_v2("format-studio-dialogue@1.0")["properties"]["specification"]["properties"]["sections"]["items"]
+    assert {"instructions", "user_notes", "min_words", "max_words"} <= set(section["properties"])
+    assert "description" not in section["properties"]
+    assert {"instructions", "min_words", "max_words"} <= set(section["required"])
+    assert not {"user_notes", "figures", "tables", "depends_on"} & set(section["required"])

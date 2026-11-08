@@ -13,14 +13,27 @@ from compute_worker.service.gemini_stage_fallback import (
 )
 
 
-MODELS = ("gemini-3.5-flash-lite",)
+CHAT_MODELS = ("gemini-3.5-flash-lite",)
+HEAVY_MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
+# Default pengembangan dan pilot tetap hemat; rute produksi dipasang eksplisit oleh production_provider.
+MODELS = CHAT_MODELS
+CHAT_STAGES = frozenset({"studio_chat"})
+
+
+def validated_route(models) -> tuple[str, ...]:
+    """Menghapus duplikat rute dan menolak tujuan model di luar daftar Studio yang didukung."""
+    route = tuple(dict.fromkeys(models))
+    if not route or set(route) - set(HEAVY_MODELS):
+        raise ValueError("Studio model routes must use supported distinct Gemini destinations")
+    return route
 
 
 class StudioProvider:
     """Mencatat panggilan nyata tanpa menyimpan kredensial atau respons mentah provider."""
 
-    def __init__(self, *, transport=None, api_key=None, max_calls=60, models=MODELS, clock=time.time, min_interval_seconds=0):
-        """Mengikat transport existing dan anggaran untuk satu proses lokal."""
+    def __init__(self, *, transport=None, api_key=None, max_calls=60, models=MODELS, chat_models=CHAT_MODELS,
+                 clock=time.time, min_interval_seconds=0):
+        """Mengikat transport existing, anggaran dan dua rute model: chat serta tahap berat."""
         key = api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")
         self.transport = transport or GeminiStageHttpTransport(api_key=key.strip().strip("\"'"))
         self.api_key = key.strip().strip("\"'")
@@ -30,9 +43,8 @@ class StudioProvider:
             raise ValueError("Studio request interval must be between zero and sixty seconds")
         self.min_interval_seconds = min_interval_seconds
         self.last_request_at = 0.0
-        self.models = tuple(dict.fromkeys(models))
-        if not self.models or set(self.models) - {"gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"}:
-            raise ValueError("Studio model routes must use supported distinct Gemini destinations")
+        self.models = validated_route(models)
+        self.chat_models = validated_route(chat_models)
         self.ledger: list[dict] = []
         self.validation_errors: list[dict] = []
         self.cooldowns: dict[str, float] = {}
@@ -41,9 +53,10 @@ class StudioProvider:
         self.failure_kinds: dict[str, str] = {}
 
     async def invoke(self, stage, instruction, data, output_model, schema_id, *, check=None):
-        """Menghasilkan objek tervalidasi melalui urutan tujuan model yang berbeda."""
+        """Menghasilkan objek tervalidasi melalui rute model sesuai tahap: chat ringan atau tahap berat."""
         validation_start = len(self.validation_errors)
-        available = tuple(model for model in self.models if self.cooldowns.get(model, 0) <= self.clock())
+        route = self.chat_models if stage in CHAT_STAGES else self.models
+        available = tuple(model for model in route if self.cooldowns.get(model, 0) <= self.clock())
         if not available:
             raise GeminiProviderExhaustedError(())
         client = GeminiStageFallbackClient(
@@ -110,9 +123,9 @@ class StudioProvider:
 
 
 def production_provider() -> StudioProvider:
-    """Memakai rute model produksi eksplisit; pilot tetap mengunci satu model hemat."""
-    models = tuple(value.strip() for value in os.getenv(
-        "FORMAT_STUDIO_MODELS", "gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite"
+    """Memakai rute produksi: chat hanya Flash-Lite, tahap berat berurutan 3.8, 3.6 lalu 3.5 Flash-Lite."""
+    heavy = tuple(value.strip() for value in os.getenv(
+        "FORMAT_STUDIO_MODELS", ",".join(HEAVY_MODELS)
     ).split(",") if value.strip())
     interval = float(os.getenv("FORMAT_STUDIO_MIN_REQUEST_INTERVAL_SECONDS", "12"))
-    return StudioProvider(models=models, min_interval_seconds=interval)
+    return StudioProvider(models=heavy, chat_models=CHAT_MODELS, min_interval_seconds=interval)

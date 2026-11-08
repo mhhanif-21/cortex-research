@@ -10,7 +10,7 @@ from compute_worker.service.gemini_stage_fallback import (
 )
 from . import prompts
 from .quality import validate_plan, report_findings, QUALITY_CONTRACT_VERSION
-from .writing import write_section, WritingQualityError
+from .writing import write_section, write_section_batch, build_section_batches, WritingQualityError
 from .rendering import render_report
 from .storage import content_hash
 from .document import build_document
@@ -119,8 +119,9 @@ class StudioPipeline:
             return
         while True:
             bind_point_addresses(run["outputs"])
-            for identifier in list(run["pending"]):
-                await write_section(self, room, run, specification, source, identifier)
+            batches = build_section_batches(list(run["pending"]), specification)
+            for batch_ids in batches:
+                await write_section_batch(self, room, run, specification, source, batch_ids)
             bind_point_addresses(run["outputs"])
             if run["review"] is None:
                 print(f'[studio] run={run["id"]} stage=evaluate cycle={run["repair_cycle"]}', flush=True)

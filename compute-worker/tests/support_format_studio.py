@@ -56,6 +56,14 @@ class FixtureProvider:
             if check is not None:
                 check(result)
             return result
+        if stage == "studio_write" and schema_id == "format-studio-batch-write@1.0":
+            batch_rules = data.get("batch_section_rules", [])
+            sections = []
+            for rule in batch_rules:
+                sec_payload = deepcopy(OUTPUT)
+                sec_payload["section_id"] = rule["id"]
+                sections.append(sec_payload)
+            return output_model.model_validate({"sections": sections or [deepcopy(OUTPUT)]})
         payload = {"studio_plan": PLAN, "studio_write": OUTPUT,
                    "studio_evaluate": {"findings": [], "assessment": "Grounded"}}[stage]
         return output_model.model_validate(deepcopy(payload))

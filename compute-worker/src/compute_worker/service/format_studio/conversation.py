@@ -64,13 +64,20 @@ class StudioConversation:
         """Membentuk spesifikasi dari percakapan nyata dan memisahkan coba dari publikasi."""
         start = len(self.provider.ledger)
         try:
+            examples = []
+            for identifier in room["examples"]:
+                if hasattr(self.sources, "chat_summary"):
+                    source = self.sources.load(identifier)
+                    examples.append(self.sources.chat_summary(source))
+                else:
+                    examples.append({"id": identifier, "title": self.sources.load(identifier)["title"]})
             decision = await self.provider.invoke("studio_chat", prompts.CHAT, {
-                "messages": [message for message in room["messages"] if not message.get("system_notice")][-24:],
+                "messages": [message for message in room["messages"] if not message.get("system_notice")][-14:],
+                "conversation_summary": room.get("conversation_summary"),
                 "current_specification": room["specification"],
                 "state": room["state"], "final_summary": room["summary"],
                 "previous_example_feedback": room.get("example_feedback", {}),
-                "examples": [{"id": identifier, "title": self.sources.load(identifier)["title"]}
-                             for identifier in room["examples"]],
+                "examples": examples,
             }, DialogueDecision, "format-studio-dialogue@1.0")
         except (GeminiProviderExhaustedError, GeminiProviderBudgetExceededError, GeminiProviderFatalError,
                 GeminiCredentialError, GeminiApprovalError) as error:
@@ -90,7 +97,10 @@ class StudioConversation:
             await self.store.checkpoint(room)
             return room
         room.setdefault("chat_attempts", []).extend(self.provider.ledger[start:])
+        if decision.updated_conversation_summary:
+            room["conversation_summary"] = decision.updated_conversation_summary
         ignored_revision = decision.specification is not None and room["specification"] is not None and decision.intent != "revise"
+        spec_changed = False
         if decision.specification is not None and not ignored_revision:
             updated = decision.specification.model_dump()
             if room.get("name"):
@@ -101,35 +111,48 @@ class StudioConversation:
                     active["status"] = "superseded"
                 room["preview_queue"] = []
                 room.update(specification=updated, spec_version=room["spec_version"] + 1, summary=None, state="drafting")
+                spec_changed = True
         room["pending_chat"] = False
         reply = "Definisi format dipertahankan. Saya menerapkan masukan pada contoh yang diminta." if ignored_revision else decision.reply
         if decision.intent == "publish" and room.get("requires_explicit_publication"):
             reply = "Aturan akhir siap diperiksa. Konfirmasikan melalui Review and save format untuk menyimpan."
-        room["messages"].append({"role": "assistant", "text": reply,
-                                 "intent": decision.intent, "spec_version": room["spec_version"]})
+        message_data = {
+            "role": "assistant", "text": reply,
+            "intent": decision.intent, "spec_version": room["spec_version"],
+        }
+        if decision.intent == "revise" or spec_changed:
+            message_data["artifact_type"] = "format_draft"
+            message_data["specification_snapshot"] = room["specification"]
+            message_data["updated_sections"] = decision.target_section_ids or []
+        room["messages"].append(message_data)
         await self.store.checkpoint(room)
         if decision.clarification_required:
             room["state"] = "drafting"
         elif decision.intent == "preview" or (decision.intent == "revise" and decision.preview_requested):
-            if not room["specification"] or not room["examples"]:
-                raise ValueError("A specification and an attached example are needed before preview")
-            papers = decision.paper_ids or room["examples"][:1]
-            if not set(papers).issubset(room["examples"]):
-                raise ValueError("Preview requested an unattached paper")
-            if not {item.paper_id for item in decision.example_feedback}.issubset(room["examples"]):
-                raise ValueError("Feedback refers to an unattached paper")
-            latest = next(message["text"] for message in reversed(room["messages"]) if message["role"] == "user")
-            room["example_feedback"] = {item.paper_id: item.instructions for item in decision.example_feedback}
-            for paper in papers:
-                room["example_feedback"].setdefault(paper, latest)
-            previous = room["runs"].get(room.get("active_run"))
-            if previous and previous["status"] in {"running", "paused_provider", "paused_quota"}:
-                previous["status"] = "superseded"
-            room["preview_queue"] = list(papers)
-            room["preview_run_ids"] = []
-            room["previews_invalidated"] = False
-            room["summary"] = None
-            await self._previews(room)
+            if not room.get("specification"):
+                room["state"] = "drafting"
+                room["messages"].append({"role": "assistant", "text": "Format draf belum ditentukan. Tentukan aturan format terlebih dahulu sebelum mencoba membuat contoh laporan."})
+            elif not room.get("examples"):
+                room["state"] = "drafting"
+                room["messages"].append({"role": "assistant", "text": "Belum ada paper contoh yang dilampirkan. Silakan lampirkan contoh paper arXiv terlebih dahulu jika ingin membuat contoh laporan."})
+            else:
+                papers = decision.paper_ids or room["examples"][:1]
+                if not set(papers).issubset(room["examples"]):
+                    raise ValueError("Preview requested an unattached paper")
+                if not {item.paper_id for item in decision.example_feedback}.issubset(room["examples"]):
+                    raise ValueError("Feedback refers to an unattached paper")
+                latest = next(message["text"] for message in reversed(room["messages"]) if message["role"] == "user")
+                room["example_feedback"] = {item.paper_id: item.instructions for item in decision.example_feedback}
+                for paper in papers:
+                    room["example_feedback"].setdefault(paper, latest)
+                previous = room["runs"].get(room.get("active_run"))
+                if previous and previous["status"] in {"running", "paused_provider", "paused_quota"}:
+                    previous["status"] = "superseded"
+                room["preview_queue"] = list(papers)
+                room["preview_run_ids"] = []
+                room["previews_invalidated"] = False
+                room["summary"] = None
+                await self._previews(room)
         elif decision.intent in {"summarize", "publish"}:
             if decision.intent == "publish" and room["summary"] and not room.get("requires_explicit_publication"):
                 self._publish(room)
@@ -171,6 +194,7 @@ class StudioConversation:
         room["messages"].append({
             "role": "assistant", "text": question or descriptions.get(run["status"], "Proses contoh belum selesai."),
             "run_id": run["id"], "status": run["status"], "spec_version": run["spec_version"],
+            "artifact_type": "example_report" if run["status"] == "ready" else None,
         })
 
     async def continue_room(self, owner, identifier):

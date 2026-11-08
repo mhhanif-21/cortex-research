@@ -1,12 +1,90 @@
 """Penulisan adaptif bagian panjang dengan unit kecil dan checkpoint khusus Studio."""
 
 import math
-from contracts.format_studio import SectionOutput
+from contracts.format_studio import SectionOutput, StudioBatchWriteOutput
 from . import prompts
 from .quality import bind_evidence, evidence_findings, word_count, source_number_tokens
 from .quality import numeric_tokens, canonicalize_numeric_prose
 from .storage import content_hash
 from .references import readable_references
+
+
+def build_section_batches(section_ids: list[str], specification, max_batch_words: int = 900) -> list[list[str]]:
+    """Membagi bagian-bagian format ke dalam batch adaptif (1 sampai 3 bagian per batch)."""
+    batches = []
+    current_batch = []
+    current_words = 0
+    word_limits = specification.word_limits()
+    for sec_id in section_ids:
+        sec_rule = next(s for s in specification.sections if s.id == sec_id)
+        max_w = word_limits.get(sec_id, sec_rule.max_words)
+        if max_w > 400:
+            if current_batch:
+                batches.append(current_batch)
+                current_batch = []
+                current_words = 0
+            batches.append([sec_id])
+            continue
+        if current_batch and (len(current_batch) >= 3 or (current_words + max_w > max_batch_words)):
+            batches.append(current_batch)
+            current_batch = []
+            current_words = 0
+        current_batch.append(sec_id)
+        current_words += max_w
+    if current_batch:
+        batches.append(current_batch)
+    return batches
+
+
+async def write_section_batch(pipeline, room, run, specification, source, batch_ids: list[str]):
+    """Menulis satu batch bagian secara adaptif untuk meminimalkan waktu dan latensi panggilan AI."""
+    order = [s.id for s in specification.sections]
+    word_limits = specification.word_limits()
+    if len(batch_ids) == 1:
+        sec_id = batch_ids[0]
+        rule = next(s for s in specification.sections if s.id == sec_id)
+        if (rule.min_words + word_limits[sec_id]) // 2 > 400:
+            return await write_section(pipeline, room, run, specification, source, sec_id)
+    earliest_idx = min(order.index(sid) for sid in batch_ids)
+    previous = [b for b in run["outputs"] if order.index(b["section_id"]) < earliest_idx]
+    used_visual_ids = [vid for b in run["outputs"] for vid in b.get("visual_ids", [])]
+    batch_rules = [next(s for s in specification.sections if s.id == sid).model_copy(update={"max_words": word_limits[sid]}) for sid in batch_ids]
+    plans = [s for s in run["plan"]["sections"] if s["section_id"] in batch_ids]
+    needed_section_ids = {item["source_section_id"] for p in plans for item in p.get("evidence", [])}
+    needed_visual_ids = {vid for p in plans for vid in p.get("visual_ids", [])}
+    allowed_numbers = sorted(source_number_tokens(source))
+    data = {
+        "source_identity": {"id": source["id"], "title": source["title"]},
+        "format_instructions": specification.instructions, "language": specification.language,
+        "user_feedback": run.get("user_feedback"), "allowed_numeric_tokens": allowed_numbers,
+        "used_visual_ids": used_visual_ids,
+        "batch_section_rules": [r.model_dump() for r in batch_rules],
+        "plans": plans, "previous_sections": previous,
+        "source_sections": [s for s in source["sections"] if s["id"] in needed_section_ids],
+        "visuals": [v for v in source["visuals"] if v["id"] in needed_visual_ids],
+        "repair_findings": [f for f in run.get("repair_findings", []) if f.get("section_id") in batch_ids],
+    }
+    output = await pipeline.provider.invoke(
+        "studio_write", prompts.WRITE_BATCH, data,
+        StudioBatchWriteOutput, "format-studio-batch-write@1.0",
+    )
+    for sec_out in output.sections:
+        if sec_out.section_id not in batch_ids:
+            continue
+        for p_idx, point in enumerate(sec_out.points):
+            bind_evidence(point.evidence, source)
+            point.text = readable_references(point.text, previous, specification, source["visuals"])
+            point.text = canonicalize_numeric_prose(point.text, allowed_numbers)
+            point.id = f"{sec_out.section_id}_point{p_idx + 1}"
+        sec_out.visual_explanation = readable_references(sec_out.visual_explanation, previous, specification, source["visuals"])
+        sec_out.visual_explanation = canonicalize_numeric_prose(sec_out.visual_explanation, allowed_numbers)
+        if any(evidence_findings(point.evidence, source) for point in sec_out.points):
+            raise ValueError("Writer returned ungrounded evidence ID")
+        run["outputs"] = [b for b in run["outputs"] if b["section_id"] != sec_out.section_id] + [sec_out.model_dump()]
+        if sec_out.section_id in run["pending"]:
+            run["pending"].remove(sec_out.section_id)
+    run["outputs"].sort(key=lambda b: order.index(b["section_id"]))
+    await pipeline.store.checkpoint(room)
 
 
 async def write_section(pipeline, room, run, specification, source, identifier):
