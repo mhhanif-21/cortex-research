@@ -7,13 +7,16 @@ import 'package:flutter/services.dart';
 import '../../core/api/api_models.dart';
 import '../../core/api/json_codec.dart';
 import '../../core/api/request_ids.dart';
+import '../../core/theme/app_theme_tokens.dart';
 import '../../core/ui/app_overlays.dart';
+import 'studio_arxiv_bar.dart';
 import 'studio_draft_store.dart';
 import 'studio_models.dart';
 import 'studio_repository.dart';
 import 'studio_view_model.dart';
 import 'studio_name_dialog.dart';
-import 'format_space_screen.dart';
+import 'studio_sheet_format.dart';
+import 'studio_sheet_report.dart';
 
 part 'studio_room_actions.dart';
 part 'studio_room_widgets.dart';
@@ -181,7 +184,7 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          room?.specification?['name'] as String? ?? 'Create a format',
+          room?.specification?['name'] as String? ?? 'Format Studio',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -197,7 +200,14 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
       body: SafeArea(
         child: Column(
           children: [
-            _examples(room, active),
+            StudioArxivBar(
+              examples: room?.examples ?? const [],
+              active: active,
+              onAddExample: active || (room?.examples.length ?? 0) >= 3
+                  ? null
+                  : _pickExamples,
+              onRemoveExample: active ? null : (ref) => _removeExample(ref),
+            ),
             if (_failure != null || _model?.error != null) _errorPanel(),
             if (_model?.command?.isActive == true || _creating)
               const LinearProgressIndicator(),
@@ -244,7 +254,7 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
-                  vertical: 6,
+                  vertical: 4,
                 ),
                 child: SizedBox(
                   width: double.infinity,
@@ -260,7 +270,7 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
-                  vertical: 6,
+                  vertical: 4,
                 ),
                 child: SizedBox(
                   width: double.infinity,
@@ -278,47 +288,91 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
                 ),
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: CallbackShortcuts(
-                      bindings: {
-                        const SingleActivator(
-                          LogicalKeyboardKey.enter,
-                          control: true,
-                        ): () {
-                          if (canSend) _send();
-                        },
-                      },
-                      child: TextField(
-                        controller: _input,
-                        focusNode: _focus,
-                        minLines: 1,
-                        maxLines: MediaQuery.viewInsetsOf(context).bottom > 0
-                            ? 2
-                            : 5,
-                        maxLength: 6000,
-                        keyboardType: TextInputType.multiline,
-                        textInputAction: TextInputAction.newline,
-                        decoration: const InputDecoration(
-                          hintText: 'Describe the format or give feedback…',
-                          counterText: '',
-                        ),
-                        onChanged: _edit,
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                decoration: BoxDecoration(
+                  color: context.appThemeTokens.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: context.appThemeTokens.borderSoft),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Add examples',
+                      onPressed: active || (room?.examples.length ?? 0) >= 3
+                          ? null
+                          : _pickExamples,
+                      icon: Icon(
+                        Icons.add,
+                        size: 20,
+                        color: context.appThemeTokens.ink2,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    tooltip: 'Send message',
-                    onPressed: canSend && _input.text.trim().isNotEmpty
-                        ? _send
-                        : null,
-                    icon: const Icon(Icons.arrow_upward),
-                  ),
-                ],
+                    Expanded(
+                      child: CallbackShortcuts(
+                        bindings: {
+                          const SingleActivator(
+                            LogicalKeyboardKey.enter,
+                            control: true,
+                          ): () {
+                            if (canSend) _send();
+                          },
+                        },
+                        child: TextField(
+                          controller: _input,
+                          focusNode: _focus,
+                          minLines: 1,
+                          maxLines: MediaQuery.viewInsetsOf(context).bottom > 0
+                              ? 2
+                              : 5,
+                          maxLength: 6000,
+                          keyboardType: TextInputType.multiline,
+                          textInputAction: TextInputAction.newline,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: context.appThemeTokens.ink,
+                          ),
+                          decoration: InputDecoration(
+                            hintText:
+                                'Tulis instruksi atau bagian yang ingin diubah…',
+                            hintStyle: TextStyle(
+                              fontSize: 13,
+                              color: context.appThemeTokens.ink2.withValues(
+                                alpha: 0.7,
+                              ),
+                            ),
+                            counterText: '',
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 8,
+                              horizontal: 4,
+                            ),
+                          ),
+                          onChanged: _edit,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton.filled(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Send message',
+                      onPressed: canSend && _input.text.trim().isNotEmpty
+                          ? _send
+                          : null,
+                      icon: const Icon(Icons.arrow_upward, size: 18),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

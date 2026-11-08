@@ -134,12 +134,47 @@ extension _StudioRoomActions on _StudioRoomScreenState {
     }
   }
 
-  /// Membuka layar penuh Format Space untuk memeriksa aturan format.
+  /// Membuka lembar artefak Format Space untuk memeriksa aturan format.
   void _openFormatSpace(Map<String, Object?> spec, [int? version]) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            FormatSpaceScreen(specification: spec, specVersion: version),
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.92,
+        child: StudioSheetFormat(
+          specification: spec,
+          specVersion: version,
+          onAskRevision: (contextName) {
+            _input.text = 'Ubah pada [$contextName]: ';
+            _edit(_input.text);
+            _focus.requestFocus();
+          },
+          onSaveFormat: _review,
+        ),
+      ),
+    );
+  }
+
+  /// Membuka lembar artefak Example Report untuk menelaah contoh laporan.
+  void _openExampleSpace(StudioRoom room, [String? runId]) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.92,
+        child: StudioSheetReport(
+          runs: room.runs,
+          initialRunId: runId,
+          onAskRevision: (contextName) {
+            _input.text = 'Ubah pada [$contextName]: ';
+            _edit(_input.text);
+            _focus.requestFocus();
+          },
+          onSaveFormat: _review,
+          onOpenFullReader: (id) => _preview(room, id),
+        ),
       ),
     );
   }

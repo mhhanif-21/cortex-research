@@ -19,7 +19,7 @@ class StudioViewModel extends ChangeNotifier {
     required this.accountId,
     required this.roomId,
     required this.isAccountActive,
-    this.pollInterval = const Duration(seconds: 3),
+    this.pollInterval = const Duration(milliseconds: 1200),
   });
 
   final StudioRepository repository;

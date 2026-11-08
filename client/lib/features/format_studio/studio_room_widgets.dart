@@ -46,156 +46,166 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
     ],
   );
 
-  /// Menampilkan contoh aktif dan menyediakan penghapusan eksplisit.
-  Widget _examples(StudioRoom? room, bool active) {
-    final compact =
-        MediaQuery.sizeOf(context).width < 360 ||
-        MediaQuery.textScalerOf(context).scale(14) > 20;
-    final add = active || (room?.examples.length ?? 0) >= 3
-        ? null
-        : _pickExamples;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: Theme.of(context).dividerColor),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Examples (${room?.examples.length ?? 0}/3)',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-              ),
-              if (compact)
-                IconButton.filledTonal(
-                  tooltip: 'Add examples',
-                  onPressed: add,
-                  icon: const Icon(Icons.add),
-                )
-              else
-                TextButton.icon(
-                  onPressed: add,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Add examples'),
-                ),
-            ],
-          ),
-          if (room != null &&
-              room.examples.isNotEmpty &&
-              MediaQuery.viewInsetsOf(context).bottom == 0)
-            SizedBox(
-              height: 94,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: room.examples.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  final example = room.examples[index];
-                  return SizedBox(
-                    width: 240,
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 10),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                example['title'] as String? ??
-                                    example['reference'] as String,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Remove example',
-                              onPressed: active
-                                  ? null
-                                  : () => _removeExample(
-                                      example['reference'] as String,
-                                    ),
-                              icon: const Icon(Icons.close, size: 18),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
   /// Menampilkan status run terkait pesan tanpa metadata internal.
   Widget _message(StudioRoom room, StudioMessage message) {
     final user = message.role == 'user';
     final colors = Theme.of(context).colorScheme;
+    final tokens = context.appThemeTokens;
+    final primary = colors.primary;
+    final sage = tokens.sage;
     Map<String, Object?>? run;
     for (final item in room.runs) {
       if (item['id'] == message.runId) run = item;
     }
     final old =
         message.runId != null && !room.previewRunIds.contains(message.runId);
+
+    if (user) {
+      return Align(
+        key: ValueKey(message.id),
+        alignment: Alignment.centerRight,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 560),
+          margin: const EdgeInsets.only(top: 4, bottom: 4, left: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          decoration: BoxDecoration(
+            color: tokens.surface2,
+            border: Border.all(color: tokens.borderSoft),
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(20),
+              topRight: Radius.circular(20),
+              bottomLeft: Radius.circular(20),
+              bottomRight: Radius.circular(4),
+            ),
+          ),
+          child: SelectableText(
+            message.text,
+            style: TextStyle(fontSize: 13.5, height: 1.45, color: tokens.ink),
+          ),
+        ),
+      );
+    }
+
     return Align(
       key: ValueKey(message.id),
-      alignment: user ? Alignment.centerRight : Alignment.centerLeft,
+      alignment: Alignment.centerLeft,
       child: Container(
         constraints: const BoxConstraints(maxWidth: 620),
-        margin: EdgeInsets.only(
-          top: 6,
-          bottom: 6,
-          left: user ? 28 : 0,
-          right: user ? 0 : 28,
-        ),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: user ? colors.primaryContainer : colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Column(
+        margin: const EdgeInsets.only(top: 6, bottom: 6, right: 32),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SelectableText(
-              message.text,
-              style: Theme.of(context).textTheme.bodyMedium,
+            Container(
+              width: 28,
+              height: 28,
+              margin: const EdgeInsets.only(top: 2, right: 10),
+              decoration: BoxDecoration(color: primary, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: const Text(
+                'C',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
             ),
-            if (message.hasFormatSpace) _formatSpaceCard(room, message),
-            if (message.hasExampleSpace)
-              _exampleSpaceCard(room, message, run, old)
-            else if (run != null && run['status'] == 'ready')
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: OutlinedButton.icon(
-                  onPressed: () => _preview(room, message.runId!),
-                  icon: const Icon(Icons.article_outlined, size: 18),
-                  label: Text(old ? 'Open previous example' : 'Open example'),
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  border: Border.all(color: tokens.borderSoft),
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(4),
+                    topRight: Radius.circular(20),
+                    bottomLeft: Radius.circular(20),
+                    bottomRight: Radius.circular(20),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Cortex Guide',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.ink2,
+                          ),
+                        ),
+                        if (run?['status'] == 'ready')
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.check, size: 12, color: sage),
+                              const SizedBox(width: 3),
+                              Text(
+                                'Tervalidasi',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: sage,
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    SelectableText(
+                      message.text,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        height: 1.45,
+                        color: tokens.ink,
+                      ),
+                    ),
+                    if (message.hasFormatSpace) _formatSpaceCard(room, message),
+                    if (message.hasExampleSpace)
+                      _exampleSpaceCard(room, message, run, old)
+                    else if (run != null && run['status'] == 'ready')
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: OutlinedButton.icon(
+                          onPressed: () =>
+                              _openExampleSpace(room, message.runId),
+                          icon: const Icon(Icons.article_outlined, size: 16),
+                          label: Text(
+                            old ? 'Open previous example' : 'Open example',
+                          ),
+                        ),
+                      ),
+                    if (run != null && run['status'] == 'failed_quality')
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'This example needs revision. Describe what should change before trying again.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.terracotta,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            if (run != null && run['status'] == 'failed_quality')
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text(
-                  'This example needs revision. Describe what should change before trying again.',
-                ),
-              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  /// Ruang artefak draf format dalam percakapan dengan header dan tombol Open.
+  /// Ruang artefak draf format dalam percakapan dengan header dan tombol Buka.
   Widget _formatSpaceCard(StudioRoom room, StudioMessage message) {
     final spec = message.specificationSnapshot!;
     final name = spec['name'] as String? ?? 'Format Rules';
@@ -203,164 +213,195 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
         .map(requireJsonObject)
         .toList();
     final version = message.specVersion ?? room.specVersion;
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.appThemeTokens;
+    final primary = Theme.of(context).colorScheme.primary;
 
-    return Container(
-      margin: const EdgeInsets.only(top: 10),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest.withValues(alpha: 0.5),
-        border: Border.all(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerHighest,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(9),
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _openFormatSpace(spec, version),
+      child: Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: tokens.background,
+          border: Border.all(color: tokens.borderSoft),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
               ),
+              child: Icon(Icons.tune, size: 18, color: primary),
             ),
-            child: Row(
-              children: [
-                const Icon(Icons.dashboard_customize_outlined, size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '$name (v$version)',
-                    style: Theme.of(context).textTheme.labelLarge,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () => _openFormatSpace(spec, version),
-                  icon: const Icon(Icons.open_in_full, size: 14),
-                  label: const Text('Open'),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final section in sections) ...[
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Row(
                     children: [
-                      Expanded(
+                      Flexible(
                         child: Text(
-                          section['title'] as String? ?? '',
-                          style: Theme.of(context).textTheme.titleSmall,
+                          name,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.ink,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (message.updatedSections.contains(section['id']))
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.primaryContainer,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            'Updated',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(color: colors.onPrimaryContainer),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: primary.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          'v$version',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: primary,
                           ),
                         ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    section['description'] as String? ??
-                        section['instructions'] as String? ??
-                        '',
-                    maxLines: 2,
+                    '${sections.length} Bagian • Penjelasan & Aturan AI',
+                    style: TextStyle(fontSize: 11, color: tokens.ink2),
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  const SizedBox(height: 6),
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                border: Border.all(color: tokens.borderSoft),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Buka',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: tokens.ink,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(Icons.north_east, size: 12, color: tokens.ink),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  /// Ruang artefak contoh laporan selesai dengan tombol Open pembaca.
+  /// Ruang artefak contoh laporan selesai dengan tombol Buka.
   Widget _exampleSpaceCard(
     StudioRoom room,
     StudioMessage message,
     Map<String, Object?>? run,
     bool old,
   ) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.appThemeTokens;
+    final sage = tokens.sage;
     final paperId = run?['paper_id'] as String? ?? 'arXiv Paper';
-    return Container(
-      margin: const EdgeInsets.only(top: 10),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest.withValues(alpha: 0.5),
-        border: Border.all(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerHighest,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(9),
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _openExampleSpace(room, message.runId),
+      child: Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: tokens.background,
+          border: Border.all(color: tokens.borderSoft),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: sage.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
               ),
+              child: Icon(Icons.menu_book, size: 18, color: sage),
             ),
-            child: Row(
-              children: [
-                const Icon(Icons.article_outlined, size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Example Report ($paperId)',
-                    style: Theme.of(context).textTheme.labelLarge,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Laporan Uji: $paperId',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.ink,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                TextButton.icon(
-                  onPressed: () => _preview(room, message.runId!),
-                  icon: const Icon(Icons.open_in_new, size: 14),
-                  label: Text(old ? 'Open previous' : 'Open'),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.check_circle_outline,
-                  size: 16,
-                  color: colors.primary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Example generated and ready to read in full reader.',
-                    style: Theme.of(context).textTheme.bodySmall,
+                  const SizedBox(height: 2),
+                  Text(
+                    'Contoh laporan • Siap ditelaah',
+                    style: TextStyle(fontSize: 11, color: tokens.ink2),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                border: Border.all(color: tokens.borderSoft),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    old ? 'Riwayat' : 'Buka',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: tokens.ink,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(Icons.north_east, size: 12, color: tokens.ink),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
