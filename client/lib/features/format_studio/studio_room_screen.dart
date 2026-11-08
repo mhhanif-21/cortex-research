@@ -209,8 +209,6 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
               onRemoveExample: active ? null : (ref) => _removeExample(ref),
             ),
             if (_failure != null || _model?.error != null) _errorPanel(),
-            if (_model?.command?.isActive == true || _creating)
-              const LinearProgressIndicator(),
             if (room != null &&
                 {
                   'paused_quota',
@@ -223,15 +221,36 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
                 children: [
                   if (!_ready && widget.roomId != null)
                     const Center(child: CircularProgressIndicator())
-                  else if (room == null || room.messages.isEmpty)
+                  else if ((room?.messages.isEmpty ?? true) &&
+                      _model?.pendingUserMessage == null &&
+                      _model?.isAwaitingResponse != true)
                     _intro()
                   else
-                    ListView.builder(
-                      controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                      itemCount: room.messages.length,
-                      itemBuilder: (context, index) =>
-                          _message(room, room.messages[index]),
+                    Builder(
+                      builder: (context) {
+                        final messages =
+                            room?.messages ?? const <StudioMessage>[];
+                        final pending = _model?.pendingUserMessage;
+                        final awaiting = _model?.isAwaitingResponse == true;
+                        final count = messages.length +
+                            (pending != null ? 1 : 0) +
+                            (awaiting ? 1 : 0);
+
+                        return ListView.builder(
+                          controller: _scroll,
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                          itemCount: count,
+                          itemBuilder: (context, index) {
+                            if (index < messages.length) {
+                              return _message(room!, messages[index]);
+                            }
+                            if (pending != null && index == messages.length) {
+                              return _userBubble(pending, pending: true);
+                            }
+                            return _typingIndicator();
+                          },
+                        );
+                      },
                     ),
                   if (_newMessages)
                     Align(

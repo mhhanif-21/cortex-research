@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import '../../core/api/json_codec.dart';
 import '../../core/theme/app_theme_tokens.dart';
+import 'studio_repository.dart';
 
 /// Menampilkan lembar bawah interaktif untuk pratinjau contoh laporan hasil komputasi.
 class StudioSheetReport extends StatefulWidget {
@@ -12,6 +13,8 @@ class StudioSheetReport extends StatefulWidget {
     super.key,
     required this.runs,
     this.initialRunId,
+    this.repository,
+    this.roomId,
     this.onAskRevision,
     this.onSaveFormat,
     this.onOpenFullReader,
@@ -19,6 +22,8 @@ class StudioSheetReport extends StatefulWidget {
 
   final List<Map<String, Object?>> runs;
   final String? initialRunId;
+  final StudioRepository? repository;
+  final String? roomId;
   final ValueChanged<String>? onAskRevision;
   final VoidCallback? onSaveFormat;
   final ValueChanged<String>? onOpenFullReader;
@@ -29,6 +34,8 @@ class StudioSheetReport extends StatefulWidget {
 
 class _StudioSheetReportState extends State<StudioSheetReport> {
   int _selectedIdx = 0;
+  final Map<String, Map<String, Object?>> _loadedDocs = {};
+  bool _isLoading = false;
 
   @override
   void initState() {
@@ -39,6 +46,29 @@ class _StudioSheetReportState extends State<StudioSheetReport> {
       );
       if (found >= 0) _selectedIdx = found;
     }
+    _fetchDocumentIfNeeded();
+  }
+
+  /// Memuat dokumen laporan secara on-demand bila belum tersedia di memori.
+  Future<void> _fetchDocumentIfNeeded() async {
+    final readyRuns = widget.runs.where((r) => r['status'] == 'ready').toList();
+    final activeRuns = readyRuns.isNotEmpty ? readyRuns : widget.runs;
+    if (_selectedIdx >= activeRuns.length) return;
+    final run = activeRuns[_selectedIdx];
+    final runId = run['id'] as String?;
+    if (runId == null) return;
+    if (_loadedDocs.containsKey(runId) || run['document'] != null) return;
+    if (widget.repository == null || widget.roomId == null) return;
+
+    setState(() => _isLoading = true);
+    final result = await widget.repository!.preview(widget.roomId!, runId);
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      if (result.isSuccess && result.value != null) {
+        _loadedDocs[runId] = result.value!;
+      }
+    });
   }
 
   @override
@@ -52,7 +82,9 @@ class _StudioSheetReportState extends State<StudioSheetReport> {
         ? activeRuns[_selectedIdx]
         : null;
 
-    final doc = currentRun?['document'] as Map<String, Object?>?;
+    final runId = currentRun?['id'] as String?;
+    final doc = (runId != null ? _loadedDocs[runId] : null) ??
+        currentRun?['document'] as Map<String, Object?>?;
     final paperId = currentRun?['paper_id'] as String? ?? 'arXiv Paper';
     final title =
         doc?['title'] as String? ?? 'Research Analysis Report ($paperId)';
@@ -78,7 +110,14 @@ class _StudioSheetReportState extends State<StudioSheetReport> {
                 children: [
                   _buildDocumentMeta(tokens, paperId, title),
                   const SizedBox(height: 16),
-                  if (sections.isEmpty)
+                  if (_isLoading)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 36),
+                        child: CircularProgressIndicator(),
+                      ),
+                    )
+                  else if (sections.isEmpty)
                     _buildFallbackPreview(tokens, currentRun)
                   else
                     for (var i = 0; i < sections.length; i++) ...[
@@ -207,7 +246,10 @@ class _StudioSheetReportState extends State<StudioSheetReport> {
                 padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
-                  onTap: () => setState(() => _selectedIdx = i),
+                  onTap: () {
+                    setState(() => _selectedIdx = i);
+                    _fetchDocumentIfNeeded();
+                  },
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       vertical: 6,
@@ -482,7 +524,7 @@ class _StudioSheetReportState extends State<StudioSheetReport> {
     );
   }
 
-  /// Membangun bilah aksi bawah tersemat untuk umpan balik dan simpan format.
+  /// Membangun bilah aksi bawah tersemat untuk simpan format.
   Widget _buildBottomBar(
     BuildContext context,
     AppThemeTokens tokens,
@@ -494,53 +536,26 @@ class _StudioSheetReportState extends State<StudioSheetReport> {
         color: tokens.surface,
         border: Border(top: BorderSide(color: tokens.borderSoft)),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () {
-                Navigator.of(context).pop();
-                widget.onAskRevision?.call('Example Report');
-              },
-              icon: Icon(
-                Icons.chat_bubble_outline,
-                size: 16,
-                color: tokens.sage,
-              ),
-              label: const Text(
-                'Beri Masukan di Chat',
-                style: TextStyle(fontSize: 12),
-              ),
+      child: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: tokens.sage,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: tokens.sage,
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () {
-                Navigator.of(context).pop();
-                widget.onSaveFormat?.call();
-              },
-              icon: const Icon(Icons.check, size: 16),
-              label: const Text(
-                'Jadikan Custom Format',
-                style: TextStyle(fontSize: 12),
-              ),
-            ),
+          onPressed: () {
+            Navigator.of(context).pop();
+            widget.onSaveFormat?.call();
+          },
+          icon: const Icon(Icons.check, size: 16),
+          label: const Text(
+            'Jadikan Custom Format',
+            style: TextStyle(fontSize: 12),
           ),
-        ],
+        ),
       ),
     );
   }

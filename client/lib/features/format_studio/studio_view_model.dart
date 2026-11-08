@@ -39,9 +39,29 @@ class StudioViewModel extends ChangeNotifier {
   bool loading = false;
   bool submitting = false;
   Future<void> _writes = Future.value();
+  String? _optimisticUserMessage;
   bool get _active => !_disposed && isAccountActive();
   bool get hasUncertainSubmission => _outbox != null;
   bool get canDiscardRejectedSubmission => _outbox?['rejected'] == true;
+
+  /// Pesan yang sedang dikirim dan menunggu penerimaan dari server.
+  String? get pendingUserMessage {
+    if (_optimisticUserMessage != null) return _optimisticUserMessage;
+    if (_outbox != null && _outbox!['action'] == 'messages') {
+      final payload = _outbox!['payload'];
+      if (payload is Map && payload['text'] is String) {
+        return payload['text'] as String;
+      }
+    }
+    return null;
+  }
+
+  /// Menandakan apakah sistem sedang memproses pesan atau menunggu balasan asisten.
+  bool get isAwaitingResponse =>
+      command?.isActive == true ||
+      submitting ||
+      hasUncertainSubmission ||
+      _optimisticUserMessage != null;
 
   /// Pesan draf format paling mutakhir yang tersedia pada riwayat obrolan.
   StudioMessage? get latestFormatDraftMessage {
@@ -121,6 +141,12 @@ class StudioViewModel extends ChangeNotifier {
     error = result.error;
     if (result.isSuccess) {
       room = result.value;
+      if (_optimisticUserMessage != null &&
+          room!.messages.any(
+            (m) => m.role == 'user' && m.text == _optimisticUserMessage,
+          )) {
+        _optimisticUserMessage = null;
+      }
       final previous = command;
       command = room!.activeCommand ?? previous;
       if (room!.activeCommand == null && previous?.isActive == true) {
@@ -132,6 +158,9 @@ class StudioViewModel extends ChangeNotifier {
         } else {
           error = finished.error;
         }
+      }
+      if (error != null || command?.status == 'failed') {
+        _optimisticUserMessage = null;
       }
     }
     loading = false;
@@ -162,6 +191,9 @@ class StudioViewModel extends ChangeNotifier {
       return;
     }
     submitting = true;
+    if (action == 'messages' && payload['text'] is String) {
+      _optimisticUserMessage = payload['text'] as String;
+    }
     _outbox = {
       'request_id': newCorrelationId(),
       'expected_version': room!.version,
@@ -173,7 +205,10 @@ class StudioViewModel extends ChangeNotifier {
       if (!_active) return;
       await _sendOutbox();
     } on PlatformException {
-      if (_active) error = ApiError.fromStatusCode(500);
+      if (_active) {
+        error = ApiError.fromStatusCode(500);
+        _optimisticUserMessage = null;
+      }
     } finally {
       submitting = false;
       if (_active) notifyListeners();

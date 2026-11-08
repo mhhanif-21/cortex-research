@@ -46,6 +46,124 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
     ],
   );
 
+  /// Gelembung pesan pengguna dengan dukungan pratinjau optimistik.
+  Widget _userBubble(String text, {bool pending = false, Key? key}) {
+    final tokens = context.appThemeTokens;
+    return Align(
+      key: key,
+      alignment: Alignment.centerRight,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 560),
+        margin: const EdgeInsets.only(top: 4, bottom: 4, left: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        decoration: BoxDecoration(
+          color: pending
+              ? tokens.surface2.withValues(alpha: 0.75)
+              : tokens.surface2,
+          border: Border.all(color: tokens.borderSoft),
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(20),
+            topRight: Radius.circular(20),
+            bottomLeft: Radius.circular(20),
+            bottomRight: Radius.circular(4),
+          ),
+        ),
+        child: SelectableText(
+          text,
+          style: TextStyle(fontSize: 13.5, height: 1.45, color: tokens.ink),
+        ),
+      ),
+    );
+  }
+
+  /// Indikator pengetikan in-stream ala Claude atau ChatGPT saat AI merumuskan balasan.
+  Widget _typingIndicator() {
+    final tokens = context.appThemeTokens;
+    final primary = Theme.of(context).colorScheme.primary;
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 620),
+        margin: const EdgeInsets.only(top: 6, bottom: 6, right: 32),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              margin: const EdgeInsets.only(top: 2, right: 10),
+              decoration: BoxDecoration(color: primary, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: const Text(
+                'C',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  border: Border.all(color: tokens.borderSoft),
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(4),
+                    topRight: Radius.circular(20),
+                    bottomLeft: Radius.circular(20),
+                    bottomRight: Radius.circular(20),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Cortex Guide',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.ink2,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: tokens.sage,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Cortex Guide sedang merumuskan respons…',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontStyle: FontStyle.italic,
+                            color: tokens.ink2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// Menampilkan status run terkait pesan tanpa metadata internal.
   Widget _message(StudioRoom room, StudioMessage message) {
     final user = message.role == 'user';
@@ -60,31 +178,7 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
     final old =
         message.runId != null && !room.previewRunIds.contains(message.runId);
 
-    if (user) {
-      return Align(
-        key: ValueKey(message.id),
-        alignment: Alignment.centerRight,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 560),
-          margin: const EdgeInsets.only(top: 4, bottom: 4, left: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          decoration: BoxDecoration(
-            color: tokens.surface2,
-            border: Border.all(color: tokens.borderSoft),
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(20),
-              topRight: Radius.circular(20),
-              bottomLeft: Radius.circular(20),
-              bottomRight: Radius.circular(4),
-            ),
-          ),
-          child: SelectableText(
-            message.text,
-            style: TextStyle(fontSize: 13.5, height: 1.45, color: tokens.ink),
-          ),
-        ),
-      );
-    }
+    if (user) return _userBubble(message.text, key: ValueKey(message.id));
 
     return Align(
       key: ValueKey(message.id),
@@ -207,7 +301,8 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
 
   /// Ruang artefak draf format dalam percakapan dengan header dan tombol Buka.
   Widget _formatSpaceCard(StudioRoom room, StudioMessage message) {
-    final spec = message.specificationSnapshot!;
+    final spec = message.specificationSnapshot ?? room.specification;
+    if (spec == null) return const SizedBox.shrink();
     final name = spec['name'] as String? ?? 'Format Rules';
     final sections = (spec['sections'] as List? ?? const [])
         .map(requireJsonObject)

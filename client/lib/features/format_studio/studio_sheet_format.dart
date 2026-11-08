@@ -347,48 +347,25 @@ class StudioSheetFormat extends StatelessWidget {
         color: tokens.surface,
         border: Border(top: BorderSide(color: tokens.borderSoft)),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () {
-                Navigator.of(context).pop();
-                onAskRevision?.call('Format Specification');
-              },
-              icon: Icon(Icons.chat_bubble_outline, size: 16, color: primary),
-              label: const Text(
-                'Minta AI Revisi Aturan',
-                style: TextStyle(fontSize: 12),
-              ),
+      child: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () {
-                Navigator.of(context).pop();
-                onSaveFormat?.call();
-              },
-              icon: const Icon(Icons.check, size: 16),
-              label: const Text(
-                'Jadikan Custom Format',
-                style: TextStyle(fontSize: 12),
-              ),
-            ),
+          onPressed: () {
+            Navigator.of(context).pop();
+            onSaveFormat?.call();
+          },
+          icon: const Icon(Icons.check, size: 16),
+          label: const Text(
+            'Jadikan Custom Format',
+            style: TextStyle(fontSize: 12),
           ),
-        ],
+        ),
       ),
     );
   }

@@ -64,7 +64,7 @@ class StudioMessage {
 
   /// Menandakan pesan memuat ruang draf format untuk ditampilkan atau dibuka.
   bool get hasFormatSpace =>
-      artifactType == 'format_draft' && specificationSnapshot != null;
+      artifactType == 'format_draft' || specificationSnapshot != null;
 
   /// Menandakan pesan memuat contoh laporan yang selesai dan dapat dibuka di pembaca.
   bool get hasExampleSpace =>

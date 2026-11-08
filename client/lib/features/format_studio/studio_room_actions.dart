@@ -53,6 +53,7 @@ extension _StudioRoomActions on _StudioRoomScreenState {
     if (_input.text.trim().isEmpty || !await _ensureRoom() || !mounted) return;
     await _model!.edit(_input.text);
     await _model!.send();
+    if (mounted) _goToEnd();
   }
 
   /// Membuka picker terisolasi lalu mengantre acquisition contoh secara berurutan.
@@ -167,6 +168,8 @@ extension _StudioRoomActions on _StudioRoomScreenState {
         child: StudioSheetReport(
           runs: room.runs,
           initialRunId: runId,
+          repository: widget.repository,
+          roomId: _roomId,
           onAskRevision: (contextName) {
             _input.text = 'Ubah pada [$contextName]: ';
             _edit(_input.text);
