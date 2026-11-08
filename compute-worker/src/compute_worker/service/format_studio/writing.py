@@ -43,6 +43,14 @@ async def write_section_batch(pipeline, room, run, specification, source, batch_
     if len(batch_ids) == 1:
         sec_id = batch_ids[0]
         rule = next(s for s in specification.sections if s.id == sec_id)
+        candidate = reviewed_distinct_section(run, sec_id)
+        if candidate is not None:
+            run["outputs"] = [b for b in run["outputs"] if b["section_id"] != sec_id] + [candidate]
+            if sec_id in run["pending"]:
+                run["pending"].remove(sec_id)
+            run["outputs"].sort(key=lambda b: order.index(b["section_id"]))
+            await pipeline.store.checkpoint(room)
+            return
         if (rule.min_words + word_limits[sec_id]) // 2 > 400:
             return await write_section(pipeline, room, run, specification, source, sec_id)
     earliest_idx = min(order.index(sid) for sid in batch_ids)

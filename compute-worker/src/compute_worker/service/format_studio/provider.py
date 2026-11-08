@@ -127,5 +127,5 @@ def production_provider() -> StudioProvider:
     heavy = tuple(value.strip() for value in os.getenv(
         "FORMAT_STUDIO_MODELS", ",".join(HEAVY_MODELS)
     ).split(",") if value.strip())
-    interval = float(os.getenv("FORMAT_STUDIO_MIN_REQUEST_INTERVAL_SECONDS", "12"))
+    interval = float(os.getenv("FORMAT_STUDIO_MIN_REQUEST_INTERVAL_SECONDS", "0"))
     return StudioProvider(models=heavy, chat_models=CHAT_MODELS, min_interval_seconds=interval)

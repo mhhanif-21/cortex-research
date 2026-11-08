@@ -91,20 +91,21 @@ def apply_review_bindings(review, body: dict, source: dict) -> None:
 
 
 async def review_report(pipeline, room, run, specification, source):
-    """Menyimpan setiap evaluasi bagian sehingga kuota tidak mengulang bagian yang sudah diperiksa."""
+    """Menyimpan setiap evaluasi bagian secara paralel agar kuota dan latensi waktu optimal."""
+    import asyncio
     catalog = evidence_catalog(source)
-    summaries, findings = [], []
-    previous = []
-    for rule, body in zip(specification.sections, run["outputs"], strict=True):
+    selected_catalog = dict(sorted(catalog.items()))
+    original = {"id": source["id"], "title": source["title"], "evidence_catalog": list(selected_catalog.values()), "outline": [
+        {"id": section["id"], "heading": section["heading"]} for section in source["sections"]]}
+
+    async def _evaluate_one(idx, rule, body):
+        """Mengevaluasi satu bagian format secara independen terhadap katalog bukti sumber."""
         paragraphs = [{"point_id": point["id"], "text": point["text"]} for point in body["points"]]
         if body["visual_explanation"]:
             paragraphs.append({"point_id": rule.id + "_visual_explanation", "text": body["visual_explanation"]})
+        previous = run["outputs"][:idx]
         dependencies = [{"point_id": point["id"], "text": point["text"]} for section in previous
                         if section["section_id"] in rule.coverage_from for point in section["points"]]
-        plan = next(section for section in run["plan"]["sections"] if section["section_id"] == rule.id)
-        selected_catalog = dict(sorted(catalog.items()))
-        original = {"id": source["id"], "title": source["title"], "evidence_catalog": list(selected_catalog.values()), "outline": [
-            {"id": section["id"], "heading": section["heading"]} for section in source["sections"]]}
         visuals = [{key: visual[key] for key in ("id", "kind", "caption", "table_rows")}
                    for visual in source["visuals"] if visual["id"] in body["visual_ids"]]
         data = {"evaluation_schema": SCHEMA_ID, "source": original, "section_rule": rule.model_dump(), "required_problems": dependencies,
@@ -126,8 +127,17 @@ async def review_report(pipeline, room, run, specification, source):
             run["section_reviews"][rule.id] = entry
         result = SectionSemanticReview.model_validate(entry["review"])
         apply_review_bindings(result, body, source)
+        return idx, rule, body, result, fresh_review, previous_body_hash
+
+    tasks = [_evaluate_one(idx, rule, body) for idx, (rule, body) in enumerate(zip(specification.sections, run["outputs"], strict=True))]
+    results = await asyncio.gather(*tasks)
+    results.sort(key=lambda item: item[0])
+
+    needs_checkpoint = False
+    summaries, findings = [], []
+    for idx, rule, body, result, fresh_review, previous_body_hash in results:
         if fresh_review or content_hash(body) != previous_body_hash:
-            await pipeline.store.checkpoint(room)
+            needs_checkpoint = True
         summaries.append(rule.title + ": " + result.assessment)
         issues = [check.issue or "Paragraph has an unsupported claim: " + check.point_id
                   for check in result.paragraph_checks if not check.supported]
@@ -138,5 +148,7 @@ async def review_report(pipeline, room, run, specification, source):
                       for check in result.coverage_checks if not check.covered or not check.source_supported)
         findings.extend({"section_id": rule.id, "issue": issue} for issue in issues)
         findings.extend(finding.model_dump() for finding in result.findings)
-        previous.append(body)
+
+    if needs_checkpoint:
+        await pipeline.store.checkpoint(room)
     return StudioReview(findings=findings, assessment="\n".join(summaries)[:4000])

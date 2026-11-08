@@ -86,7 +86,8 @@ async def test_resume_preserves_completed_section_reviews(tmp_path, monkeypatch,
                     raise GeminiProviderExhaustedError(())
             result = await super().invoke(stage, instruction, data, output_model, schema_id, check=check)
             if stage == "studio_write":
-                result.section_id = data["section_rule"]["id"]
+                if hasattr(result, "section_id") and "section_rule" in data:
+                    result.section_id = data["section_rule"]["id"]
             return result
 
     store = StudioStore(tmp_path)
@@ -146,7 +147,8 @@ async def test_redundancy_repair_preserves_content_without_hiding_unsupported_cl
             """Mengembalikan dua parafrasa dan verdict ulang yang sah untuk paragraf kedua."""
             result = await super().invoke(stage, instruction, data, output_model, schema_id, check=check)
             if stage == "studio_write":
-                result.points.append(result.points[0].model_copy(update={
+                sec = result.sections[0] if hasattr(result, "sections") else result
+                sec.points.append(sec.points[0].model_copy(update={
                     "id": "paraphrase", "text": "Penggunaan memori pelatihan menjadi lebih sedikit melalui metode ini."}))
             elif stage == "studio_evaluate":
                 result.paragraph_checks[0].supported = supported
