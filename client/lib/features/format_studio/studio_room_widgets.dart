@@ -170,7 +170,10 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
               message.text,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
-            if (run != null && run['status'] == 'ready')
+            if (message.hasFormatSpace) _formatSpaceCard(room, message),
+            if (message.hasExampleSpace)
+              _exampleSpaceCard(room, message, run, old)
+            else if (run != null && run['status'] == 'ready')
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: OutlinedButton.icon(
@@ -188,6 +191,176 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Ruang artefak draf format dalam percakapan dengan header dan tombol Open.
+  Widget _formatSpaceCard(StudioRoom room, StudioMessage message) {
+    final spec = message.specificationSnapshot!;
+    final name = spec['name'] as String? ?? 'Format Rules';
+    final sections = (spec['sections'] as List? ?? const [])
+        .map(requireJsonObject)
+        .toList();
+    final version = message.specVersion ?? room.specVersion;
+    final colors = Theme.of(context).colorScheme;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.5),
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(9),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.dashboard_customize_outlined, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '$name (v$version)',
+                    style: Theme.of(context).textTheme.labelLarge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _openFormatSpace(spec, version),
+                  icon: const Icon(Icons.open_in_full, size: 14),
+                  label: const Text('Open'),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final section in sections) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          section['title'] as String? ?? '',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      if (message.updatedSections.contains(section['id']))
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.primaryContainer,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            'Updated',
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: colors.onPrimaryContainer),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    section['description'] as String? ??
+                        section['instructions'] as String? ??
+                        '',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 6),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Ruang artefak contoh laporan selesai dengan tombol Open pembaca.
+  Widget _exampleSpaceCard(
+    StudioRoom room,
+    StudioMessage message,
+    Map<String, Object?>? run,
+    bool old,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    final paperId = run?['paper_id'] as String? ?? 'arXiv Paper';
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.5),
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(9),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.article_outlined, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Example Report ($paperId)',
+                    style: Theme.of(context).textTheme.labelLarge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _preview(room, message.runId!),
+                  icon: const Icon(Icons.open_in_new, size: 14),
+                  label: Text(old ? 'Open previous' : 'Open'),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.check_circle_outline,
+                  size: 16,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Example generated and ready to read in full reader.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

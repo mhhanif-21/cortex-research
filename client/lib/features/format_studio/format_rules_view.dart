@@ -27,7 +27,18 @@ class FormatRulesView extends StatelessWidget {
         const SizedBox(height: 8),
         if (specification['language'] case final String language)
           Text('Report language: $language'),
-        Text(specification['instructions'] as String? ?? ''),
+        if ((specification['overview'] as String? ??
+                specification['instructions'] as String? ??
+                '')
+            .isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              specification['overview'] as String? ??
+                  specification['instructions'] as String? ??
+                  '',
+            ),
+          ),
         for (final section in sections)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -42,7 +53,26 @@ class FormatRulesView extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                     const SizedBox(height: 6),
-                    Text(section['instructions'] as String? ?? ''),
+                    if ((section['description'] as String? ??
+                            section['instructions'] as String? ??
+                            '')
+                        .isNotEmpty)
+                      Text(
+                        'Content Description: ${section['description'] as String? ?? section['instructions'] as String? ?? ''}',
+                      ),
+                    if ((section['user_notes'] as String? ?? '').isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'User Notes: ${section['user_notes']}',
+                          style: TextStyle(
+                            fontStyle: FontStyle.italic,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 8),
                     Text(
                       '${section['min_words']}–${section['max_words']} words',

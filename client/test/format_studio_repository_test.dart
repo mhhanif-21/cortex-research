@@ -116,6 +116,58 @@ void main() {
       expect(client.queries.single.path, contains('include_documents=false'));
     },
   );
+  test(
+    'decodes artifact metadata, specification snapshot and space getters',
+    () async {
+      client.response = {
+        'id': roomId,
+        'version': 4,
+        'spec_version': 2,
+        'state': 'drafting',
+        'messages': [
+          {
+            'id': commandId,
+            'role': 'assistant',
+            'text': 'Format draft updated',
+            'intent': 'revise',
+            'artifact_type': 'format_draft',
+            'specification_snapshot': {
+              'name': 'Custom Research',
+              'instructions': 'Write thoroughly',
+              'sections': [],
+              'length_rules': [],
+            },
+            'updated_sections': ['sec1', 'sec2'],
+            'spec_version': 2,
+          },
+          {
+            'id': '8f6c31be-497b-4024-81ae-2ca1a6781fbc',
+            'role': 'assistant',
+            'text': 'Example report ready',
+            'intent': 'preview',
+            'artifact_type': 'example_report',
+            'run_id': '45c60205-d142-4dc9-983c-f44bc7b172a5',
+            'status': 'ready',
+            'spec_version': 2,
+          },
+        ],
+        'example_details': [],
+        'runs': [],
+        'preview_run_ids': [],
+        'capabilities': {'can_message': true},
+      };
+      final result = await repository.room(roomId);
+      final messages = result.value!.messages;
+      expect(messages.first.hasFormatSpace, isTrue);
+      expect(messages.first.hasExampleSpace, isFalse);
+      expect(messages.first.updatedSections, ['sec1', 'sec2']);
+      expect(messages.first.specificationSnapshot!['name'], 'Custom Research');
+
+      expect(messages.last.hasFormatSpace, isFalse);
+      expect(messages.last.hasExampleSpace, isTrue);
+      expect(messages.last.runId, '45c60205-d142-4dc9-983c-f44bc7b172a5');
+    },
+  );
   test('invalid IDs and envelope overrides never reach transport', () async {
     expect((await repository.room('bad')).isSuccess, isFalse);
     expect(

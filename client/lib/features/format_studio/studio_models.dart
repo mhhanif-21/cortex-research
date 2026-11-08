@@ -40,28 +40,68 @@ class StudioMessage {
     required this.id,
     required this.role,
     required this.text,
+    this.intent,
+    this.artifactType,
+    this.specificationSnapshot,
+    this.updatedSections = const <String>[],
     this.runId,
+    this.status,
+    this.specVersion,
     this.createdAt,
   });
 
   final String id;
   final String role;
   final String text;
+  final String? intent;
+  final String? artifactType;
+  final Map<String, Object?>? specificationSnapshot;
+  final List<String> updatedSections;
   final String? runId;
+  final String? status;
+  final int? specVersion;
   final DateTime? createdAt;
 
+  /// Menandakan pesan memuat ruang draf format untuk ditampilkan atau dibuka.
+  bool get hasFormatSpace =>
+      artifactType == 'format_draft' && specificationSnapshot != null;
+
+  /// Menandakan pesan memuat contoh laporan yang selesai dan dapat dibuka di pembaca.
+  bool get hasExampleSpace =>
+      artifactType == 'example_report' && runId != null && status == 'ready';
+
   /// Mendekode pesan dengan timestamp historis yang boleh tidak tersedia.
-  factory StudioMessage.fromJson(Map<String, Object?> json) => StudioMessage(
-    id: requireJsonUuid(json, 'id'),
-    role: requireJsonString(json, 'role'),
-    text: json['text'] is String
-        ? json['text'] as String
-        : throw const FormatException('Invalid message'),
-    runId: requireJsonStringOrNull(json, 'run_id'),
-    createdAt: json['created_at'] == null
-        ? null
-        : DateTime.parse(requireJsonString(json, 'created_at')),
-  );
+  factory StudioMessage.fromJson(Map<String, Object?> json) {
+    final updatedSecs = json['updated_sections'];
+    final sections = updatedSecs is List
+        ? List<String>.unmodifiable(updatedSecs.whereType<String>())
+        : const <String>[];
+    final specSnapshot = json['specification_snapshot'];
+
+    return StudioMessage(
+      id: requireJsonUuid(json, 'id'),
+      role: requireJsonString(json, 'role'),
+      text: json['text'] is String
+          ? json['text'] as String
+          : throw const FormatException('Invalid message'),
+      intent: requireJsonStringOrNull(json, 'intent'),
+      artifactType: requireJsonStringOrNull(json, 'artifact_type'),
+      specificationSnapshot: specSnapshot is Map
+          ? Map<String, Object?>.unmodifiable(
+              specSnapshot.cast<String, Object?>(),
+            )
+          : null,
+      updatedSections: sections,
+      runId: requireJsonStringOrNull(json, 'run_id'),
+      status: requireJsonStringOrNull(json, 'status'),
+      specVersion: json['spec_version'] is int
+          ? json['spec_version'] as int
+          : null,
+      createdAt: json['created_at'] == null
+          ? null
+          : DateTime.parse(requireJsonString(json, 'created_at')),
+    );
+  }
 }
 
 /// Room ringkas yang memisahkan batch preview terkini dari seluruh riwayat run.

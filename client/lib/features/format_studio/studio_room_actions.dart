@@ -134,6 +134,16 @@ extension _StudioRoomActions on _StudioRoomScreenState {
     }
   }
 
+  /// Membuka layar penuh Format Space untuk memeriksa aturan format.
+  void _openFormatSpace(Map<String, Object?> spec, [int? version]) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            FormatSpaceScreen(specification: spec, specVersion: version),
+      ),
+    );
+  }
+
   /// Meminta persetujuan ringkasan secara eksplisit dan mempertahankan konteks pemanggil.
   Future<void> _review() async {
     final model = _model!;

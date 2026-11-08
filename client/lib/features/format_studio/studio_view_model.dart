@@ -43,6 +43,32 @@ class StudioViewModel extends ChangeNotifier {
   bool get hasUncertainSubmission => _outbox != null;
   bool get canDiscardRejectedSubmission => _outbox?['rejected'] == true;
 
+  /// Pesan draf format paling mutakhir yang tersedia pada riwayat obrolan.
+  StudioMessage? get latestFormatDraftMessage {
+    final msgs = room?.messages;
+    if (msgs == null) return null;
+    for (var i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].hasFormatSpace) return msgs[i];
+    }
+    return null;
+  }
+
+  /// Pesan contoh laporan paling mutakhir yang selesai dan siap dibaca.
+  StudioMessage? get latestExampleReportMessage {
+    final msgs = room?.messages;
+    if (msgs == null) return null;
+    for (var i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].hasExampleSpace) return msgs[i];
+    }
+    return null;
+  }
+
+  /// Memeriksa ketersediaan ruang artefak format draf.
+  bool get hasFormatSpace => latestFormatDraftMessage != null;
+
+  /// Memeriksa ketersediaan ruang artefak contoh laporan.
+  bool get hasExampleSpace => latestExampleReportMessage != null;
+
   /// Memuat editor tanpa mengirimkannya dan menemukan pekerjaan yang masih berjalan.
   Future<void> initialize() async {
     try {

@@ -98,6 +98,50 @@ void main() {
       vm.dispose();
     },
   );
+  test(
+    'view model finds latest artifact messages and exposes space state',
+    () async {
+      final payload = roomPayload();
+      payload['messages'] = [
+        {
+          'id': commandId,
+          'role': 'assistant',
+          'text': 'Draft ready',
+          'artifact_type': 'format_draft',
+          'specification_snapshot': {'name': 'Draft Format'},
+        },
+        {
+          'id': '76ea852d-bc48-4cb9-923f-e95b0b2e2d96',
+          'role': 'assistant',
+          'text': 'Example ready',
+          'artifact_type': 'example_report',
+          'run_id': 'run-123',
+          'status': 'ready',
+        },
+      ];
+      final client = RecordingClient()..response = payload;
+      final vm = StudioViewModel(
+        repository: StudioRepository(
+          client: client,
+          metadataFactory: ({String? idempotencyKey}) =>
+              const ApiRequestMetadata(correlationId: commandId),
+        ),
+        store: StudioDraftStore(),
+        accountId: accountId,
+        roomId: roomId,
+        isAccountActive: () => true,
+      );
+      await vm.refresh();
+      expect(vm.hasFormatSpace, isTrue);
+      expect(vm.hasExampleSpace, isTrue);
+      expect(
+        vm.latestFormatDraftMessage?.specificationSnapshot?['name'],
+        'Draft Format',
+      );
+      expect(vm.latestExampleReportMessage?.runId, 'run-123');
+      vm.dispose();
+    },
+  );
 }
 
 /// Menunda respons transport untuk menguji pergantian akun saat request berjalan.

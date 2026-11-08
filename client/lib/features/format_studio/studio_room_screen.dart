@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/api/api_models.dart';
+import '../../core/api/json_codec.dart';
 import '../../core/api/request_ids.dart';
 import '../../core/ui/app_overlays.dart';
 import 'studio_draft_store.dart';
@@ -12,6 +13,7 @@ import 'studio_models.dart';
 import 'studio_repository.dart';
 import 'studio_view_model.dart';
 import 'studio_name_dialog.dart';
+import 'format_space_screen.dart';
 
 part 'studio_room_actions.dart';
 part 'studio_room_widgets.dart';
