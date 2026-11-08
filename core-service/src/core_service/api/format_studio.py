@@ -48,6 +48,10 @@ def public_room(room: dict, *, include_documents: bool = True, active_command=No
             run.pop("document", None)
     messages = [dict(message, id=message.get("id") or str(uuid5(NAMESPACE_URL, f"studio:{room['id']}:message:{index}")))
                 for index, message in enumerate(room["messages"])]
+    # Snapshot penuh hanya dikirim pada artefak terbaru agar payload polling tidak tumbuh tiap revisi;
+    # artefak lama tetap membawa spec_version dan updated_sections untuk label riwayat.
+    for message in [item for item in messages if item.get("specification_snapshot")][:-1]:
+        message.pop("specification_snapshot")
     sources = room.get("sources", {})
     paused = room["state"] in {"paused_quota", "paused_provider"}
     batch = room.get("preview_run_ids") or [run["id"] for run in runs if run["spec_version"] == room["spec_version"]]

@@ -6,6 +6,7 @@ from pathlib import Path
 import yaml
 
 from contracts.api.v1.format_studio import StudioMessageRequest, StudioPublishRequest, CustomReportRequest
+from contracts.api.v1.format_studio_responses import StudioMessageResponse
 from contracts.api.v1.report_pipeline import ReportGenerateRequest
 from contracts.report_document import ReportDocument
 from core_service.app import create_app
@@ -28,7 +29,8 @@ def test_studio_paths_and_contract_models_match_implemented_backend():
         for method in actual["paths"][name]:
             assert method in document["paths"][name]
     schemas = document["components"]["schemas"]
-    for model in (StudioMessageRequest, StudioPublishRequest, CustomReportRequest, ReportGenerateRequest, ReportDocument):
+    for model in (StudioMessageRequest, StudioPublishRequest, CustomReportRequest, ReportGenerateRequest, ReportDocument,
+                  StudioMessageResponse):
         assert set(schemas[model.__name__]["properties"]) == set(model.model_fields)
         assert schemas[model.__name__].get("required", []) == model.model_json_schema().get("required", [])
     for name in feature_paths:

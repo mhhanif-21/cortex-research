@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 from math import floor
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_serializer, model_validator
+
+SectionId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 
 
 class StudioModel(BaseModel):
@@ -14,18 +16,30 @@ class StudioModel(BaseModel):
 
 
 class SectionRule(StudioModel):
-    """Mendeskripsikan isi, ukuran dan dependensi satu bagian format pengguna."""
+    """Mendeskripsikan isi, catatan pengguna, ukuran dan dependensi satu bagian format."""
 
-    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    id: SectionId
     title: str = Field(min_length=1, max_length=120)
-    instructions: str = Field(min_length=1, max_length=3000)
-    required_topics: list[str] = Field(max_length=15)
+    # Nama description diterima sebagai alias agar data lama dan hash revisi tersimpan tidak berubah.
+    instructions: str = Field(min_length=1, max_length=3000, validation_alias=AliasChoices("instructions", "description"),
+                              description="Content description: what this section must explain and contain.")
+    user_notes: str = Field(default="", max_length=2000,
+                            description="Section-specific notes from the user such as emphasis, style or paragraph preferences.")
+    required_topics: list[str] = Field(default_factory=list, max_length=15)
     min_words: int = Field(ge=0, le=1500)
     max_words: int = Field(ge=20, le=2000)
-    depends_on: list[str] = Field(max_length=12)
-    coverage_from: list[str] = Field(max_length=12)
-    figures: Literal["auto", "never", "required", "ask"]
-    tables: Literal["auto", "never", "required", "ask"]
+    depends_on: list[str] = Field(default_factory=list, max_length=12)
+    coverage_from: list[str] = Field(default_factory=list, max_length=12)
+    figures: Literal["auto", "never", "required", "ask"] = "auto"
+    tables: Literal["auto", "never", "required", "ask"] = "auto"
+
+    @model_serializer(mode="wrap")
+    def omit_empty_notes(self, handler):
+        """Menghilangkan catatan kosong agar hash spesifikasi lama tetap identik setelah dibaca ulang."""
+        data = handler(self)
+        if not data.get("user_notes"):
+            data.pop("user_notes", None)
+        return data
 
     @model_validator(mode="after")
     def valid_length(self) -> "SectionRule":
@@ -48,7 +62,9 @@ class FormatSpecification(StudioModel):
 
     name: str = Field(min_length=1, max_length=100)
     language: str = Field(default="Indonesian", min_length=2, max_length=40)
-    instructions: str = Field(min_length=1, max_length=5000)
+    # Nama overview diterima sebagai alias dari instructions untuk kompatibilitas data tersimpan.
+    instructions: str = Field(min_length=1, max_length=5000, validation_alias=AliasChoices("instructions", "overview"),
+                              description="Overview: purpose and general style of the whole report format.")
     sections: list[SectionRule] = Field(min_length=1, max_length=12)
     length_rules: list[LengthRule] = Field(default_factory=list, max_length=12)
 
@@ -107,6 +123,19 @@ class DialogueDecision(StudioModel):
     clarification_required: bool = False
     preview_requested: bool = False
     example_feedback: list[ExampleFeedback] = Field(max_length=3)
+    target_section_ids: list[SectionId] = Field(default_factory=list, max_length=12,
+        description="Only for preview or revise: section IDs of the latest example to regenerate; empty means the whole report.")
+    updated_conversation_summary: str | None = Field(default=None, max_length=1500,
+        description="Compact rewrite of long-term conversation memory; null when nothing needs updating.")
+
+    @model_validator(mode="after")
+    def valid_targets(self) -> "DialogueDecision":
+        """Menolak target bagian ganda atau target yang dipasangkan dengan intent tanpa generasi contoh."""
+        if len(set(self.target_section_ids)) != len(self.target_section_ids):
+            raise ValueError("target section identifiers must be unique")
+        if self.target_section_ids and self.intent not in {"preview", "revise"}:
+            raise ValueError("target sections are only valid for preview or revise intents")
+        return self
 
 
 class SourceEvidence(StudioModel):
@@ -152,6 +181,23 @@ class SectionOutput(StudioModel):
     points: list[ContentPoint] = Field(min_length=1, max_length=60)
     visual_ids: list[str] = Field(default_factory=list, max_length=4)
     visual_explanation: str = Field(max_length=3000)
+
+
+class StudioBatchWriteOutput(StudioModel):
+    """Menampung satu sampai tiga bagian berurutan yang ditulis dalam satu panggilan model."""
+
+    sections: list[SectionOutput] = Field(min_length=1, max_length=3)
+
+    @model_validator(mode="after")
+    def unique_sections_and_visuals(self) -> "StudioBatchWriteOutput":
+        """Mencegah bagian ganda dan satu visual dipakai oleh dua bagian dalam batch yang sama."""
+        identifiers = [section.section_id for section in self.sections]
+        if len(set(identifiers)) != len(identifiers):
+            raise ValueError("batch section identifiers must be unique")
+        visuals = [identifier for section in self.sections for identifier in section.visual_ids]
+        if len(set(visuals)) != len(visuals):
+            raise ValueError("a visual may be used by only one section in a batch")
+        return self
 
 
 class ReviewFinding(StudioModel):
@@ -214,6 +260,7 @@ STUDIO_OUTPUT_MODELS = {
     "format-studio-dialogue@1.0": DialogueDecision,
     "format-studio-plan@1.0": StudioPlan,
     "format-studio-section@1.0": SectionOutput,
+    "format-studio-batch-write@1.0": StudioBatchWriteOutput,
     "format-studio-review@1.0": StudioReview,
     "format-studio-section-review@3.0": SectionSemanticReview,
 }

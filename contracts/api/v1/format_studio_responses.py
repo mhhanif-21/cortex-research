@@ -1,7 +1,7 @@
 """Kontrak respons publik bertipe untuk pemulihan percakapan Studio."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 from pydantic import BaseModel, Field
 
@@ -20,7 +20,7 @@ class StudioCommandResponse(BaseModel):
 
 
 class StudioMessageResponse(BaseModel):
-    """Menetapkan identitas stabil dan waktu nullable untuk pesan historis."""
+    """Menetapkan identitas stabil, waktu nullable dan artefak opsional pada pesan asisten."""
 
     id: UUID
     role: str
@@ -32,6 +32,9 @@ class StudioMessageResponse(BaseModel):
     status: str | None = None
     spec_version: int | None = None
     system_notice: bool = False
+    artifact_type: Literal["format_draft", "example_report", "published_format"] | None = None
+    specification_snapshot: dict[str, Any] | None = None
+    updated_sections: list[str] = Field(default_factory=list)
 
 
 class StudioExampleResponse(BaseModel):
