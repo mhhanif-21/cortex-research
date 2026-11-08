@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:cortex_research_client/core/api/api_models.dart';
 import 'package:cortex_research_client/features/format_studio/studio_repository.dart';
 import 'package:cortex_research_client/features/format_studio/studio_room_screen.dart';
+import 'package:cortex_research_client/features/format_studio/studio_sheet_format.dart';
 import 'package:cortex_research_client/features/format_studio/format_manager_screen.dart';
 import 'support/fake_core_api_client.dart';
 import 'support/theme_conformance.dart';
@@ -99,6 +100,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(opened, account);
       expect(client.requests.where((item) => item.method != 'GET'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'format sheet renders section description, points, user notes, and table/figure badges',
+    (tester) async {
+      await pumpForAllThemes(
+        tester,
+        (_) => Scaffold(
+          body: StudioSheetFormat(
+            key: UniqueKey(),
+            specVersion: 2,
+            specification: const {
+              'name': 'Problem Method Solution',
+              'language': 'Indonesian',
+              'instructions': 'Ringkasan terstruktur riset.',
+              'sections': [
+                {
+                  'id': 'problem',
+                  'title': 'Problem',
+                  'instructions':
+                      'Bagian ini akan berisi rumusan masalah utama.',
+                  'min_words': 120,
+                  'max_words': 250,
+                  'required_topics': [
+                    'Keterbatasan metode lama',
+                    'Skala beban komputasi',
+                  ],
+                  'user_notes': 'Gunakan bahasa lugas dan soroti bottleneck.',
+                  'figures': 'never',
+                  'tables': 'auto',
+                },
+              ],
+            },
+          ),
+        ),
+      );
+      expect(find.text('01. Problem'), findsOneWidget);
+      expect(
+        find.text('Bagian ini akan berisi rumusan masalah utama.'),
+        findsOneWidget,
+      );
+      expect(find.text('Keterbatasan metode lama'), findsOneWidget);
+      expect(
+        find.text('Gunakan bahasa lugas dan soroti bottleneck.'),
+        findsOneWidget,
+      );
+      expect(find.text('Gambar: Tidak disertakan'), findsOneWidget);
+      expect(find.text('Tabel: Bisa diisi (Otomatis)'), findsOneWidget);
     },
   );
 }

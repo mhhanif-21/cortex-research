@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/api/api_models.dart';
 import '../../core/api/json_codec.dart';
+import '../../core/api/reader_asset_loader.dart';
 import '../../core/api/request_ids.dart';
 import '../../core/theme/app_theme_tokens.dart';
 import '../../core/ui/app_overlays.dart';
@@ -34,6 +35,8 @@ class StudioRoomScreen extends StatefulWidget {
     required this.onReview,
     this.roomId,
     this.draftStore,
+    this.assetBaseUri,
+    this.assetLoaderFactory,
   });
   final StudioRepository repository;
   final String accountId;
@@ -44,6 +47,8 @@ class StudioRoomScreen extends StatefulWidget {
   final Future<void> Function(StudioRoom room, String runId) onPreview;
   final Future<bool> Function(StudioRoom room) onReview;
   final StudioDraftStore? draftStore;
+  final Uri? assetBaseUri;
+  final ReaderAssetLoader? Function(String roomId)? assetLoaderFactory;
 
   @override
   State<StudioRoomScreen> createState() => _StudioRoomScreenState();
@@ -103,7 +108,7 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
   }
 
   /// Mengikat pemulihan command pada scope akun dan room yang sama.
-  Future<void> _bindModel() async {
+  Future<void> _bindModel([StudioRoom? initialRoom]) async {
     final model = StudioViewModel(
       repository: widget.repository,
       store: _store,
@@ -113,7 +118,11 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
     );
     _model = model;
     model.addListener(_changed);
-    await model.initialize();
+    if (initialRoom != null) {
+      await model.initializeWithRoom(initialRoom);
+    } else {
+      await model.initialize();
+    }
     if (!mounted || !widget.isAccountActive()) return;
     if (widget.roomId == null) {
       await model.edit(_input.text);
@@ -172,15 +181,21 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
   @override
   Widget build(BuildContext context) {
     final room = _model?.room;
+    final attachingOnly =
+        _model?.command?.isActive == true && _model?.command?.kind == 'attach';
     final active =
         _creating ||
         _editingExamples ||
         _model?.submitting == true ||
-        _model?.command?.isActive == true;
+        (_model?.command?.isActive == true && !attachingOnly);
     final canSend =
         !active &&
         _model?.hasUncertainSubmission != true &&
-        (room == null || room.capabilities['can_message'] == true);
+        (room == null ||
+            room.capabilities['can_message'] == true ||
+            attachingOnly);
+    final usedExamples =
+        (room?.examples.length ?? 0) + (_model?.pendingExamples.length ?? 0);
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -202,11 +217,12 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
           children: [
             StudioArxivBar(
               examples: room?.examples ?? const [],
+              pendingReferences: _model?.pendingExamples ?? const [],
               active: active,
-              onAddExample: active || (room?.examples.length ?? 0) >= 3
+              onAddExample: active || usedExamples >= 3 ? null : _pickExamples,
+              onRemoveExample: active || attachingOnly
                   ? null
-                  : _pickExamples,
-              onRemoveExample: active ? null : (ref) => _removeExample(ref),
+                  : (ref) => _removeExample(ref),
             ),
             if (_failure != null || _model?.error != null) _errorPanel(),
             if (room != null &&
@@ -232,7 +248,8 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
                             room?.messages ?? const <StudioMessage>[];
                         final pending = _model?.pendingUserMessage;
                         final awaiting = _model?.isAwaitingResponse == true;
-                        final count = messages.length +
+                        final count =
+                            messages.length +
                             (pending != null ? 1 : 0) +
                             (awaiting ? 1 : 0);
 
@@ -328,7 +345,7 @@ class _StudioRoomScreenState extends State<StudioRoomScreen>
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       tooltip: 'Add examples',
-                      onPressed: active || (room?.examples.length ?? 0) >= 3
+                      onPressed: active || usedExamples >= 3
                           ? null
                           : _pickExamples,
                       icon: Icon(

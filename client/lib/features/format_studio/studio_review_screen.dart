@@ -72,14 +72,15 @@ class _StudioReviewScreenState extends State<StudioReviewScreen>
     if (!_agreed || _model.room == null || _model.submitting || _submitted) {
       return;
     }
-    if (_model.room!.summary?['summary_hash'] !=
-        widget.snapshot.summary?['summary_hash']) {
+    final summary = widget.snapshot.summary;
+    if (summary == null ||
+        _model.room!.summary?['summary_hash'] != summary['summary_hash']) {
       return;
     }
     setState(() => _submitted = true);
     await _model.submit('publish', {
-      'specification_hash': widget.snapshot.summary!['spec_hash'],
-      'summary_hash': widget.snapshot.summary!['summary_hash'],
+      'specification_hash': summary['spec_hash'],
+      'summary_hash': summary['summary_hash'],
     });
     if (mounted && _model.error != null) setState(() => _submitted = false);
   }
@@ -127,9 +128,10 @@ class _StudioReviewScreenState extends State<StudioReviewScreen>
                       'Check the section rules and examples before saving. Saving creates a format you can choose later.',
                     ),
                     const SizedBox(height: 16),
-                    FormatRulesView(
-                      specification: widget.snapshot.specification!,
-                    ),
+                    if (widget.snapshot.specification != null)
+                      FormatRulesView(
+                        specification: widget.snapshot.specification!,
+                      ),
                     const SizedBox(height: 16),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,

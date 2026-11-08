@@ -45,6 +45,8 @@ extension _StudioSurface on _CortexResearchAppState {
       accountId: account,
       roomId: roomId,
       isAccountActive: () => generation == runtime.auth.accountGeneration,
+      assetBaseUri: runtime.config.coreApiUri,
+      assetLoaderFactory: runtime.studioAssetLoader,
       onPickExamples: (id, remaining) =>
           _pickStudioExamples(context, runtime, id, remaining),
       onPreview: (room, runId) async {

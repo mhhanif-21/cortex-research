@@ -42,7 +42,7 @@ extension _StudioRoomActions on _StudioRoomScreenState {
       });
       return false;
     }
-    await _bindModel();
+    await _bindModel(result.value);
     if (!mounted) return false;
     _update(() => _creating = false);
     return _model?.room != null;
@@ -50,52 +50,39 @@ extension _StudioRoomActions on _StudioRoomScreenState {
 
   /// Mengirim pesan sebagai intent durable dan mempertahankan editor yang sedang diperbarui.
   Future<void> _send() async {
-    if (_input.text.trim().isEmpty || !await _ensureRoom() || !mounted) return;
-    await _model!.edit(_input.text);
+    final text = _input.text.trim();
+    if (text.isEmpty || !await _ensureRoom() || !mounted) return;
+    _input.clear();
+    _goToEnd();
+    await _model!.edit(text);
     await _model!.send();
+    if (mounted &&
+        _model!.error != null &&
+        _model!.draft.isNotEmpty &&
+        _input.text.isEmpty) {
+      _input.value = TextEditingValue(
+        text: _model!.draft,
+        selection: TextSelection.collapsed(offset: _model!.draft.length),
+      );
+    }
     if (mounted) _goToEnd();
   }
 
-  /// Membuka picker terisolasi lalu mengantre acquisition contoh secara berurutan.
+  /// Membuka picker terisolasi lalu mengantre acquisition contoh di background.
   Future<void> _pickExamples() async {
     if (!await _ensureRoom() || !mounted) return;
     final model = _model!;
-    final remaining = 3 - model.room!.examples.length;
+    final used = model.room!.examples.length + model.pendingExamples.length;
+    final remaining = 3 - used;
     if (remaining <= 0) return;
     model.setForeground(false);
     final references = await widget.onPickExamples(_roomId, remaining);
     if (!mounted || !widget.isAccountActive()) return;
-    if (references != null && references.isNotEmpty) {
-      _update(() {
-        _editingExamples = true;
-        _failure = null;
-      });
-      for (final reference in references.take(remaining)) {
-        await model.submit('examples', {'reference': reference});
-        while (mounted &&
-            _appForeground &&
-            widget.isAccountActive() &&
-            model.command?.isActive == true &&
-            model.error == null) {
-          await Future<void>.delayed(model.pollInterval);
-          if (!mounted || !widget.isAccountActive()) return;
-          await model.refresh();
-        }
-        if (!mounted || !widget.isAccountActive()) return;
-        if (model.error != null ||
-            !model.room!.examples.any(
-              (item) => item['reference'] == reference,
-            )) {
-          _update(
-            () => _failure =
-                'Some examples could not be added. Check your examples before trying again.',
-          );
-          break;
-        }
-      }
-      if (mounted) _update(() => _editingExamples = false);
-    }
     model.setForeground(_appForeground);
+    if (references != null && references.isNotEmpty) {
+      _update(() => _failure = null);
+      model.enqueueExamples(references.take(remaining));
+    }
   }
 
   /// Menghapus pilihan setelah konfirmasi tanpa menghapus sumber historis.
@@ -170,6 +157,8 @@ extension _StudioRoomActions on _StudioRoomScreenState {
           initialRunId: runId,
           repository: widget.repository,
           roomId: _roomId,
+          assetBaseUri: widget.assetBaseUri,
+          assetLoader: widget.assetLoaderFactory?.call(_roomId),
           onAskRevision: (contextName) {
             _input.text = 'Ubah pada [$contextName]: ';
             _edit(_input.text);
@@ -184,7 +173,32 @@ extension _StudioRoomActions on _StudioRoomScreenState {
 
   /// Meminta persetujuan ringkasan secara eksplisit dan mempertahankan konteks pemanggil.
   Future<void> _review() async {
-    final model = _model!;
+    final model = _model;
+    if (model == null || model.room == null) return;
+    if (model.room!.summary == null) {
+      if (model.room!.capabilities['can_summarize'] != true) {
+        _update(
+          () => _failure =
+              'Coba dan periksa contoh laporan pada paper arXiv terlebih dahulu sebelum menyimpan Custom Format.',
+        );
+        return;
+      }
+      await model.submit('summary', const {});
+      while (mounted &&
+          _appForeground &&
+          widget.isAccountActive() &&
+          model.command?.isActive == true &&
+          model.error == null) {
+        await Future<void>.delayed(model.pollInterval);
+        if (!mounted || !widget.isAccountActive()) return;
+        await model.refresh();
+      }
+      if (!mounted ||
+          !widget.isAccountActive() ||
+          model.room?.summary == null) {
+        return;
+      }
+    }
     model.setForeground(false);
     final saved = await widget.onReview(model.room!);
     if (!mounted) return;

@@ -76,92 +76,165 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
     );
   }
 
+  /// Avatar bulat asisten Cortex Guide pada percakapan Studio.
+  Widget _assistantAvatar(Color primary) => Container(
+    width: 28,
+    height: 28,
+    margin: const EdgeInsets.only(top: 2, right: 10),
+    decoration: BoxDecoration(color: primary, shape: BoxShape.circle),
+    alignment: Alignment.center,
+    child: const Text(
+      'C',
+      style: TextStyle(
+        color: Colors.white,
+        fontWeight: FontWeight.bold,
+        fontSize: 12,
+      ),
+    ),
+  );
+
+  /// Lencana tombol buka kartu artefak di dalam percakapan.
+  Widget _openBadge(AppThemeTokens tokens, String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: tokens.surface,
+      border: Border.all(color: tokens.borderSoft),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            color: tokens.ink,
+          ),
+        ),
+        const SizedBox(width: 2),
+        Icon(Icons.north_east, size: 12, color: tokens.ink),
+      ],
+    ),
+  );
+
+  /// Kerangka gelembung asisten bersama untuk indikator proses maupun pesan selesai.
+  Widget _assistantShell(
+    Color primary,
+    AppThemeTokens tokens,
+    List<Widget> children, {
+    Key? key,
+  }) => Align(
+    key: key,
+    alignment: Alignment.centerLeft,
+    child: Container(
+      constraints: const BoxConstraints(maxWidth: 620),
+      margin: const EdgeInsets.only(top: 6, bottom: 6, right: 32),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _assistantAvatar(primary),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                border: Border.all(color: tokens.borderSoft),
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(4),
+                  topRight: Radius.circular(20),
+                  bottomLeft: Radius.circular(20),
+                  bottomRight: Radius.circular(20),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: children,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
   /// Indikator pengetikan in-stream ala Claude atau ChatGPT saat AI merumuskan balasan.
   Widget _typingIndicator() {
     final tokens = context.appThemeTokens;
     final primary = Theme.of(context).colorScheme.primary;
+    final room = _model?.room;
+    final command = _model?.command;
+    final isPreviewRunning = room?.state == 'preview_running';
+    final statusTitle = isPreviewRunning
+        ? 'Menyusun Example Report…'
+        : command?.kind == 'summarize'
+        ? 'Menyiapkan ringkasan aturan format…'
+        : command?.kind == 'publish'
+        ? 'Menyimpan Custom Format…'
+        : 'Cortex Guide sedang merumuskan respons…';
+    final statusSubtitle = isPreviewRunning
+        ? 'Mengekstrak bukti paper arXiv, menulis bagian laporan, dan memvalidasi kutipan di background.'
+        : null;
 
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 620),
-        margin: const EdgeInsets.only(top: 6, bottom: 6, right: 32),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 28,
-              height: 28,
-              margin: const EdgeInsets.only(top: 2, right: 10),
-              decoration: BoxDecoration(color: primary, shape: BoxShape.circle),
-              alignment: Alignment.center,
-              child: const Text(
-                'C',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: tokens.surface,
-                  border: Border.all(color: tokens.borderSoft),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(4),
-                    topRight: Radius.circular(20),
-                    bottomLeft: Radius.circular(20),
-                    bottomRight: Radius.circular(20),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Cortex Guide',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.ink2,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: tokens.sage,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Cortex Guide sedang merumuskan respons…',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontStyle: FontStyle.italic,
-                            color: tokens.ink2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+    return _assistantShell(primary, tokens, [
+      Text(
+        'Cortex Guide',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: tokens.ink2,
         ),
       ),
-    );
+      const SizedBox(height: 8),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: tokens.sage,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  statusTitle,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: isPreviewRunning
+                        ? FontWeight.w600
+                        : FontWeight.w400,
+                    fontStyle: isPreviewRunning
+                        ? FontStyle.normal
+                        : FontStyle.italic,
+                    color: isPreviewRunning ? tokens.ink : tokens.ink2,
+                  ),
+                ),
+                if (statusSubtitle != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    statusSubtitle,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.4,
+                      color: tokens.ink2,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    ]);
   }
 
   /// Menampilkan status run terkait pesan tanpa metadata internal.
@@ -180,123 +253,64 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
 
     if (user) return _userBubble(message.text, key: ValueKey(message.id));
 
-    return Align(
-      key: ValueKey(message.id),
-      alignment: Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 620),
-        margin: const EdgeInsets.only(top: 6, bottom: 6, right: 32),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 28,
-              height: 28,
-              margin: const EdgeInsets.only(top: 2, right: 10),
-              decoration: BoxDecoration(color: primary, shape: BoxShape.circle),
-              alignment: Alignment.center,
-              child: const Text(
-                'C',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                ),
-              ),
+    return _assistantShell(primary, tokens, [
+      Wrap(
+        spacing: 8,
+        runSpacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'Cortex Guide',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: tokens.ink2,
             ),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: tokens.surface,
-                  border: Border.all(color: tokens.borderSoft),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(4),
-                    topRight: Radius.circular(20),
-                    bottomLeft: Radius.circular(20),
-                    bottomRight: Radius.circular(20),
+          ),
+          if (run?['status'] == 'ready')
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.check, size: 12, color: sage),
+                const SizedBox(width: 3),
+                Text(
+                  'Tervalidasi',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: sage,
                   ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 2,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'Cortex Guide',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.ink2,
-                          ),
-                        ),
-                        if (run?['status'] == 'ready')
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.check, size: 12, color: sage),
-                              const SizedBox(width: 3),
-                              Text(
-                                'Tervalidasi',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                  color: sage,
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    SelectableText(
-                      message.text,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        height: 1.45,
-                        color: tokens.ink,
-                      ),
-                    ),
-                    if (message.hasFormatSpace) _formatSpaceCard(room, message),
-                    if (message.hasExampleSpace)
-                      _exampleSpaceCard(room, message, run, old)
-                    else if (run != null && run['status'] == 'ready')
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: OutlinedButton.icon(
-                          onPressed: () =>
-                              _openExampleSpace(room, message.runId),
-                          icon: const Icon(Icons.article_outlined, size: 16),
-                          label: Text(
-                            old ? 'Open previous example' : 'Open example',
-                          ),
-                        ),
-                      ),
-                    if (run != null && run['status'] == 'failed_quality')
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          'This example needs revision. Describe what should change before trying again.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: tokens.terracotta,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+              ],
             ),
-          ],
-        ),
+        ],
       ),
-    );
+      const SizedBox(height: 6),
+      SelectableText(
+        message.text,
+        style: TextStyle(fontSize: 13.5, height: 1.45, color: tokens.ink),
+      ),
+      if (message.hasFormatSpace) _formatSpaceCard(room, message),
+      if (message.hasExampleSpace)
+        _exampleSpaceCard(room, message, run, old)
+      else if (run != null && run['status'] == 'ready')
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: OutlinedButton.icon(
+            onPressed: () => _openExampleSpace(room, message.runId),
+            icon: const Icon(Icons.article_outlined, size: 16),
+            label: Text(old ? 'Open previous example' : 'Open example'),
+          ),
+        ),
+      if (run != null && run['status'] == 'failed_quality')
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            'This example needs revision. Describe what should change before trying again.',
+            style: TextStyle(fontSize: 12, color: tokens.terracotta),
+          ),
+        ),
+    ], key: ValueKey(message.id));
   }
 
   /// Ruang artefak draf format dalam percakapan dengan header dan tombol Buka.
@@ -375,7 +389,9 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${sections.length} Bagian • Penjelasan & Aturan AI',
+                    sections.isEmpty
+                        ? 'Penjelasan & Aturan AI'
+                        : '${sections.length} Bagian: ${sections.map((s) => s['title'] as String? ?? '').where((t) => t.isNotEmpty).join(' • ')}',
                     style: TextStyle(fontSize: 11, color: tokens.ink2),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -384,29 +400,7 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
               ),
             ),
             const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: tokens.surface,
-                border: Border.all(color: tokens.borderSoft),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Buka',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: tokens.ink,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(Icons.north_east, size: 12, color: tokens.ink),
-                ],
-              ),
-            ),
+            _openBadge(tokens, 'Buka'),
           ],
         ),
       ),
@@ -472,29 +466,7 @@ extension _StudioRoomWidgets on _StudioRoomScreenState {
               ),
             ),
             const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: tokens.surface,
-                border: Border.all(color: tokens.borderSoft),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    old ? 'Riwayat' : 'Buka',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: tokens.ink,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(Icons.north_east, size: 12, color: tokens.ink),
-                ],
-              ),
-            ),
+            _openBadge(tokens, old ? 'Riwayat' : 'Buka'),
           ],
         ),
       ),

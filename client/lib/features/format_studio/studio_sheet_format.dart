@@ -110,7 +110,10 @@ class StudioSheetFormat extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           'Format Specification',
@@ -120,7 +123,6 @@ class StudioSheetFormat extends StatelessWidget {
                             color: tokens.ink,
                           ),
                         ),
-                        const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -162,8 +164,10 @@ class StudioSheetFormat extends StatelessWidget {
               color: tokens.background,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
               children: [
                 Text(
                   'Format: Riset & Analisis',
@@ -235,80 +239,194 @@ class StudioSheetFormat extends StatelessWidget {
     final maxWords = section['max_words'];
     final figures = section['figures'] as String? ?? 'auto';
     final tables = section['tables'] as String? ?? 'auto';
-    final notes = section['user_notes'] as String? ?? '';
+    final notes = (section['user_notes'] as String? ?? '').trim();
+    final requiredTopics = (section['required_topics'] as List? ?? const [])
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final numberPrefix = index < 10 ? '0$index' : '$index';
 
     return Container(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: tokens.borderSoft)),
+        color: tokens.background,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.borderSoft),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '0$index. $title',
-            style: TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.bold,
-              color: tokens.ink,
-            ),
-          ),
-          if (desc.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              desc,
-              style: TextStyle(fontSize: 12, height: 1.5, color: tokens.ink),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: tokens.background,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: tokens.borderSoft),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'ADDITIONAL NOTES:',
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Text(
+                  '$numberPrefix. $title',
                   style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.ink2,
-                    letterSpacing: 0.5,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: tokens.ink,
                   ),
                 ),
-                const SizedBox(height: 4),
-                if (minWords != null && maxWords != null)
-                  _buildBullet(
-                    tokens,
-                    'Panjang teks: $minWords – $maxWords kata.',
+              ),
+              if (minWords != null && maxWords != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
                   ),
-                if (figures == 'required')
-                  _buildBullet(
-                    tokens,
-                    'Wajib menyertakan 1 Figure diagram arsitektur/data.',
-                  )
-                else if (figures == 'auto')
-                  _buildBullet(
-                    tokens,
-                    'Figure gambar disertakan jika mendukung fakta.',
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                if (tables == 'required')
-                  _buildBullet(
-                    tokens,
-                    'Wajib menyertakan 1 tabel perbandingan benchmark.',
-                  )
-                else if (tables == 'auto')
-                  _buildBullet(
-                    tokens,
-                    'Tabel disertakan bila ada komparasi data numerik.',
+                  child: Text(
+                    '$minWords–$maxWords kata',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: primary,
+                    ),
                   ),
-                if (notes.isNotEmpty) _buildBullet(tokens, notes),
-              ],
+                ),
+            ],
+          ),
+          if (desc.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              desc,
+              style: TextStyle(fontSize: 12.5, height: 1.5, color: tokens.ink),
+            ),
+          ],
+          if (requiredTopics.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'POIN PEMBAHASAN BAGIAN INI:',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: tokens.ink2,
+                letterSpacing: 0.5,
+              ),
+            ),
+            const SizedBox(height: 4),
+            for (final topic in requiredTopics) _buildBullet(tokens, topic),
+          ],
+          const SizedBox(height: 10),
+          Text(
+            'KETERANGAN TABEL & GAMBAR:',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: tokens.ink2,
+              letterSpacing: 0.5,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _buildVisualPolicyChip(
+                tokens: tokens,
+                primary: primary,
+                icon: Icons.image_outlined,
+                label: 'Gambar',
+                policy: figures,
+              ),
+              _buildVisualPolicyChip(
+                tokens: tokens,
+                primary: primary,
+                icon: Icons.table_chart_outlined,
+                label: 'Tabel',
+                policy: tables,
+              ),
+            ],
+          ),
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: primary.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: primary.withValues(alpha: 0.22)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.edit_note, size: 15, color: primary),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          'CATATAN KHUSUS PENGGUNA:',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: primary,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    notes,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: tokens.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Membangun chip status kebijakan gambar atau tabel pada satu bagian format.
+  Widget _buildVisualPolicyChip({
+    required AppThemeTokens tokens,
+    required Color primary,
+    required IconData icon,
+    required String label,
+    required String policy,
+  }) {
+    final (String statusText, bool enabled) = switch (policy) {
+      'required' => ('Wajib disertakan', true),
+      'auto' => ('Bisa diisi (Otomatis)', true),
+      'ask' => ('Bisa diisi (Konfirmasi)', true),
+      _ => ('Tidak disertakan', false),
+    };
+    final accent = enabled ? tokens.sage : tokens.ink2;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: enabled ? accent.withValues(alpha: 0.4) : tokens.borderSoft,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: accent),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              '$label: $statusText',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: enabled ? tokens.ink : tokens.ink2,
+              ),
             ),
           ),
         ],

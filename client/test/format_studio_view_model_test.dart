@@ -142,6 +142,39 @@ void main() {
       vm.dispose();
     },
   );
+  test(
+    'background example queue allows immediate optimistic chat submission',
+    () async {
+      final payload = roomPayload();
+      payload['active_command'] = {
+        'id': commandId,
+        'room_id': roomId,
+        'kind': 'attach',
+        'status': 'running',
+      };
+      final client = RecordingClient()..response = payload;
+      final vm = StudioViewModel(
+        repository: StudioRepository(
+          client: client,
+          metadataFactory: ({String? idempotencyKey}) =>
+              const ApiRequestMetadata(correlationId: commandId),
+        ),
+        store: StudioDraftStore(),
+        accountId: accountId,
+        roomId: roomId,
+        isAccountActive: () => true,
+      )..setForeground(false);
+      await vm.refresh();
+      vm.enqueueExamples(['2401.00001v1', '2402.00002v1']);
+      expect(vm.pendingExamples, ['2401.00001v1', '2402.00002v1']);
+      await vm.edit('Buatkan format Problem Method Solution');
+      await vm.send();
+      expect(vm.pendingUserMessage, 'Buatkan format Problem Method Solution');
+      expect(vm.draft, isEmpty);
+      expect(vm.isAwaitingResponse, isTrue);
+      vm.dispose();
+    },
+  );
 }
 
 /// Menunda respons transport untuk menguji pergantian akun saat request berjalan.

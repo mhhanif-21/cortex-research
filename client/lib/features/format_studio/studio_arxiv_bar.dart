@@ -11,11 +11,13 @@ class StudioArxivBar extends StatelessWidget {
     super.key,
     required this.examples,
     required this.active,
+    this.pendingReferences = const <String>[],
     this.onAddExample,
     this.onRemoveExample,
   });
 
   final List<Map<String, Object?>> examples;
+  final List<String> pendingReferences;
   final bool active;
   final VoidCallback? onAddExample;
   final ValueChanged<String>? onRemoveExample;
@@ -25,6 +27,14 @@ class StudioArxivBar extends StatelessWidget {
     final tokens = context.appThemeTokens;
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
+    final pendingOnly = pendingReferences.where((pending) {
+      final base = pending.split('v').first;
+      return !examples.any((item) {
+        final existing = item['reference'] as String? ?? '';
+        return existing == pending || existing.split('v').first == base;
+      });
+    }).toList();
+    final totalCount = examples.length + pendingOnly.length;
 
     return Container(
       width: double.infinity,
@@ -42,7 +52,11 @@ class StudioArxivBar extends StatelessWidget {
               _buildExamplePill(context, tokens, primary, example),
               const SizedBox(width: 8),
             ],
-            if (examples.length < 3) _buildAddPill(context, tokens),
+            for (final pending in pendingOnly) ...[
+              _buildPendingPill(context, tokens, primary, pending),
+              const SizedBox(width: 8),
+            ],
+            if (totalCount < 3) _buildAddPill(context, tokens, totalCount),
           ],
         ),
       ),
@@ -115,9 +129,54 @@ class StudioArxivBar extends StatelessWidget {
     );
   }
 
+  /// Membangun pill sementara untuk paper arXiv yang sedang diekstraksi di background.
+  Widget _buildPendingPill(
+    BuildContext context,
+    AppThemeTokens tokens,
+    Color primary,
+    String reference,
+  ) {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: Border.all(color: primary.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 12,
+            height: 12,
+            child: CircularProgressIndicator(strokeWidth: 1.8, color: primary),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              'Memuat $reference…',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: tokens.ink2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Membangun pill tombol tambah paper arXiv jika jumlah contoh kurang dari tiga.
-  Widget _buildAddPill(BuildContext context, AppThemeTokens tokens) {
-    final label = examples.isEmpty ? 'Add examples' : 'arXiv';
+  Widget _buildAddPill(
+    BuildContext context,
+    AppThemeTokens tokens,
+    int totalCount,
+  ) {
+    final label = totalCount == 0 ? 'Add examples' : 'arXiv';
     return InkWell(
       borderRadius: BorderRadius.circular(20),
       onTap: active ? null : onAddExample,
