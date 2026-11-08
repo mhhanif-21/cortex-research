@@ -3,6 +3,7 @@
 import logging
 import asyncio
 from datetime import datetime, timedelta, timezone
+import os
 import uuid
 from typing import Optional, Protocol
 
@@ -15,6 +16,19 @@ from compute_worker.repository.job_retry_policy import get_attempt_timeout_minut
 from compute_worker.service.structured_logging import safe_exception_fields
 
 logger = logging.getLogger(__name__)
+
+
+def _studio_standby_seconds() -> float:
+    """Menentukan durasi siaga interaktif worker setelah menangani job Studio di production."""
+    raw = os.getenv("STUDIO_STANDBY_SECONDS", "").strip()
+    if raw:
+        try:
+            return max(0.0, min(300.0, float(raw)))
+        except ValueError:
+            return 0.0
+    if os.getenv("WORKER_RUNTIME_MODE", "").strip().casefold() == "production":
+        return 120.0
+    return 0.0
 
 
 class ReportFailureNotifier(Protocol):
@@ -56,20 +70,26 @@ class LeaseManager:
                 extra={"error_category": "reclaim_failure"},
             )
 
-        # 2. Process up to max_jobs
-        for _ in range(max_jobs):
+        # 2. Process up to max_jobs (with optional interactive standby for Format Studio in production)
+        standby_seconds = _studio_standby_seconds()
+        studio_active = False
+        attempt_index = 0
+        while attempt_index < (max(max_jobs, 25) if (studio_active and standby_seconds > 0 and max_jobs > 0) else max_jobs):
+            attempt_index += 1
             job = None
             try:
-                now = datetime.now(timezone.utc)
                 required_seconds = get_attempt_timeout_minutes() * 60 + SHUTDOWN_SECONDS
-                if (invocation_end - now).total_seconds() < required_seconds:
-                    logger.info("Invocation budget exhausted before claim")
-                    break
-                job = await self.repository.claim_next(self.worker_id, now)
-                
+                job = await self._claim_with_standby(
+                    invocation_end,
+                    required_seconds,
+                    standby_seconds if studio_active else 0.0,
+                )
+
                 if not job:
                     # No more claimable jobs
                     break
+                if job.type == "format_studio":
+                    studio_active = True
                 
                 # Buat JobContext untuk attempt ini.
                 # Deadline = 30 menit sesuai FR-GEN-018 dan IC-JOB-001.
@@ -147,6 +167,34 @@ class LeaseManager:
                 # We could continue or break on unexpected error. We continue to try the next job.
 
         return processed_count
+
+    async def _claim_with_standby(
+        self,
+        invocation_end: datetime,
+        required_seconds: float,
+        standby_seconds: float,
+    ):
+        """Mengklaim job berikutnya atau menunggu sejenak selama jendela siaga Studio aktif."""
+        now = datetime.now(timezone.utc)
+        if (invocation_end - now).total_seconds() < required_seconds:
+            logger.info("Invocation budget exhausted before claim")
+            return None
+        job = await self.repository.claim_next(self.worker_id, now)
+        if job or standby_seconds <= 0:
+            return job
+        standby_deadline = min(
+            now + timedelta(seconds=standby_seconds),
+            invocation_end - timedelta(seconds=required_seconds),
+        )
+        while datetime.now(timezone.utc) < standby_deadline:
+            await asyncio.sleep(0.25)
+            now = datetime.now(timezone.utc)
+            if (invocation_end - now).total_seconds() < required_seconds:
+                break
+            job = await self.repository.claim_next(self.worker_id, now)
+            if job:
+                return job
+        return None
 
     async def _complete(self, job, outcome, error_reason) -> bool:
         """Membatasi penulisan hasil pada cadangan finalisasi dan sisa lease yang sah."""

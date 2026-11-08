@@ -246,13 +246,25 @@ class StudioConversation:
         if not ready:
             room["summary"] = None
             room["state"] = "drafting"
-            room["messages"].append({"role": "assistant", "text": text + "\n\nIni aturan draf. Coba dan periksa contohnya sebelum menyimpan format."})
+            room["messages"].append({
+                "role": "assistant",
+                "text": "Ini aturan draf format saat ini. Buka kartu Format untuk memeriksa setiap bagian, lalu coba contohnya sebelum menyimpan format.",
+                "artifact_type": "format_draft",
+                "specification_snapshot": room["specification"],
+                "spec_version": room["spec_version"],
+            })
             return
         room["summary"] = {"spec_hash": content_hash(room["specification"]), "text": text,
                            "summary_hash": content_hash({"text": text, "preview_hash": preview_hash(room)}),
                            "preview_hash": preview_hash(room), "spec_version": room["spec_version"]}
         room["state"] = "awaiting_confirmation"
-        room["messages"].append({"role": "assistant", "text": text + "\n\nSetuju untuk menyimpan format ini?"})
+        room["messages"].append({
+            "role": "assistant",
+            "text": "Aturan akhir format siap ditinjau pada kartu Format. Setuju untuk menyimpan format ini?",
+            "artifact_type": "format_draft",
+            "specification_snapshot": room["specification"],
+            "spec_version": room["spec_version"],
+        })
 
     def _publish(self, room):
         """Menyimpan format immutable hanya dari ringkasan yang masih sesuai draft."""

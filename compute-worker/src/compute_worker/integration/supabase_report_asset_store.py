@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 from collections.abc import Callable
@@ -45,34 +46,61 @@ class SupabasePrivateReportAssetStore:
 
     async def put_assets(self, assets: tuple[PrivateReportAsset, ...]) -> None:
         """Upload each verified immutable object; conflict means an idempotent retry."""
-
+        if not assets:
+            return
+        for asset in assets:
+            asset.validate()
+        semaphore = asyncio.Semaphore(4)
         async with self._client_factory() as client:
-            for asset in assets:
-                asset.validate()
-                response = await client.post(
-                    f"{self._base_url}/storage/v1/object/{self._bucket}/{asset.object_key}",
-                    content=asset.payload,
-                    headers={
-                        "Authorization": f"Bearer {self._service_key}",
-                        "apikey": self._service_key,
-                        "Content-Type": asset.content_type,
-                        "x-upsert": "false",
-                    },
-                )
-                if response.status_code not in {200, 201, 409}:
-                    raise V2ArtifactStateError("private asset upload did not succeed")
+            await asyncio.gather(
+                *(self._put_one(client, semaphore, asset) for asset in assets)
+            )
+
+    async def _put_one(
+        self,
+        client: httpx.AsyncClient,
+        semaphore: asyncio.Semaphore,
+        asset: PrivateReportAsset,
+    ) -> None:
+        """Mengunggah satu objek gambar privat dengan batas konkurensi terukur."""
+        async with semaphore:
+            response = await client.post(
+                f"{self._base_url}/storage/v1/object/{self._bucket}/{asset.object_key}",
+                content=asset.payload,
+                headers={
+                    "Authorization": f"Bearer {self._service_key}",
+                    "apikey": self._service_key,
+                    "Content-Type": asset.content_type,
+                    "x-upsert": "false",
+                },
+            )
+            if response.status_code not in {200, 201, 409}:
+                raise V2ArtifactStateError("private asset upload did not succeed")
 
     async def delete_assets(self, assets: tuple[PrivateReportAsset, ...]) -> None:
         """Delete only deterministic keys from a failed, uncommitted publication."""
-
+        if not assets:
+            return
+        semaphore = asyncio.Semaphore(4)
         async with self._client_factory() as client:
-            for asset in assets:
-                response = await client.delete(
-                    f"{self._base_url}/storage/v1/object/{self._bucket}/{asset.object_key}",
-                    headers={"Authorization": f"Bearer {self._service_key}", "apikey": self._service_key},
-                )
-                if response.status_code not in {200, 204, 404}:
-                    raise V2ArtifactStateError("private asset cleanup did not succeed")
+            await asyncio.gather(
+                *(self._delete_one(client, semaphore, asset) for asset in assets)
+            )
+
+    async def _delete_one(
+        self,
+        client: httpx.AsyncClient,
+        semaphore: asyncio.Semaphore,
+        asset: PrivateReportAsset,
+    ) -> None:
+        """Menghapus satu objek gambar privat secara paralel saat kompensasi."""
+        async with semaphore:
+            response = await client.delete(
+                f"{self._base_url}/storage/v1/object/{self._bucket}/{asset.object_key}",
+                headers={"Authorization": f"Bearer {self._service_key}", "apikey": self._service_key},
+            )
+            if response.status_code not in {200, 204, 404}:
+                raise V2ArtifactStateError("private asset cleanup did not succeed")
 
 
 __all__ = ["SupabasePrivateReportAssetStore"]

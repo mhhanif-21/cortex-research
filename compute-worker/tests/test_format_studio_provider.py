@@ -150,3 +150,70 @@ def test_dialogue_response_schema_makes_notes_optional_and_word_range_required()
     assert "description" not in section["properties"]
     assert {"instructions", "min_words", "max_words"} <= set(section["required"])
     assert not {"user_notes", "figures", "tables", "depends_on"} & set(section["required"])
+
+
+@pytest.mark.asyncio
+async def test_default_transport_reuses_persistent_http_client_within_same_loop():
+    """Transport bawaan memakai ulang satu AsyncClient per event loop agar tidak mengulang handshake TLS."""
+    from compute_worker.integration.gemini_stage_transport import GeminiStageHttpTransport
+    transport = GeminiStageHttpTransport(api_key="fixture-provider-credential")
+    first = transport._get_shared_client()
+    second = transport._get_shared_client()
+    assert first is second
+    await first.aclose()
+
+
+@pytest.mark.asyncio
+async def test_warmup_job_and_studio_standby_claim_subsequent_turn_without_restart(monkeypatch):
+    """Job warmup langsung selesai dan LeaseManager tetap siaga mengklaim giliran Studio berikutnya."""
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from compute_worker.domain.job import JobExecutionResult
+    from compute_worker.service.format_studio.handler import FormatStudioJobHandler
+    from compute_worker.service.lease_manager import LeaseManager
+
+    monkeypatch.setenv("STUDIO_STANDBY_SECONDS", "1.0")
+    handler = FormatStudioJobHandler(pool_provider=lambda: None)
+    warmup_job = SimpleNamespace(
+        id=uuid4(), type="format_studio", payload_ref="warmup", business_key="studio:warmup",
+        correlation_id=uuid4(), attempt_count=1,
+        lease_expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+    )
+    chat_job = SimpleNamespace(
+        id=uuid4(), type="format_studio", payload_ref="chat-1", business_key="studio:room",
+        correlation_id=uuid4(), attempt_count=1,
+        lease_expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+    )
+    assert (await handler.handle(warmup_job, SimpleNamespace(worker_id="w1"))).outcome.value == "succeeded"
+
+    claims = [warmup_job, None, chat_job, None]
+
+    class StandbyRepo:
+        """Simulasi antrean di mana giliran chat masuk 250ms sesudah warmup diklaim."""
+
+        async def reclaim_expired(self, now):
+            """Tidak ada job kedaluwarsa yang perlu direklaim."""
+            return 0
+
+        async def claim_next(self, worker_id, now):
+            """Mengeluarkan warmup, jeda kosong singkat, lalu job chat."""
+            return claims.pop(0) if claims else None
+
+        async def complete_atomically(self, job, outcome, error_reason):
+            """Mencatat penyelesaian job secara sinkron dalam memori."""
+            return True
+
+    class StandbyRouter:
+        """Menjalankan handler ringan untuk memverifikasi loop siaga."""
+
+        async def route_and_handle(self, job, context):
+            """Menyelesaikan kedua job Studio tanpa error."""
+            return JobExecutionResult.success()
+
+    manager = LeaseManager(
+        StandbyRepo(), StandbyRouter(), "w1",
+        invocation_deadline=datetime.now(timezone.utc) + timedelta(minutes=45),
+    )
+    processed = await manager.execute_bounded_loop(max_jobs=5)
+    assert processed == 2

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -140,8 +141,19 @@ class GeminiStageHttpTransport:
     ) -> None:
         """Mengikat api_key, client_factory untuk operasi GeminiStageHttpTransport."""
         self._api_key = api_key.strip()
+        self._custom_factory = client_factory is not None
         self._client_factory = client_factory or httpx.AsyncClient
+        self._shared_client: httpx.AsyncClient | None = None
+        self._shared_loop: asyncio.AbstractEventLoop | None = None
         self.last_error_details: dict[str, object] = {}
+
+    def _get_shared_client(self) -> httpx.AsyncClient:
+        """Mempertahankan koneksi keep-alive per event loop pada panggilan model berturut-turut."""
+        loop = asyncio.get_running_loop()
+        if self._shared_client is None or self._shared_client.is_closed or self._shared_loop is not loop:
+            self._shared_client = self._client_factory(timeout=DEFAULT_GEMINI_TIMEOUT_SECONDS)
+            self._shared_loop = loop
+        return self._shared_client
 
     async def __call__(
         self,
@@ -186,11 +198,20 @@ class GeminiStageHttpTransport:
         }
         endpoint = _safe_endpoint(model)
         try:
-            async with self._client_factory(timeout=timeout_seconds) as client:
+            if self._custom_factory:
+                async with self._client_factory(timeout=timeout_seconds) as client:
+                    response = await client.post(
+                        endpoint,
+                        headers={"x-goog-api-key": self._api_key},
+                        json=provider_payload,
+                    )
+            else:
+                client = self._get_shared_client()
                 response = await client.post(
                     endpoint,
                     headers={"x-goog-api-key": self._api_key},
                     json=provider_payload,
+                    timeout=timeout_seconds,
                 )
         except httpx.TimeoutException as exc:
             # The fallback client intentionally treats the built-in timeout as

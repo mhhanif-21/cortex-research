@@ -30,6 +30,8 @@ async def test_preview_summary_and_publish_are_separate_and_duplicate_chat_is_id
     summarized = await service.chat(room["owner_id"], room["id"], "Jelaskan final, jangan simpan dulu", str(uuid4()))
     assert summarized["state"] == "awaiting_confirmation" and summarized["published"] is None
     assert "depends_on=" not in summarized["summary"]["text"]
+    assert summarized["messages"][-1]["artifact_type"] == "format_draft"
+    assert summarized["messages"][-1]["specification_snapshot"] == SPEC
     saved = await service.chat(room["owner_id"], room["id"], "Setuju simpan", str(uuid4()))
     assert saved["state"] == "published"
 

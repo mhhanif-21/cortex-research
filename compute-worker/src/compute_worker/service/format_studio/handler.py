@@ -32,6 +32,8 @@ class FormatStudioJobHandler:
 
     async def handle(self, job, context):
         """Menjalankan satu command; provider pause menyelesaikan job sambil mempertahankan Studio."""
+        if getattr(job, "payload_ref", None) == "warmup" or getattr(job, "business_key", None) == "studio:warmup":
+            return JobExecutionResult.success()
         repository = StudioRepository(await self.pool_provider(), job.tenant_id, job.user_id)
         command = await repository.command(job.id)
         if command["status"] in {"succeeded", "paused", "failed"}:
@@ -113,6 +115,8 @@ class FormatStudioJobHandler:
             await service.continue_room(owner, identifier)
         elif kind == "summarize":
             service._summarize(room)
+        elif kind == "warmup":
+            return
         elif kind == "publish":
             summary = room.get("summary") or {}
             if (payload["specification_hash"] != summary.get("spec_hash")

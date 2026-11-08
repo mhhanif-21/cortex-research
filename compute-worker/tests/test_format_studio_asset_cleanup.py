@@ -49,3 +49,46 @@ async def test_partial_upload_failure_is_available_for_compensation(tmp_path):
         await sources.attach("2401.00001v1")
     await sources.reconcile_uploads({"sources": {}})
     assert assets.deleted == [assets.uploaded[0].object_key]
+
+
+@pytest.mark.asyncio
+async def test_supabase_asset_store_uploads_and_deletes_multiple_assets_concurrently():
+    """Unggah dan hapus multi-aset gambar memakai koneksi klien bersama secara paralel."""
+    import hashlib
+    import httpx
+    from compute_worker.integration.supabase_report_asset_store import SupabasePrivateReportAssetStore
+    from compute_worker.service.v2_report_persistence import PrivateReportAsset
+
+    seen_methods: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        """Merekam metode dan path Storage untuk memastikan seluruh aset diproses."""
+        seen_methods.append((request.method, request.url.path))
+        return httpx.Response(200)
+
+    store = SupabasePrivateReportAssetStore(
+        base_url="https://storage.example.org",
+        service_key="fixture-storage-token",
+        bucket="private-report-assets",
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    tenant_id, user_id, report_id = uuid4(), uuid4(), uuid4()
+    source_hash = "sha256:" + hashlib.sha256(b"source").hexdigest()
+    items = tuple(
+        PrivateReportAsset(
+            asset_id=uuid4(),
+            report_id=report_id,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            visual_id=f"fig-{idx}",
+            source_hash=source_hash,
+            content_hash="sha256:" + hashlib.sha256(f"img-{idx}".encode()).hexdigest(),
+            content_type="image/jpeg",
+            payload=f"img-{idx}".encode(),
+        )
+        for idx in range(5)
+    )
+    await store.put_assets(items)
+    await store.delete_assets(items)
+    assert len([m for m, _ in seen_methods if m == "POST"]) == 5
+    assert len([m for m, _ in seen_methods if m == "DELETE"]) == 5

@@ -47,6 +47,30 @@ class StudioRepository:
         )
         return await self.room(identifier)
 
+    async def ensure_worker_warm(self) -> None:
+        """Mengantrekan job pemanasan ringan di production bila belum ada worker aktif."""
+        import os
+        if os.getenv("CORE_RUNTIME_MODE", "").strip().casefold() != "production":
+            return
+        async with self.pool.acquire() as conn:
+            active = await conn.fetchval(
+                "SELECT 1 FROM job_queue WHERE status IN ('queued','running') LIMIT 1"
+            )
+            if active:
+                return
+            job_id = uuid4()
+            await enqueue_job(
+                conn,
+                tenant_id=self.tenant,
+                user_id=self.user,
+                job_id=job_id,
+                job_type="format_studio",
+                business_key="studio:warmup",
+                idempotency_key=str(job_id),
+                correlation_id=job_id,
+                payload_ref="warmup",
+            )
+
     async def room(self, identifier: UUID, *, executor=None, lock=False) -> dict:
         """Membaca state dan versi aktual; penguncian hanya dipakai dalam transaksi pendek."""
         row = await (executor or self.pool).fetchrow(

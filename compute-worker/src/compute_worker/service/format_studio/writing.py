@@ -9,7 +9,7 @@ from .storage import content_hash
 from .references import readable_references
 
 
-def build_section_batches(section_ids: list[str], specification, max_batch_words: int = 900) -> list[list[str]]:
+def build_section_batches(section_ids: list[str], specification, max_batch_words: int = 1200) -> list[list[str]]:
     """Membagi bagian-bagian format ke dalam batch adaptif (1 sampai 3 bagian per batch)."""
     batches = []
     current_batch = []
@@ -18,7 +18,7 @@ def build_section_batches(section_ids: list[str], specification, max_batch_words
     for sec_id in section_ids:
         sec_rule = next(s for s in specification.sections if s.id == sec_id)
         max_w = word_limits.get(sec_id, sec_rule.max_words)
-        if max_w > 400:
+        if max_w > 500:
             if current_batch:
                 batches.append(current_batch)
                 current_batch = []
@@ -51,7 +51,7 @@ async def write_section_batch(pipeline, room, run, specification, source, batch_
             run["outputs"].sort(key=lambda b: order.index(b["section_id"]))
             await pipeline.store.checkpoint(room)
             return
-        if (rule.min_words + word_limits[sec_id]) // 2 > 400:
+        if (rule.min_words + word_limits[sec_id]) // 2 > 750:
             return await write_section(pipeline, room, run, specification, source, sec_id)
     earliest_idx = min(order.index(sid) for sid in batch_ids)
     previous = [b for b in run["outputs"] if order.index(b["section_id"]) < earliest_idx]

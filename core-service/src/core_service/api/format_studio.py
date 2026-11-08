@@ -76,13 +76,16 @@ def public_command(command: dict) -> dict:
 @router.post("/rooms", status_code=201, response_model=StudioRoomResponse, response_model_exclude_unset=True)
 async def create_room(body: CreateStudioRoom, repo=Depends(get_repository)) -> dict:
     """Membuat room kosong yang tersimpan sebelum model dihubungi."""
-    return public_room(await repo.create(body.request_id))
+    created = await repo.create(body.request_id)
+    await repo.ensure_worker_warm()
+    return public_room(created)
 
 
 @router.get("/rooms")
 async def list_rooms(limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
                      repo=Depends(get_repository)) -> dict:
     """Menyajikan daftar draft dan format percakapan milik pengguna aktif."""
+    await repo.ensure_worker_warm()
     return {"items": await repo.rooms(limit=limit, offset=offset)}
 
 
@@ -90,6 +93,8 @@ async def list_rooms(limit: int = Query(30, ge=1, le=100), offset: int = Query(0
 async def read_room(room_id: UUID, include_documents: bool = True, repo=Depends(get_repository)) -> dict:
     """Membaca ulang kemajuan durable setelah aplikasi ditutup atau worker berganti."""
     room, command = await repo.client_snapshot(room_id)
+    if command is None:
+        await repo.ensure_worker_warm()
     return public_room(room, include_documents=include_documents, active_command=command)
 
 
@@ -118,6 +123,7 @@ async def search_examples(room_id: UUID, body: CustomSearchRequest, repo=Depends
     from core_service.infrastructure.custom_search_errors import CustomSearchError, InvalidCategoryError
 
     await repo.room(room_id)
+    await repo.ensure_worker_warm()
     try:
         return await get_custom_search_service().search(
             tenant_id=str(repo.tenant), user_id=str(repo.user), category_key=body.category_key,
