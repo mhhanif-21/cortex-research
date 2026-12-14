@@ -124,7 +124,9 @@ async def test_cancelled_blocking_call_keeps_capacity_until_thread_finishes():
 async def test_cancelled_worker_records_retryable_completion():
     """Shutdown membatalkan handler lalu menutup attempt dengan fencing repository."""
     started = asyncio.Event()
-    job = SimpleNamespace(id=uuid4(), lease_expires_at=datetime.now(timezone.utc) + timedelta(minutes=30), correlation_id=uuid4())
+    job = SimpleNamespace(
+        id=uuid4(), type="report_generation", lease_expires_at=datetime.now(timezone.utc) + timedelta(minutes=30), correlation_id=uuid4()
+    )
 
     async def route(*args):
         """Menahan handler sampai shutdown membatalkan task invocation."""

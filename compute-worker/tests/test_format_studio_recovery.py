@@ -51,9 +51,18 @@ async def test_changed_specification_cannot_resume_old_sections(tmp_path):
         await pipeline.generate(room, SOURCE["id"], resume=True)
 
 
+PART_TEXTS = (
+    "Metode mengurangi memori pelatihan sambil mempertahankan akurasi prediksi. " * 24,
+    "Evaluasi mempertahankan akurasi prediksi melalui pembandingan keluaran model pada kondisi pengujian. " * 18,
+    "Analisis biaya menunjukkan kebutuhan komputasi menurun tanpa mengorbankan stabilitas pelatihan model. " * 18,
+    "Keterbatasan metode muncul ketika ukuran data kecil sehingga generalisasi perlu diuji ulang. " * 16,
+)
+
+
 @pytest.mark.asyncio
 async def test_long_section_resume_preserves_completed_writing_unit(tmp_path):
-    """Resume melompati unit bagian panjang yang sudah tersimpan sebelum provider gagal."""
+    """Resume melompati unit bagian panjang yang sudah tersimpan sebelum provider gagal.
+    Target 800 kata melewati ambang 750 sehingga bagian ditulis dalam empat unit terpisah."""
     from compute_worker.service.gemini_stage_fallback import GeminiProviderExhaustedError
 
     class PartProvider(FixtureProvider):
@@ -72,17 +81,14 @@ async def test_long_section_resume_preserves_completed_writing_unit(tmp_path):
                 self.writes += 1
                 if self.fail_second and self.writes == 2:
                     raise GeminiProviderExhaustedError(())
-                output.points[0].text = (
-                    "Metode mengurangi memori pelatihan sambil mempertahankan akurasi prediksi. " * 22
-                    if data["part_index"] == 1 else
-                    "Evaluasi mempertahankan akurasi prediksi melalui pembandingan keluaran model pada kondisi pengujian. " * 18
-                )
+                # Setiap unit memakai paragraf berbeda karena writer membuang paragraf identik dengan unit sebelumnya.
+                output.points[0].text = PART_TEXTS[data["part_index"] - 1]
             return output
 
     store = StudioStore(tmp_path)
     room = store.create(str(uuid4()))
     specification = deepcopy(SPEC)
-    specification["sections"][0].update(min_words=320, max_words=520)
+    specification["sections"][0].update(min_words=700, max_words=900)
     room.update(specification=specification, spec_version=1)
     stopped = await StudioPipeline(store, FixtureSources(), PartProvider(True)).generate(room, SOURCE["id"])
     assert stopped["status"] == "paused_provider"
@@ -91,7 +97,7 @@ async def test_long_section_resume_preserves_completed_writing_unit(tmp_path):
     provider = PartProvider()
     ready = await StudioPipeline(store, FixtureSources(), provider).generate(restarted, SOURCE["id"], resume=True)
     assert ready["status"] == "ready"
-    assert provider.writes == 1
+    assert provider.writes == 3
 
 
 @pytest.mark.asyncio
