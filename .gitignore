@@ -40,3 +40,4 @@ apk-output/
 diagnostics/
 .env.*
 !.env.example
+archive/
