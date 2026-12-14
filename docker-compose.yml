@@ -7,7 +7,8 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./core-service:/app
+      - ./core-service/src/core_service:/app/src/core_service
+      - ./persistence:/app/src/persistence:ro
       - ./contracts:/app/contracts:ro
     command: uvicorn core_service.app:create_app --host 0.0.0.0 --port 8000 --factory --reload
     env_file:
