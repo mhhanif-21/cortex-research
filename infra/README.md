@@ -1,8 +1,10 @@
-# Infrastructure
+# Infrastruktur
 
-This directory contains deployment, orchestration, and structural assets.
-Operator configuration for validation releases and signed Android artifacts is documented in [`docs/audit/fase-5-konfigurasi-operator.md`](../docs/audit/fase-5-konfigurasi-operator.md).
+Folder ini memuat template Bicep untuk deployment Azure Container Apps beserta test komposisinya.
 
-- **Docker/Compose definitions**: for local, test, and CI/CD environments.
-- **Database Migrations**: Supabase schema and RLS policies.
-- **Scripts/Makefile**: Utility scripts for the Docker-first workflow.
+- `azure/main.bicep`: titik masuk deployment yang menyusun modul foundation, environment, workload, dan budget.
+- `azure/modules/`: modul Container Apps Environment, Key Vault dan identitas, workload Core serta job Worker, dan budget biaya.
+- `azure/*.example.*`: contoh parameter; salinan `*.local.*` berisi nilai nyata dan tidak di-commit.
+- `azure/tests/`: test komposisi workload yang dijalankan melalui `make test-infra`.
+
+Deployment rutin memakai `make deploy ENV=production`. Migrasi skema database berada pada `core-service/alembic/`, bukan pada folder ini.
